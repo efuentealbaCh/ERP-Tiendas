@@ -1,0 +1,35 @@
+# Caddyfile de producción. Caddy obtiene y renueva el certificado HTTPS de
+# Let's Encrypt automáticamente para {$DOMAIN}, sin configuración manual de
+# certbot/nginx.
+#
+# {$DOMAIN} y {$ACME_EMAIL} se inyectan desde el entorno del contenedor
+# (ver docker-compose.prod.yml / .env.prod.example).
+
+{$DOMAIN} {
+	email {$ACME_EMAIL}
+
+	# API del backend NestJS.
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	# TODO (frontend): el frontend en React todavía no existe como código
+	# en este repo (solo está "proyectado" en CLAUDE.md). Cuando exista un
+	# build estático, este bloque serviría los archivos compilados desde
+	# un volumen/imagen propia, con fallback a index.html para el
+	# client-side routing, ej.:
+	#
+	# handle {
+	#     root * /srv/frontend
+	#     try_files {path} /index.html
+	#     file_server
+	# }
+	#
+	# No se agrega ese bloque todavía para no fabricar una ruta/artefacto
+	# que no existe.
+
+	log {
+		output stdout
+		format json
+	}
+}

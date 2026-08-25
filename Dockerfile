@@ -1,5 +1,6 @@
 # Dockerfile de desarrollo: hot-reload vía `npm run start:dev`.
-# Para producción se recomienda un build multi-stage separado (no cubierto en este bootstrap).
+# Para producción usar `Dockerfile.prod` (build multi-stage) junto a
+# `docker-compose.prod.yml` — no este archivo.
 FROM node:20-alpine
 
 WORKDIR /usr/src/app

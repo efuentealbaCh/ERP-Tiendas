@@ -86,6 +86,25 @@ export class Product {
   @Column({ type: 'boolean', name: 'expiration_tracked', default: false })
   expirationTracked: boolean;
 
+  /**
+   * Costo promedio ponderado vigente. A diferencia del stock (100%
+   * dinámico agregando el kardex), esta es una columna cacheada que se
+   * actualiza dentro de la misma transacción que cada movimiento `IN`,
+   * porque el promedio ponderado es una operación secuencial/con estado
+   * (regla de negocio 11): `nuevo_promedio = (promedio_actual * stock_actual
+   * + cantidad_recibida * costo_real) / (stock_actual + cantidad_recibida)`.
+   * Los movimientos `OUT` leen este valor vigente como su `unit_cost` en
+   * el kardex, no lo recalculan.
+   */
+  @Column({
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    name: 'average_cost',
+    default: 0,
+  })
+  averageCost: string;
+
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 }

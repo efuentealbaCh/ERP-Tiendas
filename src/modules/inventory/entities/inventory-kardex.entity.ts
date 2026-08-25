@@ -15,6 +15,24 @@ export enum InventoryTransactionType {
 }
 
 /**
+ * Indica a qué entidad apunta `referenceId`, ya que es un campo
+ * polimórfico. `referenceId` siempre apunta a la fila de **detalle** de
+ * origen, no al documento padre: `sale_details.id` para `'SALE'`,
+ * `purchase_receipt_details.id` para `'PURCHASE'` (nunca
+ * `purchase_order_details.id` — una orden puede recibirse en varios
+ * eventos), `sale_return_details.id` para `'RETURN'`, `stock_adjustments.id`
+ * para `'ADJUSTMENT'` — así cada movimiento es trazable a una línea de
+ * producto específica.
+ */
+export enum InventoryReferenceType {
+  SALE = 'SALE',
+  PURCHASE = 'PURCHASE',
+  RETURN = 'RETURN',
+  ADJUSTMENT = 'ADJUSTMENT',
+  ADMIN = 'ADMIN',
+}
+
+/**
  * Movimiento del kardex de inventario.
  *
  * Tabla estrictamente INMUTABLE: solo se permite INSERT. Nunca se debe
@@ -47,6 +65,14 @@ export class InventoryKardex {
   })
   transactionType: InventoryTransactionType;
 
+  @Column({
+    type: 'enum',
+    enum: InventoryReferenceType,
+    enumName: 'inventory_reference_type',
+    name: 'reference_type',
+  })
+  referenceType: InventoryReferenceType;
+
   /** Decimal para soportar productos fraccionados (KG/LITER). */
   @Column({ type: 'decimal', precision: 12, scale: 3 })
   quantity: string;
@@ -55,9 +81,9 @@ export class InventoryKardex {
   unitCost: string;
 
   /**
-   * Referencia polimórfica (VARCHAR/UUID) al origen del movimiento
-   * (ej. `sale_id`, `purchase_order_id`). No se modela como FK real
-   * porque puede apuntar a distintas tablas según `transaction_type`.
+   * Referencia polimórfica (VARCHAR/UUID) a la fila de **detalle** de
+   * origen (ver `InventoryReferenceType`). No se modela como FK real
+   * porque puede apuntar a distintas tablas según `referenceType`.
    */
   @Column({ type: 'varchar', name: 'reference_id', nullable: true })
   referenceId: string | null;

@@ -1,0 +1,79 @@
+# Compose de PRODUCCIÓN, pensado para `docker compose -f docker-compose.prod.yml up -d`
+# en una VPS (ej. Oracle Cloud Free Tier, ARM64 — postgres:15-alpine,
+# redis:7-alpine y node:20-alpine ya son imágenes multi-arch, sin ajustes
+# necesarios por arquitectura).
+#
+# Diferencias clave respecto a docker-compose.yml (desarrollo):
+# - postgres/redis NO publican puertos al host: solo alcanzables dentro de
+#   la red interna de Docker por el backend (cambio de seguridad real).
+# - backend usa Dockerfile.prod (build compilado, sin volúmenes montados).
+# - se agrega Caddy como reverse proxy con HTTPS automático.
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    # Sin `ports:` a propósito: no debe ser alcanzable desde fuera del host.
+    # Para inspeccionar la BD en el servidor, usar `docker compose exec postgres psql ...`.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Sin `ports:` a propósito: solo alcanzable por el backend vía red interna.
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      # Dentro de la red de Docker el backend se conecta por nombre de
+      # servicio, sin importar lo que diga DB_HOST/REDIS_HOST en el .env.
+      DB_HOST: postgres
+      REDIS_HOST: redis
+    # Sin volúmenes: la imagen ya trae dist/ compilado (build multi-stage
+    # de Dockerfile.prod), no hay hot-reload en producción.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      # TODO (frontend): cuando exista un build de React, montar/copiar acá
+      # el directorio con los archivos estáticos que sirve el Caddyfile
+      # (ver bloque comentado en Caddyfile). No se agrega el volumen todavía
+      # porque no hay ningún artefacto real que persistir.
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

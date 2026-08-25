@@ -3,12 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import {
   InventoryKardex,
+  InventoryReferenceType,
   InventoryTransactionType,
 } from './entities/inventory-kardex.entity';
 
 export interface CreateInventoryKardexInput {
   productId: string;
   transactionType: InventoryTransactionType;
+  referenceType: InventoryReferenceType;
   quantity: string;
   unitCost: string;
   referenceId?: string | null;

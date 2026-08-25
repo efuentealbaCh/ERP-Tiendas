@@ -8,9 +8,15 @@ export class Client {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', name: 'document_id' })
-  documentId: string;
+  /**
+   * Nullable a propósito: no se exige a un cliente informal de mostrador,
+   * solo a clientes tipo 'Empresa' o cuando el negocio decida pedirlo
+   * (validado a nivel de servicio, no de constraint de BD).
+   */
+  @Column({ type: 'varchar', name: 'document_id', nullable: true })
+  documentId: string | null;
 
+  /** Nombre y apellido en un solo campo, sin separar — alcanza para identificar informalmente. */
   @Column({ type: 'varchar' })
   name: string;
 
@@ -19,4 +25,25 @@ export class Client {
 
   @Column({ type: 'jsonb', name: 'contact_info', nullable: true })
   contactInfo: Record<string, unknown> | null;
+
+  /**
+   * Columna propia (no solo dentro de `contactInfo`) porque la reserva
+   * online y futuros recordatorios necesitan buscarlo/indexarlo.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  phone: string | null;
+
+  /**
+   * `NULL` = fiado no habilitado para este cliente. Un valor define el
+   * tope de deuda permitido (ver `ClientCreditMovement` y regla de
+   * negocio 14).
+   */
+  @Column({
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    name: 'credit_limit',
+    nullable: true,
+  })
+  creditLimit: string | null;
 }

@@ -9,16 +9,29 @@ import {
 import { User } from '../../users/entities/user.entity';
 import { Supplier } from './supplier.entity';
 
+/**
+ * `PENDING` / `PARTIALLY_RECEIVED` / `RECEIVED` es un estado sincronizado
+ * por el servicio (no puramente virtual): se recalcula comparando
+ * `SUM(purchase_receipt_details.quantity_received)` contra
+ * `purchase_order_details.quantity` por línea, dentro de la misma
+ * transacción que inserta cada `purchase_receipt` (regla de negocio 11).
+ * `CLOSED` y `CANCELLED` son las únicas transiciones manuales: `CLOSED`
+ * da por terminada una orden parcial que no va a completarse;
+ * `CANCELLED` solo aplica antes de cualquier recepción.
+ */
 export enum PurchaseOrderStatus {
   PENDING = 'PENDING',
+  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
   RECEIVED = 'RECEIVED',
+  CLOSED = 'CLOSED',
   CANCELLED = 'CANCELLED',
 }
 
 /**
- * Al pasar a `RECEIVED` debe generar movimientos `IN` en `inventory_kardex`
- * con el costo real de `purchase_order_details` (lógica pendiente de
- * implementar en el módulo `purchases`, fuera del alcance de este bootstrap).
+ * Orden de compra. Inmutable una vez creada — no se edita, se cancela o
+ * se recibe (a través de `purchase_receipts`, que generan los movimientos
+ * `IN` en `inventory_kardex` con el costo real de la recepción, no el
+ * cotizado acá).
  */
 @Entity('purchase_orders')
 export class PurchaseOrder {

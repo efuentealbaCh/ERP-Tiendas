@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BusinessModule } from './entities/business-module.entity';
+import { BusinessProfile } from './entities/business-profile.entity';
 import { BusinessConfigService } from './business-config.service';
 
 /**
@@ -10,7 +11,7 @@ import { BusinessConfigService } from './business-config.service';
  */
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([BusinessModule])],
+  imports: [TypeOrmModule.forFeature([BusinessModule, BusinessProfile])],
   providers: [BusinessConfigService],
   exports: [BusinessConfigService],
 })
