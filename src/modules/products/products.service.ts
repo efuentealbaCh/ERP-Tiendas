@@ -12,7 +12,7 @@ export class ProductsService {
     @InjectRepository(Product)
     private readonly productsRepository: Repository<Product>,
     private readonly categoriesService: CategoriesService,
-  ) { }
+  ) {}
 
   async create(dto: CreateProductDto): Promise<Product> {
     await this.categoriesService.findOrFail(dto.categoryId);
@@ -56,8 +56,17 @@ export class ProductsService {
     return this.productsRepository.save(product);
   }
 
+  /**
+   * No hay borrado físico: `products.id` queda referenciado desde
+   * `sale_details`, `inventory_kardex`, `purchase_order_details`,
+   * `purchase_receipt_details` y `stock_adjustments` — todas tablas
+   * inmutables de historial (ver CLAUDE.md). Borrar la fila rompería ese
+   * historial (FK RESTRICT) o lo dejaría huérfano. "Eliminar" un producto
+   * es desactivarlo (`isActive = false`) — mismo patrón que `UsersService.remove`.
+   */
   async remove(id: string): Promise<void> {
     const product = await this.findOrFail(id);
-    await this.productsRepository.remove(product);
+    product.isActive = false;
+    await this.productsRepository.save(product);
   }
 }

@@ -10,10 +10,11 @@ import {
  * únicamente desde el panel de administración protegido (regla de
  * negocio 7 y 16). No confundir con `clients`.
  *
- * **Tabla singleton**: al ser single-tenant existe siempre exactamente
- * una fila; no hay constraint de BD que lo fuerce, se garantiza a nivel
- * de servicio (seed inicial en la primera migración + el servicio siempre
- * hace upsert sobre esa única fila, nunca `INSERT` de una segunda).
+ * **Tabla singleton**: al ser single-tenant existe siempre a lo sumo una
+ * fila; no hay constraint de BD que lo fuerce, se garantiza a nivel de
+ * servicio (`BusinessConfigService.updateProfile()` crea la fila recién
+ * en el primer PATCH — no hay seed en la migración — y a partir de ahí
+ * siempre actualiza esa única fila, nunca inserta una segunda).
  */
 @Entity('business_profile')
 export class BusinessProfile {

@@ -45,5 +45,20 @@ services:
       redis:
         condition: service_started
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./frontend/.env
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    # No depends_on al backend: Vite no necesita que el backend esté arriba
+    # para arrancar, solo lo necesita cuando el navegador hace un fetch real.
+
 volumes:
   postgres_data:

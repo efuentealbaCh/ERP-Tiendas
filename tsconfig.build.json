@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "test", "dist", "**/*spec.ts"]
+  // "frontend" es un proyecto TypeScript/Vite completamente aparte, con
+  // su propio tsconfig (JSX, DOM lib, moduleResolution "bundler") — sin
+  // excluirlo acá, el compilador del backend intenta tipar sus archivos
+  // con las opciones de NestJS y truena con decenas de errores ajenos.
+  "exclude": ["node_modules", "test", "dist", "frontend", "**/*spec.ts"]
 }

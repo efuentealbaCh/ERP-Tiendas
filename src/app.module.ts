@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { envValidationSchema } from './config/env.validation';
 import { AdminModule } from './modules/admin/admin.module';
@@ -39,6 +40,17 @@ import { UsersModule } from './modules/users/users.module';
         synchronize: false,
       }),
     }),
+    // No se aplica global (sin APP_GUARD): la regla de negocio 7 pide
+    // rate limiting puntual en el panel de administración, no en toda la
+    // API — un límite global mal calibrado frenaría tráfico normal del
+    // POS. `ThrottlerGuard` se aplica explícitamente en `AdminController`.
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: 60000,
+        limit: 10,
+      },
+    ]),
     // Módulos globales (@Global): AuditService y BusinessConfigService
     // quedan disponibles para guards de common/ sin imports puntuales.
     AuditModule,

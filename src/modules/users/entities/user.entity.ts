@@ -1,3 +1,4 @@
+import { Exclude } from 'class-transformer';
 import {
   Column,
   CreateDateColumn,
@@ -16,6 +17,10 @@ export class User {
   @Column({ type: 'varchar', unique: true })
   username: string;
 
+  // `@Exclude` + el `ClassSerializerInterceptor` global (ver `main.ts`)
+  // aseguran que el hash nunca salga en una respuesta JSON, incluso si un
+  // controller devuelve la entidad completa por descuido (A02 OWASP).
+  @Exclude()
   @Column({ type: 'varchar', name: 'password_hash' })
   passwordHash: string;
 

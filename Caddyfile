@@ -6,27 +6,26 @@
 # (ver docker-compose.prod.yml / .env.prod.example).
 
 {$DOMAIN} {
-	email {$ACME_EMAIL}
+	# El email de contacto ACME es el primer argumento posicional de
+	# `tls`, no una subdirectiva `email` dentro de un bloque `tls { }`
+	# (esa forma no es válida y Caddy la rechaza).
+	tls {$ACME_EMAIL}
 
 	# API del backend NestJS.
 	handle /api/* {
 		reverse_proxy backend:3000
 	}
 
-	# TODO (frontend): el frontend en React todavía no existe como código
-	# en este repo (solo está "proyectado" en CLAUDE.md). Cuando exista un
-	# build estático, este bloque serviría los archivos compilados desde
-	# un volumen/imagen propia, con fallback a index.html para el
-	# client-side routing, ej.:
-	#
-	# handle {
-	#     root * /srv/frontend
-	#     try_files {path} /index.html
-	#     file_server
-	# }
-	#
-	# No se agrega ese bloque todavía para no fabricar una ruta/artefacto
-	# que no existe.
+	# Frontend (React/Vite) — archivos estáticos horneados en la imagen
+	# por Dockerfile.caddy. `try_files` con fallback a index.html: es una
+	# SPA con ruteo del lado del cliente, cualquier path que no sea un
+	# archivo real (ej. /productos/123) tiene que resolver igual a
+	# index.html para que React Router (o lo que se use) lo maneje.
+	handle {
+		root * /srv/frontend
+		try_files {path} /index.html
+		file_server
+	}
 
 	log {
 		output stdout

@@ -54,7 +54,9 @@ services:
         condition: service_started
 
   caddy:
-    image: caddy:2-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
     restart: unless-stopped
     ports:
       - "80:80"
@@ -63,13 +65,14 @@ services:
       DOMAIN: ${DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL}
     volumes:
+      # El build del frontend NO se monta como volumen — queda horneado
+      # dentro de la imagen por Dockerfile.caddy (COPY --from=frontend-builder),
+      # así que cambiar el frontend implica reconstruir esta imagen, no
+      # tocar un volumen. El Caddyfile sí queda como volumen: permite
+      # ajustar el ruteo sin rebuildear.
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-      # TODO (frontend): cuando exista un build de React, montar/copiar acá
-      # el directorio con los archivos estáticos que sirve el Caddyfile
-      # (ver bloque comentado en Caddyfile). No se agrega el volumen todavía
-      # porque no hay ningún artefacto real que persistir.
     depends_on:
       - backend
 
