@@ -108,16 +108,52 @@ export class UsersService {
   }
 
   /**
-   * No hay borrado físico de usuarios: son el `user_id` referenciado desde
-   * prácticamente todo el sistema (ventas, movimientos de caja, auditoría),
-   * borrar la fila rompería ese historial. "Eliminar" un usuario es
-   * desactivarlo (`active = false`) — le impide loguearse, pero conserva la
-   * trazabilidad de todo lo que hizo mientras estuvo activo.
+   * Borrado lógico (el "eliminar" de uso normal): desactiva en vez de
+   * borrar la fila, porque `users.id` queda referenciado desde
+   * prácticamente todo el sistema (ventas, movimientos de caja, auditoría)
+   * una vez que esos módulos existan — borrar de verdad rompería esa
+   * trazabilidad. Le impide loguearse, pero conserva el historial de todo
+   * lo que hizo mientras estuvo activo. Ver `hardDelete` para el borrado
+   * físico real, reservado para cuentas sin historial (ej. de prueba).
    */
   async remove(id: string): Promise<void> {
     const user = await this.findOrFail(id);
     user.active = false;
     await this.usersRepository.save(user);
+  }
+
+  /**
+   * Borrado físico real — a diferencia de `remove()`, esto sí ejecuta un
+   * DELETE de verdad. Solo tiene sentido para cuentas que nunca generaron
+   * historial: si `user_id` está referenciado desde alguna tabla con
+   * `ON DELETE RESTRICT` (ventas, movimientos de caja, auditoría, etc.),
+   * Postgres rechaza el borrado y acá se traduce a un 409 legible en vez
+   * de dejar pasar el error crudo — mismo patrón que `RolesService.remove`.
+   *
+   * @param currentUserId quien pide el borrado (`@CurrentUser()` en el
+   *   controller) — nunca se puede auto-eliminar, para no dejar a nadie
+   *   sin forma de loguearse por accidente ni durante la propia sesión.
+   */
+  async hardDelete(id: string, currentUserId: string): Promise<void> {
+    if (id === currentUserId) {
+      throw new ConflictException('No podés eliminar tu propia cuenta.');
+    }
+
+    const user = await this.findOrFail(id);
+    try {
+      await this.usersRepository.remove(user);
+    } catch (error) {
+      if (
+        getPostgresErrorCode(error) ===
+        POSTGRES_ERROR_CODES.FOREIGN_KEY_VIOLATION
+      ) {
+        throw new ConflictException(
+          `No se puede eliminar el usuario ${id} de forma permanente: tiene historial asociado ` +
+            '(ventas, movimientos de caja, auditoría, etc.). Desactivalo en su lugar.',
+        );
+      }
+      throw error;
+    }
   }
 
   private translateUniqueViolation(error: unknown, username?: string): unknown {

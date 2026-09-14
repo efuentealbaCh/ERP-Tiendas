@@ -10,10 +10,13 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ADMIN_ROLE_NAME } from '../../common/constants/roles.constant';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireRole } from '../../common/decorators/require-role.decorator';
 import { AuthGuard } from '../../common/guards/auth.guard';
 import { RoleGuard } from '../../common/guards/role.guard';
+import { AccessTokenPayload } from '../auth/types/access-token-payload.interface';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
@@ -25,6 +28,7 @@ import { UsersService } from './users.service';
 // El seed inicial (`SeedAdminUser` migration) crea el primer usuario
 // ("admin"/"ChangeMe123", cambiar en el primer login) — sin eso, con este
 // guard puesto, no habría forma de crear ningún usuario.
+@ApiTags('users')
 @Controller('users')
 @UseGuards(AuthGuard, RoleGuard)
 @RequireRole(ADMIN_ROLE_NAME)
@@ -58,5 +62,18 @@ export class UsersController {
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('id') id: string) {
     return this.usersService.remove(id);
+  }
+
+  // Ruta separada y explícita (no un query param sobre el DELETE normal):
+  // un borrado permanente es una acción cualitativamente distinta y
+  // destructiva, no una variante de "desactivar" — mejor que sea imposible
+  // dispararla por accidente con la misma llamada de siempre.
+  @Delete(':id/permanent')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  hardDelete(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: AccessTokenPayload,
+  ) {
+    return this.usersService.hardDelete(id, currentUser.sub);
   }
 }

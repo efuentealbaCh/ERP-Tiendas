@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { LoggerModule } from 'nestjs-pino';
 import { envValidationSchema } from './config/env.validation';
+import { loggerModuleOptions } from './config/logger.config';
 import { AdminModule } from './modules/admin/admin.module';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -11,6 +13,7 @@ import { BusinessConfigModule } from './modules/business-config/business-config.
 import { CashRegisterModule } from './modules/cash-register/cash-register.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { ClientsModule } from './modules/clients/clients.module';
+import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PurchasesModule } from './modules/purchases/purchases.module';
@@ -24,6 +27,10 @@ import { UsersModule } from './modules/users/users.module';
       isGlobal: true,
       validationSchema: envValidationSchema,
     }),
+    // Logging estructurado (JSON) — reemplaza los logs de consola por
+    // defecto de Nest. Ver `logger.config.ts` para el detalle de redacción
+    // y formato (pretty en dev, JSON crudo en producción).
+    LoggerModule.forRoot(loggerModuleOptions),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -55,6 +62,7 @@ import { UsersModule } from './modules/users/users.module';
     // quedan disponibles para guards de common/ sin imports puntuales.
     AuditModule,
     BusinessConfigModule,
+    HealthModule,
     // Módulos núcleo (siempre activos, ver CLAUDE.md).
     UsersModule,
     ClientsModule,

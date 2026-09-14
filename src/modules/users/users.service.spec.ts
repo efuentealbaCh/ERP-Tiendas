@@ -18,6 +18,7 @@ function createMockRepository<T extends object>(): MockRepository<T> {
     save: jest.fn(),
     find: jest.fn(),
     findOne: jest.fn(),
+    remove: jest.fn(),
   };
 }
 
@@ -28,6 +29,16 @@ function makeUniqueViolation(): QueryFailedError {
     new Error('unique violation'),
   );
   (error as QueryFailedError & { code?: string }).code = '23505';
+  return error;
+}
+
+function makeForeignKeyViolation(): QueryFailedError {
+  const error = new QueryFailedError(
+    'DELETE FROM users',
+    [],
+    new Error('fk violation'),
+  );
+  (error as QueryFailedError & { code?: string }).code = '23503';
   return error;
 }
 
@@ -179,6 +190,47 @@ describe('UsersService', () => {
 
       expect(repository.save).toHaveBeenCalledWith(
         expect.objectContaining({ active: false }),
+      );
+    });
+  });
+
+  describe('hardDelete', () => {
+    it('rechaza si el usuario intenta eliminarse a sí mismo, sin siquiera buscarlo', async () => {
+      await expect(service.hardDelete('user-1', 'user-1')).rejects.toThrow(
+        ConflictException,
+      );
+      expect(repository.findOne).not.toHaveBeenCalled();
+    });
+
+    it('borra la fila de verdad cuando no hay historial asociado', async () => {
+      const existing = {
+        id: 'user-1',
+        username: 'cajero1',
+        passwordHash: 'hash',
+        roleId: role.id,
+        active: true,
+      } as User;
+      repository.findOne!.mockResolvedValue(existing);
+      repository.remove!.mockResolvedValue(existing);
+
+      await service.hardDelete('user-1', 'admin-id');
+
+      expect(repository.remove).toHaveBeenCalledWith(existing);
+    });
+
+    it('traduce una violación de FK a ConflictException (tiene historial asociado)', async () => {
+      const existing = {
+        id: 'user-1',
+        username: 'cajero1',
+        passwordHash: 'hash',
+        roleId: role.id,
+        active: true,
+      } as User;
+      repository.findOne!.mockResolvedValue(existing);
+      repository.remove!.mockRejectedValue(makeForeignKeyViolation());
+
+      await expect(service.hardDelete('user-1', 'admin-id')).rejects.toThrow(
+        ConflictException,
       );
     });
   });

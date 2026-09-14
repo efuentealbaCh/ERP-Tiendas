@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AdminKeyGuard } from '../../common/guards/admin-key.guard';
 import { BusinessConfigService } from '../business-config/business-config.service';
@@ -16,6 +17,7 @@ import { UpdateBusinessProfileDto } from '../business-config/dto/update-business
  * cortaría la cadena ahí mismo y `ThrottlerGuard` nunca se ejecutaría —
  * un atacante podría probar keys sin límite.
  */
+@ApiTags('admin')
 @UseGuards(ThrottlerGuard, AdminKeyGuard)
 @Throttle({ default: { limit: 5, ttl: 60000 } })
 @Controller('admin')

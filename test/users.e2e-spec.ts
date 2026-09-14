@@ -53,6 +53,7 @@ describe('Users & Roles (e2e)', () => {
   const createdUserIds: string[] = [];
   let accessToken: string;
   let csrfToken: string;
+  let adminUserId: string;
 
   // `INestApplication.getHttpServer()` está tipado `any` en Nest — este
   // helper concentra el cast en un solo lugar en vez de repetirlo en cada
@@ -108,6 +109,7 @@ describe('Users & Roles (e2e)', () => {
       .expect(200);
     accessToken = cookieValue(loginResponse, 'access_token');
     csrfToken = cookieValue(loginResponse, 'csrf_token');
+    adminUserId = body<UserBody>(loginResponse).id;
   });
 
   afterAll(async () => {
@@ -267,5 +269,43 @@ describe('Users & Roles (e2e)', () => {
     createdUserIds.push(body<UserBody>(createdResponse).id);
 
     await auth(request(httpServer()).delete(`/roles/${role.id}`)).expect(409);
+  });
+
+  it('DELETE /users/:id/permanent borra la fila de verdad (a diferencia del soft-delete normal)', async () => {
+    const roleResponse = await auth(request(httpServer()).post('/roles')).send({
+      name: `Rol E2E ${Date.now()}`,
+    });
+    const role = body<RoleBody>(roleResponse);
+    createdRoleIds.push(role.id);
+
+    const createdResponse = await auth(request(httpServer()).post('/users'))
+      .send({
+        username: `e2e_${Date.now()}`,
+        password: 'Passw0rd',
+        roleId: role.id,
+      })
+      .expect(201);
+    const created = body<UserBody>(createdResponse);
+
+    await auth(
+      request(httpServer()).delete(`/users/${created.id}/permanent`),
+    ).expect(204);
+
+    // A diferencia del soft-delete (que deja la fila con active:false y
+    // sigue devolviendo 200 en un GET posterior), acá la fila ya no existe.
+    await auth(request(httpServer()).get(`/users/${created.id}`)).expect(404);
+    // No hace falta agregarlo a `createdUserIds` para el cleanup — ya no existe.
+  });
+
+  it('DELETE /users/:id/permanent rechaza con 409 si intentás eliminarte a vos mismo', async () => {
+    await auth(
+      request(httpServer()).delete(`/users/${adminUserId}/permanent`),
+    ).expect(409);
+
+    // El admin sigue pudiendo loguearse — no se tocó nada.
+    await request(httpServer())
+      .post('/auth/login')
+      .send({ username: 'admin', password: 'ChangeMe123' })
+      .expect(200);
   });
 });

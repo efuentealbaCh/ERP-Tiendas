@@ -10,6 +10,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ADMIN_ROLE_NAME } from '../../common/constants/roles.constant';
 import { RequireRole } from '../../common/decorators/require-role.decorator';
 import { AuthGuard } from '../../common/guards/auth.guard';
@@ -20,6 +21,7 @@ import { RolesService } from './roles.service';
 
 // Mismo criterio que `UsersController`: gestión de roles es admin-only —
 // ver CLAUDE.md regla 21.
+@ApiTags('roles')
 @Controller('roles')
 @UseGuards(AuthGuard, RoleGuard)
 @RequireRole(ADMIN_ROLE_NAME)

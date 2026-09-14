@@ -246,22 +246,24 @@ Este proyecto está pensado para venderse/desplegarse a clientes reales, no como
 * Cada módulo con endpoints reales necesita al menos un test e2e del flujo feliz del dominio.
 * `npm run test` y `npm run test:e2e` (backend y frontend) tienen que pasar antes de mergear — ver CI abajo.
 
-### CI/CD
-* GitHub Actions: lint + build + test en backend y frontend por separado, en cada push/PR. "Pasa en mi máquina" no es una garantía real sin esto.
+### CI/CD ✅
+* GitHub Actions (`.github/workflows/ci.yml`): lint + build + test en backend y frontend por separado, en cada push/PR. "Pasa en mi máquina" no es una garantía real sin esto. Backend corre contra Postgres/Redis reales (service containers), incluye migraciones + e2e.
 
 ### Seguridad — más allá del checklist OWASP ya mapeado arriba
-* **Helmet** en `main.ts` — headers de seguridad HTTP (CSP, X-Frame-Options, X-Content-Type-Options, etc.); NestJS no los pone por defecto.
-* **Auth con cookie `httpOnly`**: el access token (JWT, ~15 min de vida) va en una cookie `httpOnly` + `Secure` + `SameSite=Lax` — nunca en `localStorage` ni accesible desde JavaScript (inmune a robo por XSS). Requiere protección CSRF en mutaciones (token CSRF o doble-submit cookie), ya que el navegador manda la cookie sola.
-* **Refresh tokens con rotación**: vida más larga, guardados server-side (tabla o Redis) para poder revocarlos de verdad en logout — se rotan en cada uso (invalidar el anterior) para detectar robo de refresh token.
-* Rate limiting (`@nestjs/throttler`) se extiende al endpoint de login específicamente — fuerza bruta contra contraseñas de usuario es un vector real, no solo el panel admin y la reserva online ya cubiertos.
-* Password policy mínima al crear/cambiar contraseña de usuario.
+* **Helmet** ✅ en `main.ts` — headers de seguridad HTTP (CSP, X-Frame-Options, X-Content-Type-Options, etc.); NestJS no los pone por defecto. CSP permite `'unsafe-inline'` en script/style-src para que Swagger UI renderice — sin contenido HTML de usuario en el resto de la API, riesgo real bajo.
+* **Auth con cookie `httpOnly`** ✅: el access token (JWT, ~15 min de vida) va en una cookie `httpOnly` + `Secure` + `SameSite=Lax` — nunca en `localStorage` ni accesible desde JavaScript (inmune a robo por XSS). CSRF por doble-submit cookie (regla 21) porque el navegador manda la cookie sola.
+* **Refresh tokens con rotación** ✅: vida más larga, guardados server-side (tabla `refresh_tokens`) para poder revocarlos de verdad en logout — se rotan en cada uso (invalidar el anterior) para detectar robo de refresh token (regla 21).
+* Rate limiting (`@nestjs/throttler`) ✅ se extiende al endpoint de login específicamente (5/min) — fuerza bruta contra contraseñas de usuario es un vector real, no solo el panel admin y la reserva online ya cubiertos.
+* Password policy mínima ✅ al crear/cambiar contraseña de usuario (`CreateUserDto`).
 
-### Observabilidad
-* Logging estructurado (JSON), no los logs de consola por defecto de Nest — necesario para operar en producción real, no solo en dev.
-* `GET /health` verificando conexión real a Postgres/Redis — quedó mencionado en una ronda temprana del scaffold y nunca se implementó, retomar.
+### Observabilidad ✅
+* Logging estructurado (JSON) vía `nestjs-pino` — pretty-print solo en dev, JSON crudo en producción, no los logs de consola por defecto de Nest. Redacta cookies/`x-admin-key`/password en cada log — los tokens de auth son `httpOnly`, no deben quedar legibles en un archivo de log de todas formas.
+* `GET /health` ✅ verificando conexión real a Postgres (`@nestjs/terminus`) y Redis (indicador custom, `@keyv/redis`) — sin guard, lo consultan balanceadores/monitores externos.
 
-### Documentación de API
-* Swagger/OpenAPI (`@nestjs/swagger`) generado desde los DTOs y controllers ya existentes — documentación viva, no un doc aparte que se desactualiza.
+### Documentación de API ✅
+* Swagger/OpenAPI (`@nestjs/swagger`, con el plugin de compilación en `nest-cli.json` para inferir tipos desde los DTOs sin decorar cada campo a mano) en `/docs` — documentación viva, no un doc aparte que se desactualiza.
+
+*(Nota de versiones: `@nestjs/terminus` y `@nestjs/swagger` se instalaron fijados a `11.x`, no la última — sus versiones `12.x` son ESM puro y rompen Jest/ts-jest, mismo problema que ya había obligado a bajar `@nestjs/jwt` a `11.0.2`. Revisar este pin si algún día se migra el proyecto entero a ESM.)*
 
 ---
 
