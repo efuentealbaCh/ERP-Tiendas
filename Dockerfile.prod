@@ -1,0 +1,40 @@
+# Dockerfile de PRODUCCIÓN: build multi-stage, sin hot-reload ni volúmenes
+# montados (a diferencia de `Dockerfile`, que es solo para desarrollo local
+# con docker-compose.yml). Pensado para desplegarse con
+# docker-compose.prod.yml en una VPS (ej. Oracle Cloud Free Tier ARM64;
+# node:20-alpine es multi-arch, no requiere ajustes por arquitectura).
+
+# ---- Stage 1: builder --------------------------------------------------
+# Instala TODAS las dependencias (incl. devDependencies, necesarias para
+# compilar con `nest build`) y genera dist/.
+FROM node:20-alpine AS builder
+
+WORKDIR /usr/src/app
+
+COPY package*.json ./
+RUN npm install
+
+COPY tsconfig*.json nest-cli.json ./
+COPY src ./src
+
+RUN npm run build
+
+# ---- Stage 2: runtime ----------------------------------------------------
+# Imagen final liviana: solo node_modules de producción + dist/ compilado.
+# Usuario no-root por seguridad (la imagen base ya trae el usuario "node").
+FROM node:20-alpine AS runtime
+
+ENV NODE_ENV=production
+
+WORKDIR /usr/src/app
+
+COPY package*.json ./
+RUN npm install --omit=dev && npm cache clean --force
+
+COPY --from=builder /usr/src/app/dist ./dist
+
+USER node
+
+EXPOSE 3000
+
+CMD ["node", "dist/main"]

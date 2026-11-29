@@ -1,0 +1,537 @@
+# Development Guide — Claude Code
+
+## Stack: TanStack Start + Effect + BullMQ + PostgreSQL — self-hosted on a VPS with Docker Compose
+
+> Use this file as the initial context in Claude Code.
+> Everything runs in Docker containers: what is tested locally is exactly what runs on the VPS.
+> No cloud-provider services (AWS, GCP, Azure) are required.
+> The stack and infrastructure rules come from the Munch-Mate project; the product rules are specific to this ERP.
+
+---
+
+## Product context
+
+Multi-tenant SaaS ERP for small businesses in Chile, built from three core modules that a business turns on according to what it does:
+
+| Module | For | Examples |
+| ------ | --- | -------- |
+| **Inventory** (`inventory`) | Businesses that sell goods | Minimarkets, community supermarkets, botillerías, almacenes |
+| **Cash register / POS** (`pos`) | Every business that charges customers in person | Retail checkout, charging a finished appointment |
+| **Agenda** (`agenda`) | Businesses that sell time | Nail salons, gyms, medical and dental offices, barbers |
+
+Supporting modules: **catalog** (products and services), **customers**, **purchasing** (suppliers and stock receipts), **users and roles**, **reports**. A minimarket uses catalog + inventory + POS; a nail salon uses catalog + agenda + POS (and optionally inventory for supplies); a gym uses agenda (classes and memberships) + POS.
+
+The detailed product definition and data model will live in `docs/PRODUCT.md` (not written yet; until then this file is the reference). Read it before working on any feature once it exists. When this file and `docs/PRODUCT.md` disagree, ask before coding.
+
+### Tenancy
+
+- **Business** (`businesses`) is the tenant: the company that pays for the system. A business has one or more **stores** (`stores`, "locales"/"sucursales"), each with its own address, timezone (default `America/Santiago`), cash registers, stock and agenda resources.
+- **Tenant isolation**: every tenant table has `business_id`, and repositories always filter by it (it is the first parameter of every tenant-scoped repository method). Store-scoped tables (stock, registers, register sessions, sales, appointments, resources) also have `store_id`, and the store must belong to the business (composite foreign key `(business_id, store_id)`). Never trust a `businessId` or `storeId` sent by the client — take the business from the authenticated membership and check that the store belongs to it.
+- **Tenant routes** live under `/api/businesses/:businessId/...` (store-scoped ones under `/api/businesses/:businessId/stores/:storeId/...`) and declare their tenant, role and module requirements in the route policy. Non-members get **404** `BUSINESS_NOT_FOUND` (never 403), so other tenants cannot be probed; members without the role get 403 `FORBIDDEN_ROLE`; a module the business has not turned on gives 403 `MODULE_DISABLED` (`meta.module`); suspended businesses are read-only.
+- **A business always has at least one owner.** Membership changes go through `MembersService` (transaction with a lock on the business row).
+
+### Roles
+
+Memberships carry one or more roles, optionally limited to some stores (`store_ids`, empty = every store):
+
+| Role | Spanish label | Can |
+| ---- | ------------- | --- |
+| `owner` | Dueño | Everything, including billing, members and module settings |
+| `manager` | Administrador | Everything in their stores except members with `owner` and business settings |
+| `cashier` | Cajero | Open/close their register session, sell, register payments, cash in/out; returns need `manager` approval |
+| `stock` | Bodega | Purchases, receipts, counts, waste, transfers |
+| `reception` | Recepción | Book, move and cancel appointments for every resource of the store; charge them through POS if they also have `cashier` |
+| `professional` | Profesional | See and manage **their own** agenda only (they are an agenda resource) |
+
+Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them and the web decides which buttons to show from the same rules.
+
+### Domain rules that always apply
+
+- **Money as integers** in CLP (no minor unit), always stored with `currency` (`CLP` for now). Never use floating point for amounts.
+- **Prices include VAT (IVA 19 %)** as shown on the shelf. Each product has `taxRate` (19 or 0 for exempt items); net and tax are derived per line with `splitTax()` (`@app/utils`) and rounded once per document, never per unit. Additional taxes (ILA for alcoholic drinks, sugary drinks) are an open decision: see «Open decisions».
+- **Quantities**: products are sold by `unit` or by weight/volume (`kg`, `l`); weighed quantities are stored as integers in grams/millilitres (`quantity` + `unit`), never as decimals.
+- **Unique names within a business**: categories, products (within their category), services, resources and suppliers cannot repeat (409 `*_NAME_TAKEN`), compared with `nameKey()` / `isNameTaken()` (`@app/utils`: case, accents and extra spaces ignored). Barcodes are unique per business (409 `BARCODE_TAKEN`). An item may always keep its own name when edited.
+- **Chilean identifiers**: RUT of businesses, customers and suppliers is validated and stored normalized with `normalizeRut()` (`12345678-9`, 400 `INVALID_RUT`, check digit verified) and shown with `formatRut()` (`12.345.678-9`). Phones are stored with `normalizePhone()` (`+56912345678`, 400 `INVALID_PHONE`) and shown with `formatPhone()`.
+- **Free text is cleaned before validation** with `cleanLine` (names, labels, addresses: one space between words, no line breaks) or `cleanText` (notes, descriptions, reasons: keeps line breaks, at most one blank line). Both strip invisible characters. Use them on every new text field; never on passwords.
+- **Business dates** (cash close, reports, the agenda day) are calendar days in the **store** timezone. Timestamps are stored as `timestamptz` (UTC). Report dates must be real days (400 `INVALID_DATE`) and not in the future (400 `FUTURE_DATE`).
+- **State changes go through state machines** in `@app/utils` (`checkTransition` / `nextStatuses`), shared by the api (enforcement, 409 on an invalid transition) and the web (which buttons to show), and are recorded with who and when. Transitions use a conditional update on the current status/revision, so two people cannot apply conflicting changes (409 `*_CHANGED`).
+- **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, cancelling an appointment by staff (400 `REASON_REQUIRED`).
+- **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise.
+
+### Catalog
+
+- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, no stock). Both have `price` (VAT included), `taxRate`, category, `active`.
+- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing).
+- **Scale barcodes**: EAN-13 starting with `2` that encode PLU + weight or price (scale labels). Parsing lives in `parseScaleBarcode()` (`@app/utils`) with the format configured per store (`scaleBarcodeFormat`); the POS resolves them before looking up regular barcodes.
+- **Prices per store** are optional overrides (`store_prices`); without one, the catalog price applies.
+- Promotions (percent, special price, "lleva 3 paga 2") are a later phase.
+
+### Inventory
+
+- **Stock is per store and per product** (`stock_levels`: `business_id`, `store_id`, `item_id`, `quantity`). It may go negative (a sale is never blocked because the system count is wrong) unless the store setting `blockSaleWithoutStock` is on (409 `OUT_OF_STOCK`).
+- **Stock only changes through movements** (`stock_movements`): `purchase`, `sale`, `sale_return`, `sale_void`, `count` (physical count, sets the quantity and records the difference), `adjustment`, `waste` ("merma", reason required), `transfer_out` / `transfer_in` (between stores of the same business), `service_consumption` (supplies used by an appointment). Every movement stores signed `delta`, `quantityAfter`, `unitCost` snapshot, the source document id (`saleId`, `receiptId`, `transferId`, `appointmentId`) and `byUserId`/`byName`. It is written **in the same transaction** as the stock change, which is always an atomic `UPDATE ... SET quantity = quantity + $delta RETURNING quantity`.
+- **Transfers** are two-step: sent (stock leaves the origin) and received (stock enters the destination; differences recorded as `adjustment` with a reason).
+- **Low stock**: `quantity <= minStock` raises an alert to owner/manager/stock (push + panel badge, once per crossing, like Munch-Mate's `worsenedStock`). A **shopping list** suggests quantities from `minStock`, target stock and the average daily sales of the last N days.
+- **Service consumption** (optional): a service may have a recipe of products (e.g. nail polish, gel). Completing an appointment deducts it; reopening gives it back exactly.
+- Lots and expiry dates (perishables) are a later phase; design `stock_movements` so a `lotId` can be added without rewriting history.
+
+### Cash register / POS
+
+- **Registers** (`registers`, "cajas") belong to a store. Selling requires an **open register session** (`register_sessions`) owned by the cashier selling (409 `REGISTER_NOT_OPEN`). One open session per register (unique partial index) and one open session per cashier.
+- **Opening** records the opening cash ("fondo"). **Closing** ("arqueo") records the counted cash per method; the system computes the expected amount (opening + cash sales − cash change given − returns paid in cash ± cash movements) and stores the difference ("sobrante"/"faltante"). A closed session is immutable; corrections are new documents.
+- **Cash movements** during a session: `cash_in` / `cash_out` (withdrawal to the safe, paying a supplier in cash) with a reason.
+- **Sales** (`sales`): the client sends only item ids, quantities (or a scanned barcode) and payments; **the server computes every price and total** from current data. Lines are **price snapshots** (name, unit price, tax rate, cost at sale time). Sale creation is **idempotent per `clientSaleId`** (UUID generated by the browser): a retried submission returns the same sale.
+- **Payments**: one or more per sale (`cash`, `debit`, `credit`, `transfer`, `other`), the sum must equal the total (400 `PAYMENT_MISMATCH`). Cash may exceed the total; the change is computed by the server. Card payments store only the method and an optional authorization code — **never card numbers**.
+- **Cash rounding (Ley 20.956)**: when the payment is fully in cash, the total is rounded to the nearest $10 (1–5 down, 6–9 up) with `roundCashTotal()` (`@app/utils`); the rounding is stored as its own field and reported apart. Electronic payments are never rounded.
+- **Voids and returns**: voiding a sale (same session, `manager` approval or own sale within N minutes, configurable) reverses stock with `sale_void`; returns of a sale from an earlier session create a `sale_return` document with the lines returned and the refund method. Both need a reason.
+- **Documents**: until SII integration is decided, every sale prints an **internal receipt** ("Comprobante interno, no válido como boleta"). The model keeps `documentType` and `folio` fields so electronic boletas/facturas can be added (see «Open decisions»).
+- **Barcode scanners** act as keyboards: the POS input keeps focus, a scan is a fast burst ending in Enter. The POS is mobile-first but must also work on a desktop with a scanner and a receipt printer (browser print, 58/80 mm, `lib/print.ts`).
+- **Customers on a sale** are optional (anonymous sales are the norm); with a customer, the sale shows in their history.
+
+### Agenda
+
+- **Resources** (`resources`, store-scoped): `kind` = `person` (a professional, linked to a member with the `professional` role) | `room` | `equipment`. Each has a **weekly schedule** (7 days, Monday first, up to N ranges per day, `HH:MM` in the store timezone) plus **exceptions** (time off, holidays, extra hours). Store opening hours bound every resource.
+- **Services** (catalog items of kind `service`) say which resources can perform them (`service_resources`) and their duration and buffers.
+- **Appointments** (`appointments`): store, service, resource, `startsAt`/`endsAt` (`timestamptz`), customer (name + phone required, email optional), `source` (`staff` | `online`), `status`, price snapshot. **No double booking**: a PostgreSQL exclusion constraint (`btree_gist`, `tstzrange(starts_at, ends_at + buffer)` with `&&` per `resource_id`, excluding cancelled/no-show) makes overlapping appointments impossible even under concurrency (409 `SLOT_TAKEN`). Never check overlaps only in application code.
+- **Appointment state machine**: `booked` → `confirmed` → `checked_in` → `completed`; `booked`/`confirmed` → `cancelled` (reason; customer cancellations read "Cancelado por el cliente") or `no_show`. `completed` creates (or links) a pending charge in POS; an appointment is **paid only through a POS sale** (`appointments.saleId`), never with a separate payment flow.
+- **Availability** (`availableSlots()` in `@app/utils`, pure and unit-tested): schedule ∩ store hours − exceptions − existing appointments − buffers, in slots of the service duration, in the store timezone (watch DST changes in Chile).
+- **Group classes** (gyms, workshops): a `class_session` is a time block on a resource with `capacity`; bookings are `class_bookings` and the capacity is enforced with a conditional insert (409 `CLASS_FULL`). **Memberships** (`memberships`: plan with validity and optional number of classes) are sold through POS and consumed by class bookings. Classes and memberships are a later phase than individual appointments.
+- **Online booking**: public page per store by slug (`/agenda/:storeSlug`) showing services and free slots; booking needs name + phone, is idempotent per `clientBookingId`, and is managed by the customer only with an access token (HMAC, sent in request bodies, never in URLs — same pattern as Munch-Mate's order tracking). Rate limited per IP and per phone.
+- **Reminders**: email (and later WhatsApp/SMS) reminders N hours before, enqueued as BullMQ jobs with deterministic ids (`reminder-<appointmentId>-<kind>`) and re-checked against the current status before sending.
+
+### Purchasing
+
+- **Suppliers** (`suppliers`, business-scoped, RUT optional but validated when present).
+- **Stock receipts** (`stock_receipts`): supplier, store, document reference (factura/guía number), lines with quantity and unit cost (net). Confirming a receipt adds stock with `purchase` movements and updates the product's **weighted average cost** (`weightedAverageCost()` in `@app/utils`) in the same transaction. A confirmed receipt is immutable; corrections are adjustments.
+- Purchase orders to suppliers are a later phase.
+
+### Reports
+
+- Cash close per session and per day; sales per day/product/category/payment method/cashier; gross margin (sale price − cost snapshot); inventory valuation at average cost; low stock; agenda occupancy and no-shows per resource. Voided sales are counted but never summed.
+- CSV export for Excel in Spanish (`;`, UTF-8 BOM, amounts as integers, local times; text starting with `= + - @` prefixed with `'` against CSV injection).
+
+### Open decisions
+
+Ask before implementing anything that depends on these:
+
+1. **SII electronic documents** (boleta/factura electrónica): build our own integration or use a provider; until then, internal receipts only.
+2. **Offline POS**: whether sales must keep working without internet (queue in the browser, sync later). The idempotent `clientSaleId` is designed to allow it.
+3. **Additional taxes** (ILA, sugary drinks) on product prices and reports.
+4. **Alcohol sale rules** for botillerías (municipal hours, product flag `restrictedSale`).
+5. **Plans and billing** of the SaaS (which modules per plan).
+
+---
+
+## Final stack
+
+```
+Frontend    : TanStack Start with Vite and Nitro
+API Core    : Effect + Express — REST + Socket.IO gateway (no separate BFF)
+Async Jobs  : BullMQ on Valkey (Redis-compatible) — dedicated workers app
+Real-time   : Socket.IO + @socket.io/redis-adapter (workers emit via @socket.io/redis-emitter)
+Database    : PostgreSQL in Docker
+Files       : Garage (S3-compatible object storage) — accessed with @aws-sdk/client-s3
+Proxy / TLS : Caddy (automatic HTTPS with Let's Encrypt)
+Secrets     : .env files on the server, versioned encrypted with SOPS + age
+Email       : SMTP via nodemailer (Mailpit in dev, any SMTP provider in prod)
+Deploy      : Docker Compose on a single VPS, images published to a container registry
+Language    : TypeScript across all layers
+```
+
+### Containers
+
+| Service    | Image                         | Exposed publicly            | Notes                                          |
+| ---------- | ----------------------------- | --------------------------- | ---------------------------------------------- |
+| `caddy`    | `caddy:2.11.7-alpine`         | **Yes** (80, 443)           | Only container with published ports in prod    |
+| `web`      | built from `apps/web`         | No (via Caddy)              | Nitro server on :3000, liveness at `/healthz`  |
+| `api`      | built from `apps/api`         | No (via Caddy)              | Express on :3000, global prefix `/api`         |
+| `workers`  | built from `apps/workers`     | No                          | Consumes all BullMQ queues; internal `GET /health` on :3001 |
+| `postgres` | `postgres:18.7-alpine`        | No                          | Migrations run on API startup                  |
+| `valkey`   | `valkey/valkey:8.1.10-alpine` | No                          | Queues, Socket.IO pub/sub, rate limiting, cache |
+| `garage`   | `dxflrs/garage:v2.4.1`        | Via Caddy (`s3.` subdomain) | Only for presigned URLs                        |
+| `mailpit`  | `axllent/mailpit:v1.31.4`     | Dev only                    | Catches all outgoing email locally             |
+
+When bumping an image version, update it in `compose.yaml` **and** in the Testcontainers tests (they pin the same images). The VPS may be **arm64**: CI publishes `api`, `workers` and `web` for `linux/amd64` and `linux/arm64`, and every third-party image must publish arm64 too (`docker buildx imagetools inspect <image>:<tag>`).
+
+### Toolchain — versions and known gotchas
+
+- **Node 24** (LTS) in the images; `.nvmrc` = 24.
+- **TypeScript `~6.0`** — do not upgrade to 7.x yet: `ts-jest` requires `<7`. TS 6 requires an explicit `rootDir` when `outDir` is set.
+- Effect ships ESM and the backend compiles to CommonJS. Node 24 loads ESM from CommonJS, and Jest runs with `--experimental-vm-modules`.
+- Environment schemas use **Zod** in `src/config/env.validation.ts` of each app; the environment type is inferred from the schema. Tests must set `process.env` **before** loading the app module that validates it.
+- **pnpm 12** blocks dependency build scripts unless listed in `allowBuilds` (`pnpm-workspace.yaml`). Decide per package with `pnpm approve-builds`.
+- **BullMQ 6** no longer exposes `worker.client`; health checks use their own ioredis connection.
+- ioredis `quit()` never resolves while Valkey is unreachable: shutdown code must `disconnect()` when the client is not `ready`.
+- **Windows**: Git Bash rewrites absolute paths passed to containers — shell scripts export `MSYS_NO_PATHCONV=1`; Docker Desktop can hang on IPv6 (`::1`), so local tooling forces IPv4 (`dns.setDefaultResultOrder("ipv4first")`, `curl -4`).
+- **Ports 80/443 must be free** for `pnpm stack:up`.
+
+---
+
+## Monorepo structure
+
+```
+/
+├── apps/
+│   ├── web/                  # TanStack Start frontend (back office, POS, agenda, public booking)
+│   ├── api/                  # Effect + Express — REST + WebSocket gateway
+│   └── workers/              # Effect — BullMQ processors
+├── packages/
+│   ├── types/                # Shared types, DTOs, job payloads, WS event names
+│   └── utils/                # Pure rules shared by api and web (money, tax, RUT, barcodes, state machines, availability); own unit tests
+├── docs/
+│   └── PRODUCT.md            # Product definition, data model, roadmap
+├── infra/
+│   ├── caddy/Caddyfile
+│   ├── docker/               # backend.Dockerfile (api + workers, ARG APP), web.Dockerfile
+│   ├── garage/garage.toml
+│   └── scripts/              # env-init, garage-init, smoke, deploy, backup
+├── .github/workflows/ci.yml  # Tests on every push/PR; images to GHCR from main
+├── compose.yaml              # Base: all services
+├── compose.dev.yaml          # Dev overrides: ports on 127.0.0.1, mailpit
+├── compose.prod.yaml         # Prod overrides: restart policies, log rotation, Caddy ports
+├── compose.local.yaml        # Local release gate only: Mailpit for outgoing email (never on the VPS)
+├── .env.example              # Every variable documented, no real values
+├── CLAUDE.md                 # This file
+└── package.json              # pnpm workspaces
+```
+
+API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
+
+Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add` from the root or from the corresponding workspace.
+
+---
+
+## General rules — always follow
+
+- All code in **strict TypeScript** (`strict: true` in tsconfig).
+- **Never** hardcode secrets, connection URLs, or API keys — always via environment variables.
+- Never commit a plaintext `.env` file. Only `.env.example` and SOPS-encrypted files (`*.enc.env`) go to git.
+- All endpoints must have **input validation** (class-validator DTOs in the API, Zod on the frontend forms).
+- Explicit error handling in every layer — never an empty `catch(e) {}`.
+- Structured JSON logs using **pino**, written to stdout — never `console.log`. Never log customer personal data, payment details or tokens.
+- Every module must have at least **unit tests** covering business logic.
+- Every service must handle `SIGTERM` gracefully (close HTTP server, BullMQ workers and DB connections).
+- Business rules that both the api and the web need (prices, taxes, rounding, availability, state machines, permissions) live in `@app/utils` as pure functions, never re-implemented on one side.
+
+---
+
+## API Core — Effect and Express
+
+### Responsibilities
+
+- Authentication: sessions in httpOnly cookies (see below)
+- Business and domain logic
+- PostgreSQL queries through repositories
+- Enqueue async jobs in BullMQ
+- Real-time events through the Socket.IO gateway
+- Rate limiting per route and IP with counters shared across replicas in Valkey
+
+### Authentication
+
+Web and api share the same origin (Caddy routes `/api/*`), so the session lives in cookies the browser JS never sees.
+
+- **Access token**: short-lived JWT (15 min) in cookie `erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`.
+- **Refresh token**: opaque random value in cookie `erp_rt` — `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. Stored **hashed** in the `sessions` table and **rotated on every use**. Reusing an already-rotated token revokes the whole session family (theft detection). Logout and password change revoke sessions server-side.
+- **Never** put tokens in `localStorage`, response bodies or URLs.
+- **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.
+- **Socket.IO** authenticates from the same cookie in the handshake.
+- **Passwords**: hashed with **argon2id** (`argon2` package, native: approve it in `allowBuilds` and verify it loads in the Alpine image).
+- **Email verification** is mandatory for owners. Verification and invitation tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
+- **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else.
+- Login, register, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
+
+### Bootstrap
+
+Use `createApi()` in `apps/api/src/app.ts` for production and integration tests. Its Effect layer owns the PostgreSQL pool, Valkey connections, Socket.IO server, BullMQ queues and scheduler. `services.ts` wires the domain services and controllers. Disposing the runtime releases its resources in reverse acquisition order.
+
+### PostgreSQL connection
+
+The API opens a pool from `DATABASE_URL` and applies the SQL files in `apps/api/src/infra/database/migrations/` before serving requests. Repository methods accept the open transaction when several writes must commit together (a sale, its payments, its stock movements and its register totals always commit together). Lock a shared parent row when a decision depends on several rows (e.g. the register session when closing it, the business row when changing owners).
+
+### Route registration
+
+- Controllers register Express routes under `/api` through `http/routes.ts`. Declare tenant, store, role and module requirements in each route policy and validate inputs with DTOs using `class-validator` and `class-transformer`.
+- Requests pass through rate limits, origin checks and session checks in that order. Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
+- Return errors with a stable code and a Spanish message via `apiError()`. The HTTP error handler normalizes responses to `{ statusCode, code, message, details? }`. Clients branch on the code.
+- Validate environment variables at startup. `GET /api/health` returns 200 when PostgreSQL and Valkey are reachable.
+
+---
+
+## Web with TanStack Start
+
+- Public pages (home, online booking) render on the server. Back office, POS and agenda screens render on the client. See `apps/web/AGENTS.md` for route conventions.
+- **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
+- **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/registro`, `/caja`, `/inventario`, `/agenda`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
+- **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
+- **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on auth endpoints. Show the api's `message` to users; branch on `code`.
+- **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
+- Forms: react-hook-form + zod schemas in `lib/validation.ts` that mirror the api DTOs.
+- No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
+- Tests: **vitest** for pure logic in `lib/`; **Playwright** (`pnpm test:web`) for user flows against the local prod stack.
+
+---
+
+## Real-time — Socket.IO
+
+```
+Client ──(wss://domain/socket.io)──► Caddy ──► api (Socket.IO gateway)
+                                                  │
+                                                  ▼
+                                          Valkey pub/sub (redis-adapter)
+                                                  ▲
+workers ──(@socket.io/redis-emitter)──────────────┘
+```
+
+- Same origin as the app. The adapter **rejects handshakes whose `Origin` is not `APP_URL`** (cross-site WebSocket hijacking).
+- Staff join `store:<storeId>` via `store.subscribe` (membership and store access checked like the REST guard). Professionals receive only events of their own agenda.
+- Emit with `RealtimeService`; never store socket IDs in the database. Events (names and payloads in `packages/types`): `stock.updated`, `stock.low`, `sale.created`, `register.updated`, `appointment.created`, `appointment.updated`.
+- Workers never import the gateway: they emit through `@socket.io/redis-emitter` on the same Valkey.
+
+---
+
+## Async Jobs — BullMQ
+
+| Job                         | Queue      | Processor                        |
+| --------------------------- | ---------- | -------------------------------- |
+| Email sending               | `email`    | `EmailProcessor`                 |
+| PDF generation (receipts, cash close, reports) | `pdf` | `PdfProcessor`     |
+| Notifications (push, appointment reminders) | `notif` | `NotifProcessor`      |
+| Scheduled jobs (api)        | `schedule` | `ScheduleProcessor` (in the api) |
+
+- All processors run in the single `workers` container. The api's own repeating jobs (`schedule` queue: reminders due, low-stock digest, data retention) are consumed by the api because they need its domain services; whatever they send still goes through the workers' queues.
+- Use `QueueService` in the API to enqueue jobs with retry and retention policies. Pass a deterministic `jobId` when duplicate requests must enqueue only one job.
+- **Idempotency**: every processor must tolerate the same job twice. Use deterministic `jobId`s and check state before side effects.
+- Every job has `attempts` + exponential `backoff`. Failed jobs stay in the `failed` set; never delete them automatically.
+- Job payload types live in `packages/types`; payloads carry IDs, not whole documents (exceptions: email jobs carry the rendered data; PDF jobs carry the immutable snapshot to print). Never log email or receipt payloads.
+- PDFs are generated with a lightweight library (`pdfkit` or `@react-pdf/renderer`) — **no headless browser** — and uploaded to Garage.
+- Graceful shutdown: on `SIGTERM`, let in-flight jobs finish (`worker.close()`), then disconnect.
+
+---
+
+## Valkey (Redis-compatible)
+
+- Start with `--appendonly yes --maxmemory-policy noeviction`. **BullMQ requires `noeviction`**.
+- One instance shared by BullMQ, the Socket.IO adapter, rate limiting and cache, with key prefixes (`bull:`, `socket.io#`, `throttle:`, `cache:`).
+- Password via `--requirepass ${VALKEY_PASSWORD}`; never exposed outside the Docker network in prod.
+
+---
+
+## PostgreSQL
+
+- Keep migrations append-only. Test a new migration against an empty database and a copy of the previous schema.
+- Scope every tenant query by `business_id` (and `store_id` where applicable). Use composite foreign keys when both sides must belong to the same business.
+- Use database constraints for invariants that concurrency can break: unique partial indexes (one open register session per register), exclusion constraints (no overlapping appointments), `CHECK` constraints (non-negative prices, valid statuses).
+- Documents (sales, receipts, cash closes) keep the identifiers, names and prices copied at the time; they are never recomputed from current data.
+- Use `infra/scripts/backup.sh` for daily `pg_dump` backups. Keep a copy off the VPS and periodically verify a restore with `pg_restore` against an isolated database.
+
+---
+
+## File storage — Garage (S3-compatible)
+
+- `S3Client` with `endpoint` from `S3_ENDPOINT`, `region` matching `garage.toml`, `forcePathStyle: true`.
+- Two buckets: `S3_BUCKET` (**private**: receipts, cash-close and report PDFs, served with presigned URLs) and `S3_MEDIA_BUCKET` (**public read** through Garage's website endpoint at `media.<domain>`: product photos, business logos).
+- **Images are uploaded through the api, never directly to Garage**: max 8 MB, re-encoded with sharp to WebP variants (strips EXIF, validates the real bytes, limits pixels). Every upload gets a new random key, so objects are immutable and cached for a year.
+- Key prefixes are tenant-scoped: `businesses/<businessId>/...`. Store object keys in PostgreSQL; the API builds URLs from `MEDIA_PUBLIC_URL`.
+- Garage's metadata engine is **SQLite**; never change `db_engine` on a volume that has data. Garage objects have no backup yet.
+
+---
+
+## Reverse proxy — Caddy
+
+```
+{$DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /socket.io/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+s3.{$DOMAIN} {
+	reverse_proxy garage:3900
+}
+```
+
+- Same origin for web and api, so no CORS and cookies work without extra configuration.
+- With `DOMAIN=localhost` Caddy issues a local certificate — this is how the production stack is tested on the dev machine.
+- The `caddy_data` volume must be persistent, or certificates will be re-requested and hit Let's Encrypt rate limits.
+
+---
+
+## Docker & Compose
+
+### Image rules
+
+- Multi-stage Dockerfiles in `infra/docker/` (one shared by api and workers via `ARG APP`, one for web), base `node:24-alpine` pinned to an exact patch version. Dependencies from `pnpm fetch`; the runtime image gets `pnpm deploy --prod` output only.
+- The web image uses Nitro's standalone `.output`. Pass `VITE_APP_URL` as a build argument.
+- Containers run as a non-root user (`USER node`).
+- Every service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`.
+- Pin exact versions for third-party images (no `latest`).
+
+### Compose files
+
+| File                | Purpose                                                                    |
+| ------------------- | -------------------------------------------------------------------------- |
+| `compose.yaml`      | All services, networks, volumes, healthchecks                              |
+| `compose.dev.yaml`  | Publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`      |
+| `compose.prod.yaml` | `restart: unless-stopped`, registry image tags, log rotation, only Caddy publishes ports |
+| `compose.local.yaml`| Local release gate: Mailpit for outgoing email (never on the VPS)          |
+
+### Production rules
+
+- **Only Caddy publishes ports.** Docker-published ports bypass UFW.
+- Log rotation on every service: `logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }`.
+- Named volumes for `postgres_data`, `valkey_data`, `garage_data`, `garage_meta`, `caddy_data`.
+- Images are built in CI and pushed to a registry; the VPS only pulls.
+
+---
+
+## Environment variables
+
+All variables are documented in `.env.example`. Real values live in `.env` on the server (`chmod 600`) and are versioned encrypted with SOPS + age. Each app validates its own variables with Zod at startup — that file is the source of truth. Values that differ between host and containers (`APP_URL`, `DATABASE_URL`, `VALKEY_URL`) are built in `compose.yaml` for containers. Quote any `.env` value containing spaces, `<`, `>` or `&`.
+
+```
+# api
+NODE_ENV, DATABASE_URL, VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
+SALE_TOKEN_SECRET / BOOKING_TOKEN_SECRET (HMAC for public receipt and booking links),
+S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_MEDIA_BUCKET, MEDIA_PUBLIC_URL,
+LEGAL_CONTACT_EMAIL
+
+# workers
+NODE_ENV, DATABASE_URL, VALKEY_URL, HEALTH_PORT (3001),
+SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM,
+S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
+VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional, web push)
+
+# web
+VITE_APP_URL (build time), API_INTERNAL_URL (http://api:3000)
+
+# infra
+DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN
+```
+
+---
+
+## Development commands
+
+```bash
+# First time on a machine
+pnpm install
+pnpm env:init            # .env from .env.example with random secrets (refuses to overwrite)
+
+# Daily development: infra in Docker, apps on the host with hot reload
+pnpm infra:up            # postgres, valkey, garage, mailpit
+pnpm infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
+pnpm dev                 # web (:3100), api (:3000) and workers in watch mode
+pnpm infra:down          # keeps volumes
+
+# Quality
+pnpm build && pnpm typecheck
+pnpm lint
+pnpm test                # unit
+pnpm test:int            # integration (Testcontainers — Docker must be running)
+pnpm test:e2e            # api end-to-end (Testcontainers + Supertest)
+pnpm test:web            # Playwright flows — needs `pnpm stack:up` running
+
+# Production stack on the local machine (release gate) — stop the dev infra first
+pnpm stack:up            # DOMAIN=localhost, builds images
+pnpm stack:init
+pnpm smoke               # infra/scripts/smoke.sh against https://localhost
+pnpm seed:demo           # demo businesses: a minimarket (inventory + POS) and a nail salon (agenda + POS), idempotent
+pnpm stack:down
+
+# Deploy (from main, after CI pushed the images)
+DEPLOY_HOST=user@vps sh infra/scripts/deploy.sh <git-sha>   # checkout → pull → up --wait → smoke
+```
+
+Dev and local-prod stacks share the compose project `erp-tiendas`, so they share volumes but must not run at the same time. Mailpit UI in dev: `http://localhost:8025`.
+
+---
+
+## Testing
+
+The goal: **anything that passes the release gate locally can be deployed to the VPS unchanged.**
+
+| Level        | Tooling                                         | What it covers                                                   |
+| ------------ | ----------------------------------------------- | ---------------------------------------------------------------- |
+| Unit         | Jest (api, workers, utils), vitest (web `lib/`) | Pure business logic, no I/O                                      |
+| Integration  | Jest + **Testcontainers** (PostgreSQL, Valkey)  | Repositories, constraints, transactions, BullMQ enqueue/process  |
+| API E2E      | Supertest + socket.io-client                    | Endpoints, auth, validation, tenant isolation, WebSocket events  |
+| Release gate | `pnpm stack:up` + `pnpm smoke`                  | Real images, Caddy, TLS, healthchecks, inter-container networking |
+
+### Rules
+
+- Tests live next to the source: `sale.service.spec.ts` alongside `sale.service.ts`; integration as `*.int-spec.ts`, E2E in `apps/api/test/`.
+- Minimum coverage on business logic (services, processors, `@app/utils`): **80 %**. Money, tax, rounding, RUT, barcode, availability and state-machine helpers aim for 100 %.
+- Integration tests use real PostgreSQL and Valkey — no mocks for the database or the queue.
+- **Concurrency tests** for every invariant protected by the database: two sales of the last unit, two cashiers opening the same register, two bookings of the same slot, closing a session while a sale is in flight.
+- **Tenant isolation tests** for every new tenant route: another business's member gets 404.
+- Processors are tested twice with the same job to prove idempotency.
+- The smoke test runs against the production stack and **each phase extends it** with the flows it introduces. On the VPS the smoke test must never create users or send real emails.
+
+---
+
+## Roadmap
+
+| Phase | Scope |
+| ----- | ----- |
+| 0 | Monorepo, Docker Compose, CI, health checks, smoke test |
+| 1 | Auth, businesses, stores, members and roles, module switches |
+| 2 | Catalog (products, services, categories, barcodes, photos) |
+| 3 | Inventory (stock per store, movements, counts, waste, low-stock alerts) |
+| 4 | Cash register / POS (registers, sessions, sales, payments, cash rounding, voids, cash close, internal receipt) |
+| 5 | Purchasing (suppliers, stock receipts, average cost) and transfers between stores |
+| 6 | Agenda (resources, schedules, appointments, availability, charging through POS, reminders) |
+| 7 | Online booking, customers and history, reports and CSV export |
+| 8 | Group classes and memberships (gyms), service consumption of supplies |
+| Later | SII electronic documents, offline POS, promotions, lots and expiry, plans and billing |
+
+Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
+
+---
+
+## Pre-deploy checklist
+
+- [ ] `pnpm test`, `pnpm test:int` and `pnpm test:e2e` pass
+- [ ] `pnpm stack:up` + `pnpm smoke` pass locally with the exact image tag to deploy
+- [ ] `.env` on the VPS matches `.env.example`
+- [ ] DNS for `<domain>`, `s3.<domain>` and `media.<domain>` points to the VPS
+- [ ] VPS firewall allows only 22, 80, 443; SSH with keys only
+- [ ] Only Caddy publishes ports in `compose.prod.yaml`
+- [ ] Migrations applied; Garage layout, buckets and key created
+- [ ] Valkey running with `noeviction` and AOF
+- [ ] Backup cron installed and a restore tested
+- [ ] Log rotation configured on every service
+
+---
+
+## Code conventions
+
+- **File names**: kebab-case (`sale.service.ts`)
+- **Class names**: PascalCase (`SaleService`)
+- **Variable/function names**: camelCase
+- **Global constants**: SCREAMING_SNAKE_CASE
+- **Database**: snake_case tables and columns, plural table names; API/JSON fields in camelCase
+- **Code and identifiers in English**; user-facing text and routes in Spanish (Chile)
+- **Git branches**: `feat/`, `fix/`, `chore/`, `infra/`, `docs/`
+- **Commits**: Conventional Commits (`feat(pos): register cash close`, `fix(inventory): transfer rounding`)
+
+---
+
+## Future scaling reference
+
+| Component     | Action when you grow                                                       |
+| ------------- | -------------------------------------------------------------------------- |
+| VPS           | Scale vertically first (more CPU/RAM)                                      |
+| api           | Run 2+ replicas behind Caddy; Socket.IO already scales via the Redis adapter |
+| workers       | Increase `concurrency`, or split a heavy queue into its own container      |
+| PostgreSQL    | Add replication when availability targets require it                       |
+| Garage        | Add nodes to the cluster layout for replication                            |
+| Observability | Add Grafana + Loki + Prometheus when `docker logs` is no longer enough     |
+| Secrets       | Move to Infisical or OpenBao when more people need access                  |
