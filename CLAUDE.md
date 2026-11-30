@@ -21,7 +21,7 @@ Multi-tenant SaaS ERP for small businesses in Chile, built from three core modul
 
 Supporting modules: **catalog** (products and services), **customers**, **purchasing** (suppliers and stock receipts), **users and roles**, **reports**. A minimarket uses catalog + inventory + POS; a nail salon uses catalog + agenda + POS (and optionally inventory for supplies); a gym uses agenda (classes and memberships) + POS.
 
-The detailed product definition and data model will live in `docs/PRODUCT.md` (not written yet; until then this file is the reference). Read it before working on any feature once it exists. When this file and `docs/PRODUCT.md` disagree, ask before coding.
+The product definition, data model and roadmap detail live in `docs/PRODUCT.md`; the tasks of each phase live in `docs/tasks/phase-<n>.md`. Read both before working on a feature. When this file and `docs/PRODUCT.md` disagree, ask before coding.
 
 ### Tenancy
 
@@ -37,8 +37,8 @@ Memberships carry one or more roles, optionally limited to some stores (`store_i
 | Role | Spanish label | Can |
 | ---- | ------------- | --- |
 | `owner` | Dueño | Everything, including billing, members and module settings |
-| `manager` | Administrador | Everything in their stores except members with `owner` and business settings |
-| `cashier` | Cajero | Open/close their register session, sell, register payments, cash in/out; returns need `manager` approval |
+| `manager` | Administrador | Everything in their stores except members with `owner` and business settings; authorizes discounts and returns; enables customer credit and sets its limit |
+| `cashier` | Cajero | Open/close their register session, sell, register payments (including account payments and appointment deposits), cash in/out; discounts and returns need `manager` authorization |
 | `stock` | Bodega | Purchases, receipts, counts, waste, transfers |
 | `reception` | Recepción | Book, move and cancel appointments for every resource of the store; charge them through POS if they also have `cashier` |
 | `professional` | Profesional | See and manage **their own** agenda only (they are an agenda resource) |
@@ -55,13 +55,13 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 - **Free text is cleaned before validation** with `cleanLine` (names, labels, addresses: one space between words, no line breaks) or `cleanText` (notes, descriptions, reasons: keeps line breaks, at most one blank line). Both strip invisible characters. Use them on every new text field; never on passwords.
 - **Business dates** (cash close, reports, the agenda day) are calendar days in the **store** timezone. Timestamps are stored as `timestamptz` (UTC). Report dates must be real days (400 `INVALID_DATE`) and not in the future (400 `FUTURE_DATE`).
 - **State changes go through state machines** in `@app/utils` (`checkTransition` / `nextStatuses`), shared by the api (enforcement, 409 on an invalid transition) and the web (which buttons to show), and are recorded with who and when. Transitions use a conditional update on the current status/revision, so two people cannot apply conflicting changes (409 `*_CHANGED`).
-- **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, cancelling an appointment by staff (400 `REASON_REQUIRED`).
-- **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise.
+- **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, refunding a deposit, cancelling an appointment by staff (400 `REASON_REQUIRED`).
+- **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise. A customer with an outstanding account balance or a held deposit cannot be deleted (409 `CUSTOMER_HAS_BALANCE`); once settled, deleting anonymizes the personal data and keeps the ledger rows.
 
 ### Catalog
 
-- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, no stock). Both have `price` (VAT included), `taxRate`, category, `active`.
-- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing).
+- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, `requiresDeposit`, no stock). Both have `price` (VAT included), `taxRate`, category, `active`. A service may have `price = null` ("a cotizar", e.g. a tattoo): the appointment must then have a quoted price before it can be completed (409 `PRICE_REQUIRED`). Products always have a price.
+- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing), `tracksExpiry` (default false, see Inventory).
 - **Scale barcodes**: EAN-13 starting with `2` that encode PLU + weight or price (scale labels). Parsing lives in `parseScaleBarcode()` (`@app/utils`) with the format configured per store (`scaleBarcodeFormat`); the POS resolves them before looking up regular barcodes.
 - **Prices per store** are optional overrides (`store_prices`); without one, the catalog price applies.
 - Promotions (percent, special price, "lleva 3 paga 2") are a later phase.
@@ -73,41 +73,59 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 - **Transfers** are two-step: sent (stock leaves the origin) and received (stock enters the destination; differences recorded as `adjustment` with a reason).
 - **Low stock**: `quantity <= minStock` raises an alert to owner/manager/stock (push + panel badge, once per crossing, like Munch-Mate's `worsenedStock`). A **shopping list** suggests quantities from `minStock`, target stock and the average daily sales of the last N days.
 - **Service consumption** (optional): a service may have a recipe of products (e.g. nail polish, gel). Completing an appointment deducts it; reopening gives it back exactly.
-- Lots and expiry dates (perishables) are a later phase; design `stock_movements` so a `lotId` can be added without rewriting history.
+- **Expiry by lot**: the data is captured from the first purchasing phase; the features that use it come later. Products have `tracksExpiry`, and every receipt line stores its own `expiresOn` (`date`, nullable), because two receipts of the same product may expire on different days, so the date never lives on the product. Expiry alerts, stock per lot and consumption order (first expired, first out) are a later phase; design `stock_movements` so a `lotId` can be added without rewriting history.
 
 ### Cash register / POS
 
 - **Registers** (`registers`, "cajas") belong to a store. Selling requires an **open register session** (`register_sessions`) owned by the cashier selling (409 `REGISTER_NOT_OPEN`). One open session per register (unique partial index) and one open session per cashier.
-- **Opening** records the opening cash ("fondo"). **Closing** ("arqueo") records the counted cash per method; the system computes the expected amount (opening + cash sales − cash change given − returns paid in cash ± cash movements) and stores the difference ("sobrante"/"faltante"). A closed session is immutable; corrections are new documents.
-- **Cash movements** during a session: `cash_in` / `cash_out` (withdrawal to the safe, paying a supplier in cash) with a reason.
+- **Opening** records the opening cash ("fondo"). **Closing** ("arqueo") records the counted amount per method; the system computes the expected amount and stores the difference ("sobrante"/"faltante"). Expected cash = opening + cash sales − cash change given − returns paid in cash ± cash movements. For the other methods the expected amount adds up the sale payments, account payments and deposits received in that session, minus the refunds by that method. `on_account` and `deposit` sale payments bring no money into the session and are reported apart. If there is a difference, a reason is mandatory. A closed session is immutable; corrections are new documents.
+- **Cash movements** during a session (`cash_movements`, insert-only): `cash_in` / `cash_out` (withdrawal to the safe, paying a supplier in cash) with a reason. Cash received or returned outside a sale (account payments, deposits) also creates a cash movement linked to its source, so it is counted exactly once.
 - **Sales** (`sales`): the client sends only item ids, quantities (or a scanned barcode) and payments; **the server computes every price and total** from current data. Lines are **price snapshots** (name, unit price, tax rate, cost at sale time). Sale creation is **idempotent per `clientSaleId`** (UUID generated by the browser): a retried submission returns the same sale.
-- **Payments**: one or more per sale (`cash`, `debit`, `credit`, `transfer`, `other`), the sum must equal the total (400 `PAYMENT_MISMATCH`). Cash may exceed the total; the change is computed by the server. Card payments store only the method and an optional authorization code — **never card numbers**.
-- **Cash rounding (Ley 20.956)**: when the payment is fully in cash, the total is rounded to the nearest $10 (1–5 down, 6–9 up) with `roundCashTotal()` (`@app/utils`); the rounding is stored as its own field and reported apart. Electronic payments are never rounded.
-- **Voids and returns**: voiding a sale (same session, `manager` approval or own sale within N minutes, configurable) reverses stock with `sale_void`; returns of a sale from an earlier session create a `sale_return` document with the lines returned and the refund method. Both need a reason.
+- **Payments**: one or more per sale (`cash`, `debit`, `credit` (credit card), `transfer`, `other`, `on_account` (fiado), `deposit` (an appointment deposit being applied)), the sum must equal the total (400 `PAYMENT_MISMATCH`). Cash may exceed the total; the change is computed by the server. Card payments store only the method and an optional authorization code — **never card numbers**.
+- **Cash rounding (Ley 20.956)**: when everything paid at that moment is cash (an applied deposit does not count; any electronic or `on_account` part disables rounding), the amount still due is rounded to the nearest $10 (1–5 down, 6–9 up) with `roundCashTotal()` (`@app/utils`); the rounding is stored as its own field and reported apart. Electronic payments are never rounded.
+- **Voids and returns**: voiding a sale (same session, `manager` approval or own sale within N minutes, configurable) reverses stock with `sale_void`, reverses its `on_account` charge with a new ledger movement and sets an applied deposit back to `held`. If reversing the charge would leave the account balance below zero, the void is refused (409 `ACCOUNT_ALREADY_PAID`) and it is handled as a return. A sale from an earlier session is not voided: it gets a `sale_return` document with the lines returned and the refund method, counted in the **current** session; a closed session never changes. A full reversal is a return of every line. Each returned line says whether it goes back to stock (`restocked`; only then is there a `sale_return` movement, so damaged goods do not). The refund method is independent of how the sale was paid. Voids and returns need a reason.
 - **Documents**: until SII integration is decided, every sale prints an **internal receipt** ("Comprobante interno, no válido como boleta"). The model keeps `documentType` and `folio` fields so electronic boletas/facturas can be added (see «Open decisions»).
 - **Barcode scanners** act as keyboards: the POS input keeps focus, a scan is a fast burst ending in Enter. The POS is mobile-first but must also work on a desktop with a scanner and a receipt printer (browser print, 58/80 mm, `lib/print.ts`).
 - **Customers on a sale** are optional (anonymous sales are the norm); with a customer, the sale shows in their history.
+
+### Discounts
+
+- A discount is per sale line (`discountAmount`, integer CLP, from 0 up to the line amount; 400 `INVALID_DISCOUNT`). It is the only price input the client may send; the server applies it to its own price, and net and tax are derived after it.
+- A cashier may enter a discount, but a sale with any discount needs the authorization of a member with permission `can(role, 'pos.discount.authorize')` (`owner`, `manager`) for that store (403 `DISCOUNT_NOT_AUTHORIZED`). On a shared POS device the authorizer enters their PIN (same lockout rules); the server verifies it, the browser never asserts who authorized. An operator who already has the permission authorizes their own sale.
+- The sale stores `discountAuthorizedById` and `discountAuthorizedByName`, apart from the cashier, who still owns the sale. A discounted sale can never be saved without them. Discounts appear in the cash close and in reports by cashier and authorizer.
+
+### Customer credit (fiado)
+
+- Credit is enabled per customer with `creditLimit` (integer CLP; `null` = not enabled, 409 `CREDIT_NOT_ENABLED`), set by `owner` or `manager`. A name is enough to register a credit customer: RUT and phone are optional, so the search shows the phone to tell apart people with the same name.
+- **The balance is never stored.** `customer_account_movements` is an insert-only ledger of `charge` and `payment` rows; balance = Σ charges − Σ payments. The debt belongs to the business, not to a store: a customer may buy on credit in one store and pay in another.
+- An `on_account` sale payment needs a customer and creates a `charge` in the sale transaction. It may be combined with other payments. `balance + charge <= creditLimit` is enforced with a lock on the customer row (409 `CREDIT_LIMIT_EXCEEDED`), so two registers cannot exceed the limit together.
+- An **account payment** ("abono") goes to the account as a whole, not to one sale. It needs an open register session, records the method, cannot exceed the balance (400 `PAYMENT_EXCEEDS_BALANCE`), and is idempotent per client-generated id. In cash it also creates a linked `cash_in`.
+- A return of a credit sale may use the refund method `account_adjustment`: it creates a `payment` movement linked to the `sale_return` (no money moves), limited to the outstanding balance; any remainder is refunded with another method.
 
 ### Agenda
 
 - **Resources** (`resources`, store-scoped): `kind` = `person` (a professional, linked to a member with the `professional` role) | `room` | `equipment`. Each has a **weekly schedule** (7 days, Monday first, up to N ranges per day, `HH:MM` in the store timezone) plus **exceptions** (time off, holidays, extra hours). Store opening hours bound every resource.
 - **Services** (catalog items of kind `service`) say which resources can perform them (`service_resources`) and their duration and buffers.
-- **Appointments** (`appointments`): store, service, resource, `startsAt`/`endsAt` (`timestamptz`), customer (name + phone required, email optional), `source` (`staff` | `online`), `status`, price snapshot. **No double booking**: a PostgreSQL exclusion constraint (`btree_gist`, `tstzrange(starts_at, ends_at + buffer)` with `&&` per `resource_id`, excluding cancelled/no-show) makes overlapping appointments impossible even under concurrency (409 `SLOT_TAKEN`). Never check overlaps only in application code.
-- **Appointment state machine**: `booked` → `confirmed` → `checked_in` → `completed`; `booked`/`confirmed` → `cancelled` (reason; customer cancellations read "Cancelado por el cliente") or `no_show`. `completed` creates (or links) a pending charge in POS; an appointment is **paid only through a POS sale** (`appointments.saleId`), never with a separate payment flow.
+- **Appointments** (`appointments`): store, service, resource, `startsAt`/`endsAt` (`timestamptz`), customer (name + phone required, email optional; a customer registered only for credit gets a phone when first booked), `source` (`staff` | `online`), `status`, price snapshot. **No double booking**: a PostgreSQL exclusion constraint (`btree_gist`, `tstzrange(starts_at, ends_at + buffer)` with `&&` per `resource_id`, excluding cancelled/no-show) makes overlapping appointments impossible even under concurrency (409 `SLOT_TAKEN`). Never check overlaps only in application code.
+- **Appointment state machine**: `booked` → `confirmed` → `checked_in` → `completed`; `booked`/`confirmed` → `cancelled` (reason; customer cancellations read "Cancelado por el cliente") or `no_show`. `completed` creates (or links) a pending charge in POS; an appointment is **paid only through a POS sale** (`appointments.saleId`), never with a separate payment flow. A held deposit is applied as a `deposit` payment of that sale.
 - **Availability** (`availableSlots()` in `@app/utils`, pure and unit-tested): schedule ∩ store hours − exceptions − existing appointments − buffers, in slots of the service duration, in the store timezone (watch DST changes in Chile).
+- **Multi-session work** (`appointment_projects`, e.g. a tattoo in several sittings): customer, one `person` resource, title, optional `quotedTotal`, status `in_progress` → `completed` | `cancelled`. Its sessions are ordinary appointments with `projectId`, under the same availability and double-booking rules; their customer and resource must match the project. Cancelling a project does not silently cancel sessions or resolve deposits: staff resolve each one.
+- **Deposits** ("señas", `appointment_deposits`): belong to an appointment or to a project (at least one, `CHECK`), with amount, method, the register session that received it and who took it. Taking a deposit is **not a sale**; it needs an open register session and is idempotent per client-generated id. In cash it creates a linked `cash_in`.
+  - Status: `held` → `applied` (used as payment in a POS sale, `appliedSaleId`) | `refunded` (reason; in cash it creates a linked `cash_out`) | `forfeited` (the business keeps it, no new money movement). Whether a no-show or a cancellation forfeits or refunds is decided by staff each time, never automatically. `applied` goes back to `held` only when that sale is voided.
+  - A deposit is applied whole, to one sale of the same customer, and cannot exceed what that sale still has to be paid.
 - **Group classes** (gyms, workshops): a `class_session` is a time block on a resource with `capacity`; bookings are `class_bookings` and the capacity is enforced with a conditional insert (409 `CLASS_FULL`). **Memberships** (`memberships`: plan with validity and optional number of classes) are sold through POS and consumed by class bookings. Classes and memberships are a later phase than individual appointments.
-- **Online booking**: public page per store by slug (`/agenda/:storeSlug`) showing services and free slots; booking needs name + phone, is idempotent per `clientBookingId`, and is managed by the customer only with an access token (HMAC, sent in request bodies, never in URLs — same pattern as Munch-Mate's order tracking). Rate limited per IP and per phone.
+- **Online booking**: public page per store by slug (`/agenda/:storeSlug`) showing services and free slots; booking needs name + phone, is idempotent per `clientBookingId`, and is managed by the customer only with an access token (HMAC, sent in request bodies, never in URLs — same pattern as Munch-Mate's order tracking). Rate limited per IP and per phone. Services with `requiresDeposit` cannot be booked online while there is no online payment gateway (see «Open decisions»): the page asks the customer to contact the store.
 - **Reminders**: email (and later WhatsApp/SMS) reminders N hours before, enqueued as BullMQ jobs with deterministic ids (`reminder-<appointmentId>-<kind>`) and re-checked against the current status before sending.
 
 ### Purchasing
 
 - **Suppliers** (`suppliers`, business-scoped, RUT optional but validated when present).
-- **Stock receipts** (`stock_receipts`): supplier, store, document reference (factura/guía number), lines with quantity and unit cost (net). Confirming a receipt adds stock with `purchase` movements and updates the product's **weighted average cost** (`weightedAverageCost()` in `@app/utils`) in the same transaction. A confirmed receipt is immutable; corrections are adjustments.
+- **Stock receipts** (`stock_receipts`): supplier, store, document reference (factura/guía number), lines with quantity, unit cost (net) and optional `expiresOn`. Confirming a receipt adds stock with `purchase` movements and updates the product's **weighted average cost** (`weightedAverageCost()` in `@app/utils`) in the same transaction. A confirmed receipt is immutable; corrections are adjustments.
 - Purchase orders to suppliers are a later phase.
 
 ### Reports
 
-- Cash close per session and per day; sales per day/product/category/payment method/cashier; gross margin (sale price − cost snapshot); inventory valuation at average cost; low stock; agenda occupancy and no-shows per resource. Voided sales are counted but never summed.
+- Cash close per session and per day; sales per day/product/category/payment method/cashier; gross margin (sale price − cost snapshot); inventory valuation at average cost; low stock; agenda occupancy and no-shows per resource. Discounts by cashier and authorizer; customer account balances and movements; deposits by status. Voided sales are counted but never summed.
 - CSV export for Excel in Spanish (`;`, UTF-8 BOM, amounts as integers, local times; text starting with `= + - @` prefixed with `'` against CSV injection).
 
 ### Open decisions
@@ -119,6 +137,11 @@ Ask before implementing anything that depends on these:
 3. **Additional taxes** (ILA, sugary drinks) on product prices and reports.
 4. **Alcohol sale rules** for botillerías (municipal hours, product flag `restrictedSale`).
 5. **Plans and billing** of the SaaS (which modules per plan).
+6. **Online payment gateway** (Transbank Webpay, Mercado Pago), e.g. to charge deposits in online booking. Not in scope: do not design tables for it yet.
+7. **Desktop POS app** (Electron: printer, scanner, cash drawer). Until decided, the POS is the web app.
+8. **PostgreSQL row-level security** as a second layer of tenant isolation, besides the repository filter. Decide **before the first Phase 1 migration**.
+9. **Deposits and projects**: splitting one deposit across several sales, and whether a project is charged per session or on completion. Decide before Phase 6.
+10. **Cash rounding on account payments and deposits** paid in cash. Until decided, the exact amount is recorded. Decide before Phase 4.
 
 ---
 
@@ -485,12 +508,12 @@ The goal: **anything that passes the release gate locally can be deployed to the
 | 1 | Auth, businesses, stores, members and roles, module switches |
 | 2 | Catalog (products, services, categories, barcodes, photos) |
 | 3 | Inventory (stock per store, movements, counts, waste, low-stock alerts) |
-| 4 | Cash register / POS (registers, sessions, sales, payments, cash rounding, voids, cash close, internal receipt) |
-| 5 | Purchasing (suppliers, stock receipts, average cost) and transfers between stores |
-| 6 | Agenda (resources, schedules, appointments, availability, charging through POS, reminders) |
+| 4 | Cash register / POS (registers, sessions, sales, payments, discounts with authorization, cash rounding, voids and returns, cash close, internal receipt) and customer credit (basic customers, account ledger, account payments) |
+| 5 | Purchasing (suppliers, stock receipts with expiry date per line, average cost) and transfers between stores |
+| 6 | Agenda (resources, schedules, appointments, availability, multi-session work, deposits, charging through POS, reminders) |
 | 7 | Online booking, customers and history, reports and CSV export |
 | 8 | Group classes and memberships (gyms), service consumption of supplies |
-| Later | SII electronic documents, offline POS, promotions, lots and expiry, plans and billing |
+| Later | SII electronic documents, offline POS, promotions, expiry alerts and stock per lot, plans and billing |
 
 Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 
