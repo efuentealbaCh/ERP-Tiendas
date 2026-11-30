@@ -52,7 +52,7 @@ pnpm dev   # http://localhost:3100
 - [CLAUDE.md](CLAUDE.md): stack, arquitectura, reglas de negocio y convenciones.
 - [docs/PRODUCT.md](docs/PRODUCT.md): alcance y modelo de datos.
 - [ROADMAP.md](ROADMAP.md): fases y tareas.
-- [docs/tasks/](docs/tasks/README.md): asignación de tareas y agentes.
+- [CONTRIBUTING.md](CONTRIBUTING.md): cómo colaborar y tomar tareas.
 - [apps/web/AGENTS.md](apps/web/AGENTS.md): plantilla de interfaz.
 
 ## Licencia

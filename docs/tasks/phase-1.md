@@ -2,7 +2,7 @@
 
 **Resultado:** el operador crea un negocio e invita a su dueño; el dueño administra a sus empleados; nadie ve datos de otro negocio y cada cambio queda auditado.
 
-**Depende de:** la fase 0 terminada. Cómo usar los agentes: [README.md](README.md).
+**Depende de:** la fase 0 terminada. Cómo tomar una tarea: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Decisiones (tomadas el 2026-11-30)
 
@@ -12,25 +12,25 @@
 
 Pendiente, sin bloquear el inicio: segundo factor para operador y dueños (antes del primer negocio real).
 
-## Asignación
+## Tareas
 
-| Tarea | Agente | Modelo | Esfuerzo | Depende de | Revisa | Persona |
-| ----- | ------ | ------ | -------- | ---------- | ------ | ------- |
-| T1.0 Diseño de la fase | `arquitecto` | opus | high | Fase 0 | persona | |
-| T1.1 Reglas compartidas | `backend` | sonnet | medium | T0.2 | `reviewer` | |
-| T1.2 Base del aislamiento (RLS) | `dba` | opus | high | T1.0 | `reviewer`, `seguridad` | |
-| T1.3 Tablas de acceso y negocios | `dba` | sonnet | high | T1.2 | `reviewer`, `seguridad` | |
-| T1.4 Auditoría | `backend` | sonnet | high | T1.3 | `reviewer`, `seguridad` | |
-| T1.5 Sesiones | `backend` | opus | high | T1.3 | `reviewer`, `seguridad` | |
-| T1.6 Operador y alta de negocios | `backend` | sonnet | high | T1.4, T1.5 | `reviewer`, `seguridad` | |
-| T1.7 Invitaciones, recuperación y correos | `backend` | sonnet | high | T1.6 | `reviewer`, `seguridad` | |
-| T1.8 Contexto del negocio y locales | `backend` | sonnet | high | T1.4, T1.5 | `reviewer`, `seguridad` | |
-| T1.9 Miembros y roles | `backend` | sonnet | high | T1.7, T1.8 | `reviewer`, `seguridad` | |
-| T1.10 PIN | `backend` | sonnet | high | T1.9 | `reviewer`, `seguridad` | |
-| T1.11 Activación de módulos | `backend` | sonnet | medium | T1.8 | `reviewer` | |
-| T1.12 Conectar las pantallas | `frontend` | sonnet | medium | T1.5 a T1.11 | `reviewer` | |
-| T1.13 Aislamiento y punta a punta | `qa` | sonnet | high | T1.12 | `reviewer` | |
-| T1.14 Cierre de la fase | `devops` | sonnet | medium | T1.13 | `seguridad` | |
+| Tarea | Depende de | Persona |
+| ----- | ---------- | ------- |
+| T1.0 Diseño de la fase | Fase 0 |  |
+| T1.1 Reglas compartidas | T0.2 |  |
+| T1.2 Base del aislamiento (RLS) | T1.0 |  |
+| T1.3 Tablas de acceso y negocios | T1.2 |  |
+| T1.4 Auditoría | T1.3 |  |
+| T1.5 Sesiones | T1.3 |  |
+| T1.6 Operador y alta de negocios | T1.4, T1.5 |  |
+| T1.7 Invitaciones, recuperación y correos | T1.6 |  |
+| T1.8 Contexto del negocio y locales | T1.4, T1.5 |  |
+| T1.9 Miembros y roles | T1.7, T1.8 |  |
+| T1.10 PIN | T1.9 |  |
+| T1.11 Activación de módulos | T1.8 |  |
+| T1.12 Conectar las pantallas | T1.5 a T1.11 |  |
+| T1.13 Aislamiento y punta a punta | T1.12 |  |
+| T1.14 Cierre de la fase | T1.13 |  |
 
 ## Orden y trabajo en paralelo
 

@@ -6,8 +6,16 @@ Lee en este orden:
 
 1. [CLAUDE.md](CLAUDE.md): stack y reglas de negocio.
 2. [docs/PRODUCT.md](docs/PRODUCT.md): alcance y modelo de datos.
-3. [docs/tasks/README.md](docs/tasks/README.md): cómo tomar una tarea y qué agente usar.
+3. [ROADMAP.md](ROADMAP.md) y el archivo de la fase en `docs/tasks/`: qué hay que hacer.
 4. [apps/web/AGENTS.md](apps/web/AGENTS.md): si vas a tocar pantallas.
+
+## Tomar una tarea
+
+1. Anota tu nombre en la columna «Persona» del archivo de la fase.
+2. Revisa de qué tareas depende: deben estar integradas.
+3. Trabaja solo en esa tarea y, en el mismo pull request, actualiza su estado.
+
+Cada quien usa las herramientas de IA como prefiera. Quien abre el pull request responde por el resultado.
 
 ## Preparar el equipo
 
@@ -41,7 +49,8 @@ git switch -c feat/t1-1-shared-rules
 
 - Commits con [Conventional Commits](https://www.conventionalcommits.org/es/), en inglés: `feat(auth): rotate refresh tokens`.
 - Un pull request por tarea. En la descripción: la tarea, qué cambia, cómo se probó y qué queda pendiente.
-- Antes de pedir la integración: comandos de calidad en verde, revisiones de la tarea hechas y aprobación de otra persona.
+- Antes de integrar: comandos de calidad en verde y aprobación de otra persona.
+- Revisa con especial cuidado la seguridad de los cambios en sesiones, invitaciones, PIN, permisos, RLS, datos personales, archivos o dependencias nuevas.
 - No se sube ningún `.env` ni secretos.
 
 ## Decisiones

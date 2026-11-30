@@ -2,21 +2,21 @@
 
 **Resultado:** monorepo que levanta en Docker, con comprobaciones de salud, CI y prueba de humo. Todavía sin lógica de negocio.
 
-Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y las notas de «Toolchain» se **verifican al instalar**. Cómo usar los agentes: [README.md](README.md).
+Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y las notas de «Toolchain» se **verifican al instalar**. Cómo tomar una tarea: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-## Asignación
+## Tareas
 
-| Tarea | Estado | Agente | Modelo | Esfuerzo | Depende de | Revisa | Persona |
-| ----- | ------ | ------ | ------ | -------- | ---------- | ------ | ------- |
-| T0.1 Monorepo base | En revisión | `devops` | sonnet | medium | — | `reviewer` | — |
-| T0.2 Paquetes compartidos | Parcial | `backend` | sonnet | medium | T0.1 | `reviewer` | |
-| T0.3 Infraestructura local | Pendiente | `devops` | sonnet | high | T0.1 | `reviewer`, `seguridad` | |
-| T0.4 API mínima | Pendiente | `backend` | sonnet | high | T0.2, T0.3 | `reviewer` | |
-| T0.5 Workers mínimos | Pendiente | `backend` | sonnet | medium | T0.2, T0.3 | `reviewer` | |
-| T0.6 Web mínima y plantilla | En revisión | `frontend` | sonnet | medium | T0.1 | `reviewer` | — |
-| T0.7 Stack de producción local | Pendiente | `devops` | sonnet | medium | T0.4, T0.5 | `reviewer`, `seguridad` | |
-| T0.8 CI | Parcial | `devops` | sonnet | medium | T0.7 | `reviewer` | |
-| T0.9 Humo y respaldo | Pendiente | `devops` y `qa` | sonnet | medium | T0.7 | `reviewer` | |
+| Tarea | Estado | Depende de | Persona |
+| ----- | ------ | ---------- | ------- |
+| T0.1 Monorepo base | En revisión | — | — |
+| T0.2 Paquetes compartidos | Parcial | T0.1 |  |
+| T0.3 Infraestructura local | Pendiente | T0.1 |  |
+| T0.4 API mínima | Pendiente | T0.2, T0.3 |  |
+| T0.5 Workers mínimos | Pendiente | T0.2, T0.3 |  |
+| T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
+| T0.7 Stack de producción local | Pendiente | T0.4, T0.5 |  |
+| T0.8 CI | Parcial | T0.7 |  |
+| T0.9 Humo y respaldo | Pendiente | T0.7 |  |
 
 ## Orden y trabajo en paralelo
 
