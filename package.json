@@ -8,6 +8,10 @@
   },
   "scripts": {
     "dev": "pnpm --filter @app/web dev",
+    "env:init": "sh infra/scripts/env-init.sh",
+    "infra:up": "docker compose -f compose.yaml -f compose.dev.yaml up -d --wait",
+    "infra:init": "sh infra/scripts/garage-init.sh",
+    "infra:down": "docker compose -f compose.yaml -f compose.dev.yaml down",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "lint": "eslint .",

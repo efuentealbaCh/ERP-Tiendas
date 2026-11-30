@@ -1,0 +1,89 @@
+# Base services. Use it together with compose.dev.yaml (local development) or,
+# from task T0.7, with compose.prod.yaml. No ports are published here.
+#
+# The project name is "erp-tiendas-v2" on purpose: the previous implementation of
+# this ERP used the Compose project "erp-tiendas", and its volumes (PostgreSQL 15
+# data) may still exist on a development machine. A different name keeps this
+# stack from ever attaching to them.
+name: erp-tiendas-v2
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?run pnpm env:init}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm env:init}
+      POSTGRES_DB: ${POSTGRES_DB:?run pnpm env:init}
+      # Read once, by the first-boot script that creates the application roles.
+      ERP_OWNER_PASSWORD: ${ERP_OWNER_PASSWORD:?run pnpm env:init}
+      ERP_APP_PASSWORD: ${ERP_APP_PASSWORD:?run pnpm env:init}
+      ERP_PLATFORM_PASSWORD: ${ERP_PLATFORM_PASSWORD:?run pnpm env:init}
+    volumes:
+      # PostgreSQL 18 images keep the data in /var/lib/postgresql/18/docker:
+      # the volume goes on the parent directory, not on .../data.
+      - postgres_data:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP, because the temporary server of the first boot only listens on
+      # the Unix socket. It also requires the three roles: if the first-boot
+      # script fails, later boots skip it and the database must not look healthy.
+      test:
+        - CMD-SHELL
+        - >-
+          psql -qtAX -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c
+          "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_owner', 'erp_app', 'erp_platform')"
+          | grep -qx 3
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  valkey:
+    image: valkey/valkey:8.1.10-alpine
+    # BullMQ requires noeviction; AOF keeps queued jobs across restarts.
+    command:
+      - valkey-server
+      - --appendonly
+      - 'yes'
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${VALKEY_PASSWORD:?run pnpm env:init}
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run pnpm env:init}
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      # valkey-cli exits with 0 even when authentication fails: check the reply.
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$VALKEY_PASSWORD" valkey-cli ping | grep -qx PONG
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  garage:
+    # The image holds only the /garage binary (no shell, no curl).
+    image: dxflrs/garage:v2.4.1
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?run pnpm env:init}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?run pnpm env:init}
+    volumes:
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    healthcheck:
+      # Healthy means "the node answers". It is true before the cluster layout
+      # exists, which `pnpm infra:init` creates.
+      test: [CMD, /garage, status]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  valkey_data:
+  garage_meta:
+  garage_data:
