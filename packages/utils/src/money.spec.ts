@@ -1,4 +1,4 @@
-import { formatClp, roundCashTotal } from './money';
+import { formatClp, roundCashTotal } from './money.js';
 
 describe('formatClp', () => {
   it.each([

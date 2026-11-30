@@ -32,6 +32,8 @@ Comandos disponibles hoy:
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
 ```
 
+La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
+
 Los demás comandos de `CLAUDE.md` (infraestructura, base de datos, pruebas de integración y humo) se crean en las tareas de la fase 0.
 
 ## Ramas y pull requests
