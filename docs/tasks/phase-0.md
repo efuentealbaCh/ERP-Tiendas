@@ -9,7 +9,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | Tarea | Estado | Depende de | Persona |
 | ----- | ------ | ---------- | ------- |
 | T0.1 Monorepo base | En revisión | — | — |
-| T0.2 Paquetes compartidos | Parcial | T0.1 |  |
+| T0.2 Paquetes compartidos | En revisión | T0.1 |  |
 | T0.3 Infraestructura local | En revisión | T0.1 | — |
 | T0.4 API mínima | Pendiente | T0.2, T0.3 |  |
 | T0.5 Workers mínimos | Pendiente | T0.2, T0.3 |  |
@@ -30,7 +30,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 ## Detalle
 
 - [ ] **T0.1 Monorepo base.** pnpm workspaces, `.nvmrc` (24), TypeScript estricto, lint, formato y `.env.example`.
-- [ ] **T0.2 Paquetes compartidos.** Hecho: `@app/types`, `@app/utils` con permisos, `formatClp` y `roundCashTotal`, con 100 % de cobertura. La web ya los importa como código fuente.
+- [ ] **T0.2 Paquetes compartidos.** Hecho: `@app/types`, `@app/utils` con permisos, `formatClp` y `roundCashTotal`, con 100 % de cobertura. Ambos se compilan con `tsc` a `dist/` (ESM con tipos) y `exports` apunta ahí: la web los importa compilados y la api y los workers (CommonJS) pueden cargarlos con `require()` en Node 24. `build`, `typecheck`, `test` y `dev` compilan los paquetes en orden (`dev` además los recompila al cambiar). `pnpm test` incluye `check:cjs`, que compila un consumidor CommonJS y lo ejecuta con Node. Los imports relativos dentro de los paquetes llevan extensión `.js`. Para las tareas siguientes: el Jest en CommonJS de la api y los workers necesita `--experimental-vm-modules` para cargarlos (T0.4, T0.5), y los Dockerfiles deben copiar `tsconfig.base.json` y `tsconfig.package.json` y compilar los paquetes antes que las apps (`pnpm --filter "@app/<app>..." run build`) (T0.7).
   - Listo cuando: además la api y los workers (CommonJS) pueden importarlos compilados.
 - [ ] **T0.3 Infraestructura local.** `compose.yaml` y `compose.dev.yaml` con PostgreSQL, Valkey, Garage y Mailpit; scripts `env-init` y `garage-init`; creación de los roles `erp_owner`, `erp_app` y `erp_platform`.
   - Listo cuando: `pnpm infra:up` e `infra:init` dejan todo sano, repetir `infra:init` no falla y `erp_app` no tiene `BYPASSRLS`.

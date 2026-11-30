@@ -1,8 +1,10 @@
-/** Jest en modo ESM: los paquetes compartidos se consumen como código fuente. */
+/** Jest en modo ESM: las pruebas corren sobre el código fuente del paquete. */
 module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   extensionsToTreatAsEsm: ['.ts'],
+  // Los imports relativos llevan `.js` (lo exige NodeNext); aquí apuntan al `.ts`.
+  moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
   transform: {
     '^.+\\.ts$': ['ts-jest', { useESM: true, tsconfig: 'tsconfig.json' }],
   },

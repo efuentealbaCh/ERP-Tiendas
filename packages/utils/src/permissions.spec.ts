@@ -1,4 +1,4 @@
-import { assignableRoles, can } from './permissions';
+import { assignableRoles, can } from './permissions.js';
 
 describe('can', () => {
   it('solo dueño y administrador autorizan descuentos', () => {
