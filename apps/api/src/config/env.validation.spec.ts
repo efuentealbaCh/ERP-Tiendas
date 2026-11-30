@@ -10,6 +10,8 @@ const valid = {
   DATABASE_URL_PLATFORM:
     'postgresql://erp_platform:platform-secret@localhost:5432/erp',
   VALKEY_URL: 'redis://:valkey-secret@localhost:6379',
+  APP_URL: 'http://localhost:3100',
+  JWT_ACCESS_SECRET: 'jwt-secret-of-at-least-32-characters',
 };
 
 function errorMessage(run: () => unknown): string {
@@ -37,6 +39,38 @@ describe('parseApiEnv', () => {
     expect(env.API_PORT).toBe(3000);
   });
 
+  it.each([
+    ['http://localhost:3100/', 'http://localhost:3100'],
+    ['https://erp.example.com', 'https://erp.example.com'],
+    ['https://ERP.example.com:443', 'https://erp.example.com'],
+  ])('reads APP_URL=%s as the origin %s', (url, origin) => {
+    expect(parseApiEnv({ ...valid, APP_URL: url }).APP_URL).toBe(origin);
+  });
+
+  it.each([
+    ['a path', 'https://erp.example.com/app'],
+    ['a query', 'https://erp.example.com/?a=1'],
+    ['a fragment', 'https://erp.example.com/#a'],
+    ['credentials', 'https://user:s3cret@erp.example.com'],
+    ['another protocol', 'ftp://erp.example.com'],
+    ['not a URL', 'erp.example.com'],
+  ])('rejects APP_URL with %s', (_case, url) => {
+    const message = errorMessage(() => parseApiEnv({ ...valid, APP_URL: url }));
+    expect(message).toContain('APP_URL');
+    expect(message).not.toContain('s3cret');
+  });
+
+  it('requires a JWT secret of at least 32 characters', () => {
+    const message = errorMessage(() =>
+      parseApiEnv({ ...valid, JWT_ACCESS_SECRET: 's3cret'.padEnd(31, 'x') }),
+    );
+    expect(message).toContain('JWT_ACCESS_SECRET');
+    expect(message).not.toContain('s3cret');
+    expect(
+      parseApiEnv({ ...valid, JWT_ACCESS_SECRET: 'x'.repeat(32) }),
+    ).toBeDefined();
+  });
+
   it('reads the port as a number', () => {
     expect(parseApiEnv({ ...valid, API_PORT: '3050' }).API_PORT).toBe(3050);
   });
@@ -49,8 +83,10 @@ describe('parseApiEnv', () => {
     });
     expect(Object.keys(env).sort()).toEqual([
       'API_PORT',
+      'APP_URL',
       'DATABASE_URL',
       'DATABASE_URL_PLATFORM',
+      'JWT_ACCESS_SECRET',
       'LOG_LEVEL',
       'NODE_ENV',
       'VALKEY_URL',
@@ -63,6 +99,8 @@ describe('parseApiEnv', () => {
     expect(message).toContain('DATABASE_URL: es obligatoria');
     expect(message).toContain('DATABASE_URL_PLATFORM: es obligatoria');
     expect(message).toContain('VALKEY_URL: es obligatoria');
+    expect(message).toContain('APP_URL: es obligatoria');
+    expect(message).toContain('JWT_ACCESS_SECRET: es obligatoria');
     expect(message).not.toContain('DATABASE_URL_MIGRATIONS');
   });
 

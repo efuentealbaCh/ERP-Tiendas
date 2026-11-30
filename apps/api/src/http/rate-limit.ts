@@ -1,0 +1,120 @@
+/**
+ * Límites de solicitudes (diseño de la fase 1, sección 6.5): contadores de
+ * ventana fija compartidos entre réplicas.
+ */
+import { createHash } from 'node:crypto';
+import { createLogThrottle } from '../infra/log-throttle';
+import type { Logger } from '../infra/logger/logger';
+import { withDeadline } from '../infra/with-deadline';
+import { apiError } from './api-error';
+
+/** Contra qué se cuenta: la IP, el correo enviado o la persona con sesión. */
+export type LimitSubject = 'ip' | 'email' | 'user';
+
+export interface LimitRule {
+  readonly by: LimitSubject;
+  readonly max: number;
+  readonly windowMs: number;
+}
+
+const MINUTE = 60_000;
+
+/** El límite de las rutas que no declaran otro: por IP y ruta. */
+const DEFAULT_RULE: LimitRule = { by: 'ip', max: 300, windowMs: MINUTE };
+
+/**
+ * Una regla como mucho por tipo. Las tareas siguientes agregan aquí los de
+ * recuperación, invitaciones y PIN.
+ */
+export const LIMITS = {
+  default: [DEFAULT_RULE],
+  health: [{ by: 'ip', max: 60, windowMs: MINUTE }],
+  login: [
+    { by: 'ip', max: 30, windowMs: 15 * MINUTE },
+    { by: 'email', max: 10, windowMs: 15 * MINUTE },
+  ],
+  refresh: [{ by: 'ip', max: 60, windowMs: MINUTE }],
+  // El límite por IP frena además a quien no tiene sesión.
+  password: [DEFAULT_RULE, { by: 'user', max: 5, windowMs: 15 * MINUTE }],
+} as const satisfies Record<string, readonly LimitRule[]>;
+
+export type LimitName = keyof typeof LIMITS;
+
+export interface RateLimitStore {
+  /** Suma uno a la ventana de `key` y dice cuánto le queda. */
+  hit(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }>;
+}
+
+export interface LimitAttempt {
+  readonly limit: LimitName;
+  /** Método y patrón de la ruta (`GET /things/:id`), nunca la ruta pedida. */
+  readonly route: string;
+  readonly by: LimitSubject;
+  readonly subject: string;
+  /** Si el contador no responde: rechazar (`true`) o dejar pasar. */
+  readonly failClosed: boolean;
+}
+
+export interface LimitExceeded {
+  readonly retryAfterSeconds: number;
+}
+
+const WARN_INTERVAL_MS = MINUTE;
+
+export class RateLimiter {
+  private readonly timeoutMs: number;
+  private readonly shouldWarn: (key: string) => boolean;
+
+  constructor(
+    private readonly store: RateLimitStore,
+    private readonly logger: Logger,
+    options: { timeoutMs: number; now?: () => number },
+  ) {
+    this.timeoutMs = options.timeoutMs;
+    this.shouldWarn = createLogThrottle(WARN_INTERVAL_MS, options.now);
+  }
+
+  /**
+   * Cuenta un intento contra la regla de ese tipo, si el límite la tiene.
+   *
+   * @returns `null` si puede seguir; si no, cuánto falta para volver a intentar.
+   * @throws {ApiError} 503 si el contador no responde y la ruta falla cerrada.
+   */
+  async check(attempt: LimitAttempt): Promise<LimitExceeded | null> {
+    const rules: readonly LimitRule[] = LIMITS[attempt.limit];
+    const rule = rules.find((candidate) => candidate.by === attempt.by);
+    if (!rule) return null;
+
+    let hit: { count: number; ttlMs: number };
+    try {
+      // Con plazo propio: Valkey congelado no puede dejar colgada la solicitud.
+      hit = await withDeadline(
+        this.store.hit(keyOf(attempt), rule.windowMs),
+        this.timeoutMs,
+        'The rate limit counter',
+      );
+    } catch (err) {
+      if (this.shouldWarn('store')) {
+        this.logger.warn({ err }, 'Rate limit counter unavailable');
+      }
+      if (!attempt.failClosed) return null;
+      throw apiError(
+        503,
+        'SERVICE_UNAVAILABLE',
+        'El servicio no está disponible. Intenta de nuevo en unos minutos.',
+      );
+    }
+
+    if (hit.count <= rule.max) return null;
+    return { retryAfterSeconds: Math.max(1, Math.ceil(hit.ttlMs / 1_000)) };
+  }
+}
+
+/** Un correo nunca queda en Valkey: se guarda su SHA-256. */
+function keyOf({ limit, route, by, subject }: LimitAttempt): string {
+  const value =
+    by === 'email'
+      ? createHash('sha256').update(subject).digest('hex')
+      : subject;
+  return `throttle:${limit}:${route}:${by}:${value}`;
+}

@@ -221,13 +221,24 @@ describe('isolation', () => {
     });
   });
 
+  const PLATFORM_INSERT = INSERT.replace("'member'", "'platform'");
+
   it.each([
     ['of any business', () => A.id],
     ['without business', () => null],
   ])('lets erp_platform insert an entry %s', async (_case, business) => {
     await expect(
-      attempt('erp_platform', null, INSERT, [business(), null]),
+      attempt('erp_platform', null, PLATFORM_INSERT, [business(), null]),
     ).resolves.toMatchObject({ rowCount: 1 });
+  });
+
+  it('stops erp_platform from signing as a member of a business', async () => {
+    await expect(
+      attempt('erp_platform', null, INSERT, [A.id, null]),
+    ).rejects.toMatchObject({
+      code: DENIED,
+      message: expect.stringContaining('row-level security policy'),
+    });
   });
 
   // Por eso `AuditService.record` no usa RETURNING.
@@ -345,8 +356,9 @@ describe('constraints', () => {
   function insert(values: Partial<typeof COLUMNS>) {
     const row = { ...COLUMNS, business_id: A.id, ...values };
     const names = Object.keys(row);
+    // Como superusuario: así responde la restricción y no una política.
     return attempt(
-      'erp_platform',
+      'postgres',
       null,
       `INSERT INTO audit_log (${names.join(', ')})
        VALUES (${names.map((_name, index) => `$${index + 1}`).join(', ')})`,

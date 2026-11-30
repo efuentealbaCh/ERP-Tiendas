@@ -24,7 +24,7 @@ Antes de usuarios reales. Cada punto va en la tarea indicada.
 
 - [x] (T1.2) Quitar de `01-roles.sh` el `GRANT EXECUTE` por defecto sobre funciones a `erp_app`: hoy alcanzaría también a funciones `SECURITY DEFINER` futuras. Dar permisos función por función y fijar `search_path` en las `SECURITY DEFINER`. En un entorno ya creado, requiere una migración o recrear el volumen.
 - [x] (T1.2) Ampliar `verify-database.sql`: `erp_app` sin `TRUNCATE`, `REFERENCES` ni `TRIGGER`; sin acceso a `erp_migrations`; `audit_log` sin `UPDATE` ni `DELETE`; políticas `TO erp_app` con `nullif`; lista permitida de funciones `SECURITY DEFINER`.
-- [ ] (T1.5) `trust proxy` con un salto, comprobación de `Origin` y límites de solicitudes, incluido `/api/health` (público: consulta dos dependencias y registra un aviso por llamada cuando fallan).
+- [x] (T1.5) `trust proxy` con un salto, comprobación de `Origin` y límites de solicitudes, incluido `/api/health` (público: consulta dos dependencias y registra un aviso por llamada cuando fallan).
 - [ ] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP.
 - [ ] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local.
 - [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
@@ -84,8 +84,10 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
 - [x] **T1.4 Auditoría.** Tabla de solo inserción, `AuditService.record` y la lista de campos permitidos por entidad.
   - Listo cuando: `UPDATE` y `DELETE` fallan, un rollback no deja registro y ninguna entrada guarda claves, PIN, tokens ni datos personales de clientes.
   - Hecho: migración 0011 y `modules/audit/` (`AuditService.record` y su repositorio). Un campo permitido que traiga un objeto anidado hace fallar la transacción. La lectura (`GET /audit`) necesita la política de rutas de negocio y va con T1.8.
-- [ ] **T1.5 Sesiones.** Ingreso, renovación con rotación y detección de reuso, cierre, cookies, CSRF por `Origin` y límite de intentos.
+- [x] **T1.5 Sesiones.** Ingreso, renovación con rotación y detección de reuso, cierre, cookies, CSRF por `Origin` y límite de intentos.
   - Listo cuando: las pruebas de punta a punta cubren ingreso, rotación, reuso y cierre.
+  - Hecho: `modules/auth/` (`/auth/login`, `refresh`, `logout`, `me` y `password`; argon2id y reglas de clave) y en `http/` las políticas de ruta, `Origin` y tipo JSON, `X-Request-Id`, `trust proxy` 1 y los límites en Valkey, también en `/api/health`. `auth.int-spec.ts` lo prueba por HTTP contra PostgreSQL y Valkey reales, con las carreras en orden fijo. Variables nuevas: `APP_URL` y `JWT_ACCESS_SECRET`. Una ruta con política `business` todavía no se registra. Diferencias y pendientes: [diseño, sección 6.6](../design/phase-1.md#66-implementado-en-t15). No se corrió el humo.
+  - Para las tareas siguientes: T1.7 agrega la limpieza diaria de sesiones y tokens vencidos (no se hizo) y sus límites en `LIMITS`. T1.8 implementa `business` en `http/routes.ts` y agrega su caso a `SUPPORTED`. T1.10 reemplaza el 403 provisorio de `/auth/me` con cajero activo, y pone los límites de PIN fuera de `/auth/` en modo de fallo cerrado. T1.12: el cambio de clave va bajo el mismo candado `erp-refresh` que la renovación, porque también rota el token.
 - [ ] **T1.6 Operador.** `pnpm platform:create`, `pnpm business:create`, rutas `/api/platform/...`, suspender y reactivar.
   - Listo cuando: solo el operador accede, el negocio nace con una invitación de dueño y el rol de plataforma no puede leer datos del negocio.
 - [ ] **T1.7 Invitaciones y correos.** Aceptar, reenviar, revocar y recuperar la clave, por la cola `email`.

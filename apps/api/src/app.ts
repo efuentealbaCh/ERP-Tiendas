@@ -12,12 +12,14 @@ import {
 import { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import type { Logger } from './infra/logger/logger';
 import { closeValkeyClient, createValkeyClient } from './infra/valkey/valkey';
-import { createRoutes } from './services';
+import { createServices } from './services';
 
 /** Plazos en milisegundos. */
 export interface ApiTimeouts {
   /** Respuesta de cada dependencia en `/api/health`. */
   readonly healthMs: number;
+  /** Respuesta del contador de límites en Valkey. */
+  readonly rateLimitMs: number;
   /** Solicitudes en curso al apagar. */
   readonly httpDrainMs: number;
   readonly valkeyCloseMs: number;
@@ -27,6 +29,7 @@ export interface ApiTimeouts {
 // La suma de los plazos de cierre queda bajo `SHUTDOWN_DEADLINE_MS`.
 export const DEFAULT_TIMEOUTS: ApiTimeouts = {
   healthMs: 2_000,
+  rateLimitMs: 1_000,
   httpDrainMs: 5_000,
   valkeyCloseMs: 1_000,
   postgresCloseMs: 2_000,
@@ -35,7 +38,11 @@ export const DEFAULT_TIMEOUTS: ApiTimeouts = {
 export interface ApiOptions {
   readonly env: Pick<
     ApiEnv,
-    'DATABASE_URL' | 'DATABASE_URL_PLATFORM' | 'VALKEY_URL'
+    | 'DATABASE_URL'
+    | 'DATABASE_URL_PLATFORM'
+    | 'VALKEY_URL'
+    | 'APP_URL'
+    | 'JWT_ACCESS_SECRET'
   >;
   readonly logger: Logger;
   readonly timeouts?: Partial<ApiTimeouts>;
@@ -116,15 +123,17 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
       return yield* resource(
         'http',
         () => {
-          const routes = createRoutes({
+          const { routes, access } = createServices({
+            env,
             postgres: postgres.app,
             tenantDb: new TenantDb(postgres.app),
             platformDb: new PlatformDb(postgres.platform),
             valkey,
             logger,
             healthTimeoutMs: limits.healthMs,
+            rateLimitTimeoutMs: limits.rateLimitMs,
           });
-          return createServer(createExpressApp(routes, logger));
+          return createServer(createExpressApp(routes, logger, access));
         },
         (server) => closeHttpServer(server, limits.httpDrainMs),
       );

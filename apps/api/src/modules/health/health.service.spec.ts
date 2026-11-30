@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { Effect } from 'effect';
 import { captureLogger } from '../../../test/support/capture-logger';
+import { fakeAccess } from '../../../test/support/fake-access';
 import { createExpressApp } from '../../http/express-app';
 import { closeHttpServer, listen } from '../../http/http-server';
 import { healthRoutes } from './health.controller';
@@ -50,6 +51,27 @@ describe('HealthService', () => {
     ]);
   });
 
+  it('warns at most once a minute for each dependency', async () => {
+    const log = captureLogger();
+    let now = 5_000;
+    const service = new HealthService(
+      [down('postgres'), down('valkey')],
+      100,
+      log.logger,
+      () => now,
+    );
+    const warned = () => log.entries().map((entry) => entry.dependency);
+
+    await Effect.runPromise(service.isHealthy());
+    now += 59_999;
+    await expect(Effect.runPromise(service.isHealthy())).resolves.toBe(false);
+    expect(warned()).toEqual(['postgres', 'valkey']);
+
+    now += 1;
+    await Effect.runPromise(service.isHealthy());
+    expect(warned()).toHaveLength(4);
+  });
+
   it('runs the checks at the same time', async () => {
     const started = Date.now();
     await check([hung('a'), hung('b'), hung('c')]);
@@ -64,7 +86,7 @@ describe('GET /api/health', () => {
   async function request(probes: HealthProbe[]) {
     const { logger } = captureLogger();
     const routes = healthRoutes(new HealthService(probes, 100, logger));
-    server = createServer(createExpressApp(routes, logger));
+    server = createServer(createExpressApp(routes, logger, fakeAccess()));
     const { port } = await listen(server, 0, '127.0.0.1');
     return fetch(`http://127.0.0.1:${port}/api/health`);
   }

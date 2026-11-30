@@ -448,7 +448,7 @@ PK `(business_id, module)`. Sin fila = desactivado. Política `tenant_isolation`
 | --- | --- | --- | --- |
 | `tenant_read` | `erp_app` | `SELECT` | `business_id = ctx_business` |
 | `tenant_insert` | `erp_app` | `INSERT` | `WITH CHECK (business_id = ctx_business)` |
-| `platform_insert` | `erp_platform` | `INSERT` | `WITH CHECK (true)` |
+| `platform_insert` | `erp_platform` | `INSERT` | `WITH CHECK (actor_kind IN ('platform','system'))` (cambio de la revisión de seguridad: la plataforma no puede firmar como un miembro) |
 
 Permisos: `erp_app` solo `SELECT, INSERT`; `erp_platform` solo `INSERT`. Una función `audit_log_reject_change()` (sin `EXECUTE` para nadie, `search_path` fijo) en triggers `BEFORE UPDATE OR DELETE … FOR EACH ROW` y `BEFORE TRUNCATE … FOR EACH STATEMENT` rechaza cambios incluso del dueño de la tabla **[Verificado]**. Importante: con solo permiso de `INSERT`, `INSERT … RETURNING` **falla** **[Verificado]**; `AuditService.record` no usa `RETURNING`.
 
@@ -485,6 +485,8 @@ T1.4 y T1.5 corren en paralelo: si T1.5 necesita una columna nueva, va en una mi
 - `invitations.invited_by_user_id` es `NOT NULL`, pero `pnpm business:create <name> <owner-email>` corre sin una persona ingresada. Hay que decidir si el comando identifica a un operador existente (por ejemplo, con una opción) o si una migración posterior admite nulo en las invitaciones de la plataforma.
 - `users.name` es obligatorio y `pnpm platform:create <email>` solo recibe el correo: el comando necesita un nombre provisorio, que la activación reemplaza.
 - `erp_platform` solo ve membresías de dueño, así que al reinvitar no puede saber si el correo ya es miembro con otro rol. La aceptación lo rechaza con `ALREADY_MEMBER` (sección 7.2): en un negocio sin dueño activo, esa persona no podría pasar a dueño por esta vía.
+
+- `invitations_open_email_key` cuenta las invitaciones abiertas de cualquier rol, pero `erp_platform` solo ve las de dueño: al reinvitar como dueño a un correo con una invitación abierta de otro rol, el `INSERT` choca con una fila que no puede ver. Sin cambiar el esquema, T1.6 responde 409 `INVITATION_PENDING` sin `invitationId` (la resuelve el dueño del negocio o vence y se reenvía). Si el negocio no tiene dueño activo, queda para decidir.
 
 ---
 
@@ -571,6 +573,24 @@ Contadores de ventana fija en Valkey (`INCR` + `PEXPIRE … NX`), prefijo `throt
 | Crear o reenviar invitaciones | 30 por hora por negocio |
 
 Si Valkey no responde: las rutas de `/api/auth` y de PIN fallan cerradas (503 `SERVICE_UNAVAILABLE`); las demás dejan pasar y registran un aviso.
+
+### 6.6 Implementado en T1.5
+
+Como las secciones 6 y 8. Precisiones y diferencias:
+
+- **Orden en cada solicitud:** `X-Request-Id`, límite por IP, `Origin` y tipo, sesión, plataforma o `account`, límite por persona, lectura del cuerpo, límite por correo y controlador. El cuerpo ya no se lee para toda la aplicación: lo lee cada ruta que cambia algo, después de los controles. El límite por correo necesita el cuerpo, así que va al final.
+- **Límites:** `password` aplica además el límite general por IP (300 por minuto), que frena a quien no tiene sesión. Cada intento cuenta, también los correctos. El contador tiene un plazo propio de 1 s; con Valkey congelado `/api/health` tarda hasta 3 s (el healthcheck de Compose admite 5). Solo están definidos los límites que ya tienen ruta.
+- **Fallo cerrado:** lo decide el prefijo `/auth/`, así que también `logout` y `me` responden 503 sin Valkey. Mientras tanto no se puede cerrar la sesión desde la web. `/api/health` queda sin límite en esa caída; su aviso y el del contador se escriben a lo más una vez por minuto.
+- **Tipo de contenido:** una solicitud sin cuerpo y sin `Content-Type` es válida (`refresh` y `logout`).
+- **Renovación:** en vez de `SELECT … FOR UPDATE` del token, bloquea la fila de la sesión y marca el token con `UPDATE … WHERE used_at IS NULL`. Todo bloquea primero la sesión, para que la renovación y el cambio de clave no se traben entre sí. Una cuenta que se encuentra desactivada al renovar revoca su sesión (`user_deactivated`). `erp_platform` no tiene permisos sobre `sessions`: quien implemente la desactivación de cuentas decide cómo revocarlas en el momento (hoy el acceso se corta igual en la siguiente solicitud).
+- **Ingreso y cambio de clave a la vez:** al crear la sesión se vuelve a leer la cuenta con `FOR SHARE`, y al cambiar la clave con `FOR NO KEY UPDATE`. Así una sesión no nace de una clave que se está cambiando.
+- **Cambio de clave:** la sesión propia conserva su id y rota el token de renovación. Un token de acceso ya copiado de **esa** sesión sirve hasta que vence (15 minutos como máximo); los de las demás se cortan al instante.
+- **Cajero activo (hasta T1.10):** `session: account` responde `ACCOUNT_REQUIRED` y las rutas de plataforma, 404. `/auth/me` responde 403 `CASHIER_SWITCH_REQUIRED`: todavía no se puede describir al cajero y responder `acting: null` sería falso. Nada fija `acting_*` en esta tarea.
+- **Rutas `business`:** el tipo está preparado, pero `registerRoutes` rechaza toda ruta que lo use, igual que cualquier política incompleta, mezclada o desconocida.
+- **Claves:** «contiene la identidad» solo rechaza la clave **igual** al correo o al nombre (sin mayúsculas ni espacios de más). La lista de claves comunes (`common-passwords.ts`) es propia y corta, más la detección de repeticiones (trozos de hasta 4 caracteres) y secuencias. **Por decidir:** una fuente más amplia y su licencia, antes de tener usuarios reales.
+- **Sin hacer:** la limpieza diaria de sesiones y tokens vencidos (T1.7). `session_tokens` crece una fila por renovación.
+- **Límites por IP:** cada dirección IPv6 cuenta por separado (no se agrupa por `/64`).
+- **Proxy de Nitro [Verificado con la web en desarrollo y un servidor de eco]:** conserva `Origin`, `Host`, `Cookie`, `Sec-Fetch-Site` y los dos `Set-Cookie`, y agrega `X-Forwarded-For` si falta. Si el cliente ya lo envía, **lo deja pasar sin agregar nada**: en desarrollo la IP se puede falsificar. En producción la api solo se alcanza por Caddy. **[Sin verificar]** que Caddy reemplace un `X-Forwarded-For` enviado por el cliente (es su comportamiento documentado sin `trusted_proxies`); conviene que T1.14 lo compruebe en el humo.
 
 ---
 
@@ -843,7 +863,8 @@ Dependencias nuevas que hay que aprobar en su tarea (ninguna se agrega en T1.0):
 **Sin verificar** (cada tarea lo comprueba):
 
 - ~~`SELECT … FOR NO KEY UPDATE` sobre `businesses` por `erp_app` con permiso de `UPDATE` solo por columnas (T1.9).~~ **Verificado en T1.3:** en el contexto del negocio bloquea la fila (otra transacción con `NOWAIT` falla); con otro negocio o sin contexto no devuelve filas.
-- Cookies `Secure` en `http://localhost` con Safari; que el proxy de Nitro conserve `Origin` y agregue `X-Forwarded-For` (T1.5).
-- `argon2` en la imagen Alpine y su tiempo con 19 MiB en el VPS (T1.5).
+- Cookies `Secure` en `http://localhost` con Safari. T1.5 no tenía Safari; tampoco se probaron en un navegador Chrome o Firefox (las pruebas usan un cliente HTTP).
+- ~~Que el proxy de Nitro conserve `Origin` y agregue `X-Forwarded-For` (T1.5).~~ **Verificado en T1.5**, con la salvedad de la sección 6.6.
+- ~~`argon2` en la imagen Alpine (T1.5).~~ **Verificado en T1.5** en `linux/amd64`: la imagen de la api carga el binario musl sin compilador, con Node 24.22.3; una verificación con 19 MiB tomó cerca de 58 ms (mediana) en el equipo de desarrollo. El paquete trae el binario musl para arm64, pero no se ejecutó. **Sin medir** el tiempo en el VPS.
 - CSP con TanStack Start (*nonce* en scripts en línea) (T1.12).
-- Nada de este diseño se probó todavía contra la api, la web ni los workers: las secciones 5 a 12 son diseño, no código.
+- Salvo lo anotado como implementado (T1.2 a T1.5), las secciones 5 a 12 son diseño, no código.

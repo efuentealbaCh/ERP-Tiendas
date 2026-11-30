@@ -14,6 +14,11 @@ import {
 import { freePort, runNode, type NodeProcess } from '../test/support/run-node';
 import { waitFor } from '../test/support/wait-for';
 
+const AUTH_ENV = {
+  APP_URL: 'https://erp.test',
+  JWT_ACCESS_SECRET: 'integration-secret-of-at-least-32-characters',
+};
+
 let postgres: TestPostgres;
 let valkey: TestValkey;
 const processes: NodeProcess[] = [];
@@ -39,12 +44,22 @@ async function startMain(valkeyUrl = valkey.url()) {
     DATABASE_URL: postgres.url('erp_app'),
     DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
     VALKEY_URL: valkeyUrl,
+    ...AUTH_ENV,
   });
   processes.push(child);
   await child.logged('API listening');
 
-  const status = async () =>
-    (await fetch(`http://127.0.0.1:${port}/api/health`)).status;
+  // Una IP distinta por consulta: la ruta admite 60 por minuto.
+  let requests = 0;
+  const status = async () => {
+    requests += 1;
+    const address = `10.2.${(requests >> 8) & 255}.${requests & 255}`;
+    return (
+      await fetch(`http://127.0.0.1:${port}/api/health`, {
+        headers: { 'x-forwarded-for': address },
+      })
+    ).status;
+  };
   const waitForStatus = (expected: number) =>
     waitFor(`health ${expected}`, async () =>
       (await status()) === expected ? true : undefined,
@@ -67,7 +82,10 @@ function expectOnlyJsonWithoutSecrets(output: string) {
   for (const line of output.split('\n').filter(Boolean)) {
     expect(() => JSON.parse(line)).not.toThrow();
   }
-  for (const password of Object.values(PASSWORDS)) {
+  for (const password of [
+    ...Object.values(PASSWORDS),
+    AUTH_ENV.JWT_ACCESS_SECRET,
+  ]) {
     expect(output).not.toContain(password);
   }
 }
@@ -127,6 +145,7 @@ describe('api process', () => {
       DATABASE_URL: postgres.url('erp_owner'),
       DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: valkey.url(),
+      ...AUTH_ENV,
     });
     processes.push(child);
 

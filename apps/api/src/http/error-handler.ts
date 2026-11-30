@@ -29,6 +29,13 @@ function toApiError(error: unknown): ApiError | null {
       'La solicitud es demasiado grande.',
     );
   }
+  if (type === 'charset.unsupported' || type === 'encoding.unsupported') {
+    return apiError(
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'El cuerpo debe ser JSON en UTF-8.',
+    );
+  }
   if (typeof status === 'number' && status >= 400 && status < 500) {
     return apiError(status, 'INVALID_REQUEST', 'La solicitud no es válida.');
   }
@@ -45,7 +52,12 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
     if (!expected) {
       // La ruta va sin la cadena de consulta, que puede traer datos personales.
       logger.error(
-        { err: error, method: request.method, path: request.path },
+        {
+          err: error,
+          requestId: response.locals.requestId as string | undefined,
+          method: request.method,
+          path: request.path,
+        },
         'Unhandled request error',
       );
     }

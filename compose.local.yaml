@@ -10,6 +10,11 @@ services:
       # No HSTS on localhost: it would also force HTTPS on http://localhost:3100.
       HSTS_MAX_AGE: '0'
 
+  api:
+    environment:
+      # The same origin as Caddy above, even with a .env made for a real domain.
+      APP_URL: https://localhost
+
   web:
     build:
       args:

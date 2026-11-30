@@ -34,6 +34,12 @@ afterAll(async () => {
   await Promise.all([postgres?.container.stop(), valkey?.container.stop()]);
 });
 
+let requests = 0;
+const nextAddress = () => {
+  requests += 1;
+  return `10.1.${(requests >> 8) & 255}.${requests & 255}`;
+};
+
 async function startApi(urls: { database?: string; valkey?: string } = {}) {
   const log = captureLogger();
   const api = await createApi({
@@ -41,6 +47,8 @@ async function startApi(urls: { database?: string; valkey?: string } = {}) {
       DATABASE_URL: urls.database ?? postgres.url('erp_app'),
       DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: urls.valkey ?? valkey.url(),
+      APP_URL: 'https://erp.test',
+      JWT_ACCESS_SECRET: 'integration-secret-of-at-least-32-characters',
     },
     logger: log.logger,
     timeouts: { healthMs: HEALTH_TIMEOUT_MS },
@@ -51,6 +59,9 @@ async function startApi(urls: { database?: string; valkey?: string } = {}) {
   const health = async () => {
     const started = Date.now();
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      // Las esperas consultan muchas veces seguidas: sin esto toparían el
+      // límite de 60 por minuto.
+      headers: { 'x-forwarded-for': nextAddress() },
       signal: AbortSignal.timeout(10_000),
     });
     return {

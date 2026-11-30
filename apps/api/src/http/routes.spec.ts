@@ -1,0 +1,355 @@
+import { createServer, type Server } from 'node:http';
+import { captureLogger } from '../../test/support/capture-logger';
+import {
+  APP_ORIGIN,
+  fakeAccess,
+  identity,
+} from '../../test/support/fake-access';
+import { createExpressApp } from './express-app';
+import { closeHttpServer, listen } from './http-server';
+import type { Route, RoutePolicy } from './routes';
+
+const log = captureLogger();
+const access = fakeAccess();
+
+const echo = (
+  method: Route['method'],
+  path: Route['path'],
+  policy: RoutePolicy,
+): Route => ({
+  method,
+  path,
+  policy,
+  handler: (request, response, context) => {
+    response.json({
+      body: request.body ?? null,
+      requestId: context.requestId,
+      userId: context.session?.userId ?? null,
+    });
+  },
+});
+
+const routes: Route[] = [
+  echo('get', '/open', { public: true }),
+  echo('post', '/open', { public: true }),
+  echo('put', '/open', { public: true }),
+  echo('patch', '/open', { public: true }),
+  echo('delete', '/open', { public: true }),
+  echo('get', '/any', { session: 'any' }),
+  echo('post', '/account', { session: 'account' }),
+  echo('get', '/platform', { platform: true }),
+  echo('post', '/auth/login', { public: true, limit: 'login' }),
+  echo('post', '/auth/password', { session: 'account', limit: 'password' }),
+  echo('get', '/health', { public: true, limit: 'health' }),
+];
+
+let server: Server;
+let base: string;
+
+beforeAll(async () => {
+  server = createServer(createExpressApp(routes, log.logger, access));
+  const { port } = await listen(server, 0, '127.0.0.1');
+  base = `http://127.0.0.1:${port}/api`;
+});
+afterAll(() => closeHttpServer(server, 100));
+beforeEach(() => access.reset());
+
+async function call(
+  path: string,
+  {
+    method = 'GET',
+    headers = {},
+    body,
+  }: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  } = {},
+) {
+  const response = await fetch(`${base}${path}`, { method, headers, body });
+  const text = await response.text();
+  return {
+    response,
+    status: response.status,
+    body: (text.startsWith('{') ? JSON.parse(text) : null) as Record<
+      string,
+      unknown
+    > | null,
+  };
+}
+
+const sameOrigin = { origin: APP_ORIGIN };
+const json = { ...sameOrigin, 'content-type': 'application/json' };
+
+describe('request id', () => {
+  it('is new on every request and reaches the handler', async () => {
+    const first = await call('/open', {
+      headers: { 'x-request-id': 'chosen-by-the-client' },
+    });
+    const second = await call('/open');
+    const id = first.response.headers.get('x-request-id');
+
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.body).toMatchObject({ requestId: id });
+    expect(second.response.headers.get('x-request-id')).not.toBe(id);
+  });
+
+  it('is sent on unknown routes too', async () => {
+    const { response } = await call('/nope');
+
+    expect(response.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('Origin check', () => {
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+    'rejects a %s from another origin, even on public routes',
+    async (method) => {
+      const result = await call('/open', {
+        method,
+        headers: { origin: 'https://evil.example' },
+      });
+
+      expect(result.status).toBe(403);
+      expect(result.body).toMatchObject({ code: 'ORIGIN_NOT_ALLOWED' });
+    },
+  );
+
+  it.each<[string, Record<string, string>]>([
+    ['no Origin', {}],
+    ['a null origin', { origin: 'null' }],
+    ['a longer host', { origin: `${APP_ORIGIN}.evil.example` }],
+    ['another port', { origin: `${APP_ORIGIN}:8443` }],
+    ['another scheme', { origin: 'http://app.example' }],
+    ['a trailing slash', { origin: `${APP_ORIGIN}/` }],
+    ['same-site but no Origin', { 'sec-fetch-site': 'same-site' }],
+    [
+      'a wrong Origin despite Sec-Fetch-Site',
+      { origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' },
+    ],
+  ])('rejects %s', async (_case, headers) => {
+    const result = await call('/open', { method: 'POST', headers });
+
+    expect(result.status).toBe(403);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['the origin of APP_URL', sameOrigin],
+    ['no Origin but a same-origin fetch', { 'sec-fetch-site': 'same-origin' }],
+  ])('accepts %s', async (_case, headers) => {
+    const result = await call('/open', { method: 'POST', headers });
+
+    expect(result.status).toBe(200);
+  });
+
+  it('does not apply to GET', async () => {
+    const result = await call('/open', {
+      headers: { origin: 'https://evil.example' },
+    });
+
+    expect(result.status).toBe(200);
+  });
+});
+
+describe('content type', () => {
+  it.each([
+    ['a form', 'application/x-www-form-urlencoded', 'a=1'],
+    ['plain text', 'text/plain', '{"a":1}'],
+    ['a multipart form', 'multipart/form-data; boundary=x', '--x--'],
+    ['a look-alike type', 'application/jsonx', '{}'],
+    ['an empty form', 'application/x-www-form-urlencoded', ''],
+  ])('rejects %s', async (_case, type, body) => {
+    const result = await call('/open', {
+      method: 'POST',
+      headers: { ...sameOrigin, 'content-type': type },
+      body,
+    });
+
+    expect(result.status).toBe(415);
+    expect(result.body).toMatchObject({ code: 'UNSUPPORTED_MEDIA_TYPE' });
+  });
+
+  it('accepts JSON with parameters', async () => {
+    const result = await call('/open', {
+      method: 'POST',
+      headers: {
+        ...sameOrigin,
+        'content-type': 'Application/JSON; charset=utf-8',
+      },
+      body: '{"a":1}',
+    });
+
+    expect(result.body).toMatchObject({ body: { a: 1 } });
+  });
+
+  it('accepts a request without a body or a type', async () => {
+    const result = await call('/open', {
+      method: 'DELETE',
+      headers: sameOrigin,
+    });
+
+    expect(result.status).toBe(200);
+  });
+});
+
+describe('route policies', () => {
+  it.each([
+    ['GET', '/any'],
+    ['POST', '/account'],
+    ['GET', '/platform'],
+  ])('answers 401 to %s %s without a session', async (method, path) => {
+    const result = await call(path, { method, headers: sameOrigin });
+
+    expect(result.status).toBe(401);
+    expect(result.body).toEqual({
+      statusCode: 401,
+      code: 'UNAUTHENTICATED',
+      message: expect.any(String),
+    });
+  });
+
+  it('gives the handler the identity of the session', async () => {
+    access.identity = identity();
+    const result = await call('/any');
+
+    expect(result.body).toMatchObject({ userId: identity().userId });
+    expect(result.response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('keeps account actions away from an active cashier', async () => {
+    access.identity = identity({ hasActingCashier: true });
+
+    expect((await call('/any')).status).toBe(200);
+    const result = await call('/account', {
+      method: 'POST',
+      headers: sameOrigin,
+    });
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
+  });
+
+  it.each([
+    ['someone else', identity()],
+    [
+      'an operator with an active cashier',
+      identity({ isPlatformAdmin: true, hasActingCashier: true }),
+    ],
+  ])('hides the platform routes from %s', async (_case, who) => {
+    access.identity = who;
+    const result = await call('/platform');
+
+    expect(result.status).toBe(404);
+    expect(result.body).toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('lets the operator in', async () => {
+    access.identity = identity({ isPlatformAdmin: true });
+
+    expect((await call('/platform')).status).toBe(200);
+  });
+
+  it.each<[string, unknown]>([
+    ['no policy', undefined],
+    ['an empty policy', {}],
+    ['public: false', { public: false }],
+    ['an unknown session kind', { session: 'owner' }],
+    ['platform: false', { platform: false }],
+    ['two kinds at once', { public: true, session: 'any' }],
+    ['an unknown key', { public: true, role: 'owner' }],
+    ['an unknown limit', { public: true, limit: 'none' }],
+    ['a business policy, not supported yet', { business: {} }],
+    ['public mixed with business', { public: true, business: {} }],
+  ])('refuses to register a route with %s', (_case, policy) => {
+    const route = {
+      method: 'get',
+      path: '/private',
+      policy,
+      handler: () => undefined,
+    } as unknown as Route;
+
+    expect(() => createExpressApp([route], log.logger, access)).toThrow(
+      'GET /private',
+    );
+  });
+});
+
+describe('request limits', () => {
+  it('limits by address before checking anything else', async () => {
+    access.blocked = 'ip';
+    const result = await call('/open', {
+      method: 'POST',
+      headers: { origin: 'https://evil.example' },
+    });
+
+    expect(result.status).toBe(429);
+    expect(result.response.headers.get('retry-after')).toBe('42');
+    expect(result.body).toEqual({
+      statusCode: 429,
+      code: 'TOO_MANY_REQUESTS',
+      message: expect.any(String),
+      details: { retryAfterSeconds: 42 },
+    });
+  });
+
+  it('does not read the body of a blocked request', async () => {
+    access.blocked = 'ip';
+    const result = await call('/open', {
+      method: 'POST',
+      headers: json,
+      body: '{broken',
+    });
+
+    expect(result.status).toBe(429);
+  });
+
+  it('uses the limit of the route, or the default one', async () => {
+    await call('/open');
+    await call('/health');
+
+    expect(access.attempts).toEqual([
+      expect.objectContaining({ limit: 'default', route: 'GET /open' }),
+      expect.objectContaining({ limit: 'health', route: 'GET /health' }),
+    ]);
+  });
+
+  it('fails closed only under /auth', async () => {
+    await call('/open');
+    await call('/auth/login', { method: 'POST', headers: json, body: '{}' });
+
+    expect(access.attempts.map((a) => [a.route, a.failClosed])).toEqual([
+      ['GET /open', false],
+      ['POST /auth/login', true],
+    ]);
+  });
+
+  it('also limits by email, normalized, once the body is read', async () => {
+    await call('/auth/login', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ email: ' Duena@Ejemplo.CL ' }),
+    });
+
+    expect(access.attempts.map((a) => [a.by, a.subject])).toEqual([
+      ['ip', '127.0.0.1'],
+      ['email', 'duena@ejemplo.cl'],
+    ]);
+  });
+
+  it('also limits by person once the session is known', async () => {
+    access.identity = identity();
+    await call('/auth/password', { method: 'POST', headers: sameOrigin });
+
+    expect(access.attempts.map((a) => [a.by, a.subject])).toEqual([
+      ['ip', '127.0.0.1'],
+      ['user', identity().userId],
+    ]);
+  });
+
+  it('trusts exactly one proxy for the client address', async () => {
+    await call('/open', {
+      headers: { 'x-forwarded-for': '198.51.100.1, 203.0.113.9' },
+    });
+
+    expect(access.attempts[0]).toMatchObject({ subject: '203.0.113.9' });
+  });
+});

@@ -48,6 +48,39 @@ const valkeyUrl = z.string({ error: 'es obligatoria' }).refine(
   { error: 'debe ser una URL redis:// o rediss://' },
 );
 
+/**
+ * Dirección pública de la web, que es también la de la api. Se entrega ya como
+ * origen (esquema, host y puerto): es lo que se compara con la cabecera `Origin`.
+ */
+const appUrl = z
+  .string({ error: 'es obligatoria' })
+  .refine(
+    (value) => {
+      const url = parseUrl(value);
+      return (
+        url !== null &&
+        ['http:', 'https:'].includes(url.protocol) &&
+        url.username === '' &&
+        url.password === '' &&
+        url.pathname === '/' &&
+        url.search === '' &&
+        url.hash === ''
+      );
+    },
+    {
+      error: 'debe ser una URL http(s):// sin ruta, consulta ni credenciales',
+    },
+  )
+  .transform((value) => new URL(value).origin);
+
+const MIN_SECRET_LENGTH = 32;
+const secret = z
+  .string({ error: 'es obligatoria' })
+  .min(
+    MIN_SECRET_LENGTH,
+    `debe tener al menos ${MIN_SECRET_LENGTH} caracteres`,
+  );
+
 const logLevel = emptyAsMissing(
   z
     .enum(LOG_LEVELS, { error: `debe ser uno de: ${LOG_LEVELS.join(', ')}` })
@@ -75,6 +108,9 @@ export const apiEnvSchema = z.object({
   /** Pool aparte, solo para el módulo del operador (`PlatformDb`). */
   DATABASE_URL_PLATFORM: postgresUrl('erp_platform'),
   VALKEY_URL: valkeyUrl,
+  APP_URL: appUrl,
+  /** Firma el token de acceso (HS256). Cambiarlo invalida los ya emitidos. */
+  JWT_ACCESS_SECRET: secret,
 });
 
 /** Variables del paso de migraciones, el único que usa `erp_owner`. */

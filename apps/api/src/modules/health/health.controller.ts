@@ -12,7 +12,7 @@ export function healthRoutes(health: HealthService): Route[] {
     {
       method: 'get',
       path: '/health',
-      policy: { public: true },
+      policy: { public: true, limit: 'health' },
       handler: async (_request, response) => {
         response.setHeader('Cache-Control', 'no-store');
         if (!(await Effect.runPromise(health.isHealthy()))) {

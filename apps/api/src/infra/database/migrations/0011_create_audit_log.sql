@@ -48,8 +48,9 @@ CREATE POLICY tenant_read ON audit_log FOR SELECT TO erp_app
   USING (business_id = nullif(current_setting('app.business_id', true), '')::uuid);
 CREATE POLICY tenant_insert ON audit_log FOR INSERT TO erp_app
   WITH CHECK (business_id = nullif(current_setting('app.business_id', true), '')::uuid);
+-- The platform cannot forge entries attributed to a member of a business.
 CREATE POLICY platform_insert ON audit_log FOR INSERT TO erp_platform
-  WITH CHECK (true);
+  WITH CHECK (actor_kind IN ('platform', 'system'));
 
 -- The platform cannot read, so its inserts must not use RETURNING.
 GRANT SELECT, INSERT ON audit_log TO erp_app;

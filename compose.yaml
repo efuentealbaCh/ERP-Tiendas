@@ -89,6 +89,10 @@ services:
       # Second, smaller pool: only the platform module uses it.
       DATABASE_URL_PLATFORM: postgresql://erp_platform:${ERP_PLATFORM_PASSWORD:?run pnpm env:init}@postgres:5432/${POSTGRES_DB:?run pnpm env:init}
       VALKEY_URL: redis://:${VALKEY_PASSWORD:?run pnpm env:init}@valkey:6379
+      # The public origin, compared with the Origin header (CSRF). Not APP_URL
+      # from .env, which points to the development server.
+      APP_URL: https://${DOMAIN:?run pnpm env:init}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?run pnpm env:init}
     networks: [edge, backend]
     depends_on:
       migrate:

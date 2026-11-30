@@ -6,6 +6,9 @@ packages:
 # @parcel/watcher trae binarios precompilados: no necesita compilar.
 allowBuilds:
   "@parcel/watcher": false
+  # Claves y PIN. Trae binarios precompilados (también musl y arm64); su script
+  # solo compila si no hay uno para la plataforma.
+  argon2: true
   esbuild: false
   # De BullMQ: usa los binarios precompilados y, sin ellos, funciona en JavaScript.
   msgpackr-extract: false

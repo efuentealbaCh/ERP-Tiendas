@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { captureLogger } from '../../test/support/capture-logger';
+import { APP_ORIGIN, fakeAccess } from '../../test/support/fake-access';
 import { apiError } from './api-error';
 import { createExpressApp } from './express-app';
 import { closeHttpServer, listen } from './http-server';
@@ -40,7 +41,7 @@ describe('createExpressApp', () => {
   let base: string;
 
   beforeAll(async () => {
-    server = createServer(createExpressApp(routes, log.logger));
+    server = createServer(createExpressApp(routes, log.logger, fakeAccess()));
     const { port } = await listen(server, 0, '127.0.0.1');
     base = `http://127.0.0.1:${port}`;
   });
@@ -53,7 +54,7 @@ describe('createExpressApp', () => {
 
   const postJson = (body: string) => ({
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', origin: APP_ORIGIN },
     body,
   });
 
@@ -107,6 +108,22 @@ describe('createExpressApp', () => {
     expect(body).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
   });
 
+  it.each([
+    ['charset', { 'content-type': 'application/json; charset=iso-8859-1' }],
+    [
+      'encoding',
+      { 'content-type': 'application/json', 'content-encoding': 'nope' },
+    ],
+  ])('answers an unsupported %s with its stable code', async (_c, headers) => {
+    const init = postJson('{}');
+    const { response, body } = await call('/api/echo', {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), ...headers },
+    });
+    expect(response.status).toBe(415);
+    expect(body).toMatchObject({ code: 'UNSUPPORTED_MEDIA_TYPE' });
+  });
+
   it('keeps the status of other client errors', async () => {
     const { response, body } = await call('/api/items/%E0%A4%A');
     expect(response.status).toBe(400);
@@ -127,19 +144,9 @@ describe('createExpressApp', () => {
     });
     expect(log.output()).toContain('internal secret detail');
     expect(log.output()).not.toContain('56912345678');
-  });
-
-  it('refuses to register a route that is not public', () => {
-    const route = {
-      method: 'get',
-      path: '/private',
-      policy: {},
-      handler: () => undefined,
-    } as unknown as Route;
-
-    expect(() => createExpressApp([route], log.logger)).toThrow(
-      'GET /private is not public',
-    );
+    expect(log.entries().at(-1)).toMatchObject({
+      requestId: response.headers.get('x-request-id'),
+    });
   });
 });
 
