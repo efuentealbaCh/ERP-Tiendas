@@ -1,4 +1,4 @@
-import { assignableRoles, can } from './permissions.js';
+import { assignableRoles, can, isAction } from './permissions.js';
 
 describe('can', () => {
   it('solo dueño y administrador autorizan descuentos', () => {
@@ -20,6 +20,20 @@ describe('can', () => {
   it('niega todo sin roles', () => {
     expect(can([], 'dashboard.view')).toBe(false);
   });
+});
+
+describe('isAction', () => {
+  it('reconoce las acciones de la matriz', () => {
+    expect(isAction('settings.manage')).toBe(true);
+    expect(isAction('audit.view')).toBe(true);
+  });
+
+  it.each(['sales.delete', 'toString', '__proto__', '', undefined, 1])(
+    'rechaza %s',
+    (value) => {
+      expect(isAction(value)).toBe(false);
+    },
+  );
 });
 
 describe('assignableRoles', () => {

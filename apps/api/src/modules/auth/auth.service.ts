@@ -228,7 +228,7 @@ export class AuthService {
    * describirlo es de T1.10 y responder `acting: null` sería falso.
    */
   async me(identity: SessionIdentity): Promise<MeResponse> {
-    if (identity.hasActingCashier) {
+    if (identity.acting) {
       throw apiError(
         403,
         'CASHIER_SWITCH_REQUIRED',

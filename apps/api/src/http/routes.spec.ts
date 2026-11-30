@@ -5,6 +5,7 @@ import {
   fakeAccess,
   identity,
 } from '../../test/support/fake-access';
+import { apiError } from './api-error';
 import { createExpressApp } from './express-app';
 import { closeHttpServer, listen } from './http-server';
 import type { Route, RoutePolicy } from './routes';
@@ -25,6 +26,8 @@ const echo = (
       body: request.body ?? null,
       requestId: context.requestId,
       userId: context.session?.userId ?? null,
+      businessId: context.business?.businessId ?? null,
+      storeId: context.business?.storeId ?? null,
     });
   },
 });
@@ -38,6 +41,14 @@ const routes: Route[] = [
   echo('get', '/any', { session: 'any' }),
   echo('post', '/account', { session: 'account' }),
   echo('get', '/platform', { platform: true }),
+  echo('get', '/businesses/:businessId', { business: {} }),
+  echo('patch', '/businesses/:businessId/stores/:storeId', {
+    business: {
+      action: 'settings.manage',
+      store: true,
+      allowInactiveStore: true,
+    },
+  }),
   echo('post', '/auth/login', { public: true, limit: 'login' }),
   echo('post', '/auth/password', { session: 'account', limit: 'password' }),
   echo('get', '/health', { public: true, limit: 'health' }),
@@ -217,7 +228,13 @@ describe('route policies', () => {
   });
 
   it('keeps account actions away from an active cashier', async () => {
-    access.identity = identity({ hasActingCashier: true });
+    access.identity = identity({
+      acting: {
+        businessId: '0193f1a2-0000-7000-8000-000000000001',
+        storeId: '0193f1a2-0000-7000-8000-000000000002',
+        membershipId: '0193f1a2-0000-7000-8000-000000000003',
+      },
+    });
 
     expect((await call('/any')).status).toBe(200);
     const result = await call('/account', {
@@ -232,7 +249,14 @@ describe('route policies', () => {
     ['someone else', identity()],
     [
       'an operator with an active cashier',
-      identity({ isPlatformAdmin: true, hasActingCashier: true }),
+      identity({
+        isPlatformAdmin: true,
+        acting: {
+          businessId: '0193f1a2-0000-7000-8000-000000000001',
+          storeId: '0193f1a2-0000-7000-8000-000000000002',
+          membershipId: '0193f1a2-0000-7000-8000-000000000003',
+        },
+      }),
     ],
   ])('hides the platform routes from %s', async (_case, who) => {
     access.identity = who;
@@ -257,7 +281,6 @@ describe('route policies', () => {
     ['two kinds at once', { public: true, session: 'any' }],
     ['an unknown key', { public: true, role: 'owner' }],
     ['an unknown limit', { public: true, limit: 'none' }],
-    ['a business policy, not supported yet', { business: {} }],
     ['public mixed with business', { public: true, business: {} }],
   ])('refuses to register a route with %s', (_case, policy) => {
     const route = {
@@ -269,6 +292,109 @@ describe('route policies', () => {
 
     expect(() => createExpressApp([route], log.logger, access)).toThrow(
       'GET /private',
+    );
+  });
+});
+
+describe('business policy', () => {
+  const BUSINESS = '/businesses/biz-1';
+
+  it('needs a session before looking at the business', async () => {
+    const result = await call(BUSINESS);
+
+    expect(result.status).toBe(401);
+    expect(access.targets).toEqual([]);
+  });
+
+  it('authorizes a read and gives the handler its context', async () => {
+    access.identity = identity();
+    const result = await call(BUSINESS);
+
+    expect(result.body).toMatchObject({ businessId: 'biz-1', storeId: null });
+    expect(result.response.headers.get('cache-control')).toBe('no-store');
+    expect(access.targets).toEqual([
+      { businessId: 'biz-1', storeId: null, writes: false, requirement: {} },
+    ]);
+  });
+
+  it('passes the store and tells that the method writes', async () => {
+    access.identity = identity();
+    await call(`${BUSINESS}/stores/store-1`, {
+      method: 'PATCH',
+      headers: sameOrigin,
+    });
+
+    expect(access.targets).toEqual([
+      {
+        businessId: 'biz-1',
+        storeId: 'store-1',
+        writes: true,
+        requirement: {
+          action: 'settings.manage',
+          store: true,
+          allowInactiveStore: true,
+        },
+      },
+    ]);
+  });
+
+  it('answers what the authorization decides, without reading the body', async () => {
+    access.identity = identity();
+    access.businessError = apiError(404, 'BUSINESS_NOT_FOUND', 'No está.');
+    const result = await call(`${BUSINESS}/stores/store-1`, {
+      method: 'PATCH',
+      headers: json,
+      body: '{broken',
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body).toMatchObject({ code: 'BUSINESS_NOT_FOUND' });
+  });
+
+  it('checks the origin before looking at the business', async () => {
+    access.identity = identity();
+    const result = await call(`${BUSINESS}/stores/store-1`, {
+      method: 'PATCH',
+    });
+
+    expect(result.body).toMatchObject({ code: 'ORIGIN_NOT_ALLOWED' });
+    expect(access.targets).toEqual([]);
+  });
+
+  const ROOT = '/businesses/:businessId';
+  const STORE = `${ROOT}/stores/:storeId`;
+
+  it.each<[string, string, unknown]>([
+    ['a path without :businessId', '/private', { business: {} }],
+    ['a platform path', `/platform${ROOT}`, { business: {} }],
+    ['business: true', ROOT, { business: true }],
+    ['business: null', ROOT, { business: null }],
+    ['an unknown action', ROOT, { business: { action: 'sales.delete' } }],
+    ['an inherited action name', ROOT, { business: { action: 'toString' } }],
+    ['an undefined action', ROOT, { business: { action: undefined } }],
+    ['an unknown module', ROOT, { business: { module: 'billing' } }],
+    ['an unknown requirement', ROOT, { business: { role: 'owner' } }],
+    ['store: false', STORE, { business: { store: false } }],
+    ['account: false', ROOT, { business: { account: false } }],
+    ['a :storeId it does not check', STORE, { business: {} }],
+    ['a store check without :storeId', ROOT, { business: { store: true } }],
+    [
+      'an inactive-store exception without a store',
+      ROOT,
+      { business: { allowInactiveStore: true } },
+    ],
+    ['a business path with a session policy', ROOT, { session: 'any' }],
+    ['a public business path', ROOT, { public: true }],
+  ])('refuses to register %s', (_case, path, policy) => {
+    const route = {
+      method: 'get',
+      path,
+      policy,
+      handler: () => undefined,
+    } as unknown as Route;
+
+    expect(() => createExpressApp([route], log.logger, access)).toThrow(
+      `GET ${path}`,
     );
   });
 });

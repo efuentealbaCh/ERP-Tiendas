@@ -26,6 +26,12 @@ export interface LockedSession {
   readonly absoluteExpiresAt: Date;
 }
 
+interface ActingColumns {
+  readonly actingBusinessId: string | null;
+  readonly actingStoreId: string | null;
+  readonly actingMembershipId: string | null;
+}
+
 const OPEN = `s.revoked_at IS NULL AND s.idle_expires_at > now()
   AND s.absolute_expires_at > now()`;
 
@@ -145,14 +151,32 @@ export class SessionRepository {
     sessionId: string,
     userId: string,
   ): Promise<SessionIdentity | null> {
-    const { rows } = await tx.query<SessionIdentity & object>(
+    const { rows } = await tx.query<
+      Omit<SessionIdentity, 'acting'> & ActingColumns
+    >(
       `SELECT s.id AS "sessionId", u.id AS "userId", u.name, u.email,
               u.is_platform_admin AS "isPlatformAdmin",
-              (s.acting_membership_id IS NOT NULL) AS "hasActingCashier"
+              s.acting_business_id AS "actingBusinessId",
+              s.acting_store_id AS "actingStoreId",
+              s.acting_membership_id AS "actingMembershipId"
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = $1 AND s.user_id = $2 AND u.active AND ${OPEN}`,
       [sessionId, userId],
     );
-    return rows[0] ?? null;
+    const row = rows[0];
+    if (!row) return null;
+    const { actingBusinessId, actingStoreId, actingMembershipId, ...identity } =
+      row;
+    return {
+      ...identity,
+      // La base exige las tres o ninguna (`sessions_acting_check`).
+      acting: actingMembershipId
+        ? {
+            businessId: actingBusinessId!,
+            storeId: actingStoreId!,
+            membershipId: actingMembershipId,
+          }
+        : null,
+    };
   }
 }

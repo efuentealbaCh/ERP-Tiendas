@@ -92,14 +92,17 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
   - Listo cuando: solo el operador accede, el negocio nace con una invitación de dueño y el rol de plataforma no puede leer datos del negocio.
 - [ ] **T1.7 Invitaciones y correos.** Aceptar, reenviar, revocar y recuperar la clave, por la cola `email`.
   - Listo cuando: los enlaces son de un solo uso, vencen en 24 h y repetir el trabajo de correo es seguro.
-- [ ] **T1.8 Negocio y locales.** Contexto por ruta, políticas de ruta, locales y negocio suspendido en solo lectura.
+- [x] **T1.8 Negocio y locales.** Contexto por ruta, políticas de ruta, locales y negocio suspendido en solo lectura.
   - Listo cuando: pasan las pruebas de aislamiento, incluido un local de otro negocio.
+  - Hecho: la política `business` ya se registra (`http/routes.ts` y `modules/businesses/business-access.service.ts`), con `GET`/`PATCH` del negocio, `GET`/`POST`/`PATCH` de locales y la lectura de la auditoría con filtros y cursor. Cada escritura bloquea la fila del negocio, repite los controles de acceso y audita en la misma transacción. Sin migraciones. Diferencias y pendientes: [diseño, sección 8.1](../design/phase-1.md#81-implementado-en-t18-y-t111). No se corrió el humo.
+  - Para las tareas siguientes: una ruta de negocio declara `business`, toma el acceso con `businessOf(context)` y escribe dentro de `BusinessAccessService.write`; sus repositorios filtran por `business_id`. Las pruebas usan `test/support/business-api.ts`.
 - [ ] **T1.9 Miembros y roles.** El dueño invita, cambia y desactiva empleados, con roles y locales. El administrador no toca a los dueños.
   - Listo cuando: dos cambios simultáneos no pueden dejar el negocio sin dueño y nadie puede asignarse más permisos.
 - [ ] **T1.10 PIN.** Por miembro y local: cambiar de cajero y, desde la fase 4, autorizar descuentos y devoluciones.
   - Listo cuando: se bloquea tras 5 intentos y no reemplaza la clave de la cuenta.
-- [ ] **T1.11 Módulos.** `MODULE_DISABLED` en las rutas de un módulo apagado.
+- [x] **T1.11 Módulos.** `MODULE_DISABLED` en las rutas de un módulo apagado.
   - Listo cuando: se prueba con un módulo activado y uno apagado.
+  - Hecho: `PUT /businesses/:businessId/modules/:module` (solo el dueño; repetirlo no registra nada) y `MODULE_DISABLED` con `details.module` para las rutas que declaren `module`. Todavía no hay rutas de un módulo: se prueba con rutas que solo existen en `business-policy.int-spec.ts`.
 - [ ] **T1.12 Pantallas.** Conectar la plantilla: `lib/api.ts`, `AuthProvider`, ingreso, invitación, plataforma, equipo, ajustes y auditoría. Se eliminan la sesión y los datos simulados de estas pantallas.
   - Listo cuando: ninguna de esas pantallas usa `lib/demo`.
 - [ ] **T1.13 Aislamiento y punta a punta.** Flujo completo en Playwright: operador crea el negocio, el dueño acepta, invita a un cajero y el cajero entra.

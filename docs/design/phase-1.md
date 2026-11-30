@@ -682,6 +682,21 @@ Orden en cada solicitud:
 
 Quien no es miembro recibe siempre 404 antes que cualquier 403: no se puede averiguar si un negocio existe.
 
+### 8.1 Implementado en T1.8 y T1.11
+
+Como las secciones 7.6, 8, 9.3 y 10. Precisiones y diferencias:
+
+- **Requisito nuevo `allowInactiveStore`:** el tipo de la política no decía cómo exceptuar de `STORE_INACTIVE` a la ruta que edita el local. Solo la usa `PATCH /stores/:storeId`.
+- **Registro de rutas:** además de la forma de la política, exige que coincida con la ruta. `business` solo bajo `/businesses/:businessId`; ninguna otra política ahí; `:storeId` si y solo si `store: true`; y la acción y el módulo deben existir (`isAction()` es nuevo en `@app/utils`).
+- **Orden:** membresía, negocio suspendido, local, `account`, módulo y rol. Los controles del negocio van antes del límite por persona y de leer el cuerpo.
+- **Escrituras:** `BusinessAccessService.write` bloquea la fila del negocio (`FOR NO KEY UPDATE`) y repite **todos** los controles, no solo el rol. Las escrituras de un negocio ocurren de a una.
+- **Sin cambios:** guardar los mismos valores no sube la revisión ni registra nada (la revisión se comprueba igual). Una edición de local que además lo activa o desactiva queda como **una** entrada, `store.reactivated` o `store.deactivated`, con todos los campos cambiados.
+- **Zona horaria:** solo nombres `Región/Ciudad` o `UTC`; se rechazan desfases y siglas. Se corrigen las mayúsculas y un alias válido se guarda como se escribió.
+- **Módulo desconocido** en la ruta: 404 `NOT_FOUND`.
+- **Cajero activo (D5-A):** la sesión trae el cajero (`SessionIdentity.acting`). Su alcance es solo el local del dispositivo, también si es dueño: `GET /stores` muestra ese local y la auditoría, solo sus entradas. Las rutas de nivel de negocio siguen disponibles según su rol. Si deja de ser válido (membresía, cuenta, acceso o local), toda ruta del negocio responde 403 `CASHIER_SWITCH_REQUIRED`.
+- **Auditoría:** `from` y `to` usan los días de `America/Santiago`; filtros o cursor inválidos dan 400 `VALIDATION_FAILED` (el contrato no tiene `INVALID_DATE`) y no se rechazan fechas futuras. El cursor conserva los microsegundos. Filtrar por un local ajeno a la persona da una página vacía.
+- **Por resolver en T1.10:** (1) con un cajero activo las rutas de otro local responden 404, así que el cambio de cajero en otro local necesita una excepción o cerrar sesión; lo mismo si el cajero desactiva el local del dispositivo; (2) en un negocio suspendido, `POST …/cashier` se rechaza como cualquier escritura: decidir si se exceptúa; (3) no se comprueba que quien abrió la sesión siga siendo miembro mientras hay un cajero activo.
+
 ---
 
 ## 9. Contratos de la api
@@ -867,4 +882,4 @@ Dependencias nuevas que hay que aprobar en su tarea (ninguna se agrega en T1.0):
 - ~~Que el proxy de Nitro conserve `Origin` y agregue `X-Forwarded-For` (T1.5).~~ **Verificado en T1.5**, con la salvedad de la sección 6.6.
 - ~~`argon2` en la imagen Alpine (T1.5).~~ **Verificado en T1.5** en `linux/amd64`: la imagen de la api carga el binario musl sin compilador, con Node 24.22.3; una verificación con 19 MiB tomó cerca de 58 ms (mediana) en el equipo de desarrollo. El paquete trae el binario musl para arm64, pero no se ejecutó. **Sin medir** el tiempo en el VPS.
 - CSP con TanStack Start (*nonce* en scripts en línea) (T1.12).
-- Salvo lo anotado como implementado (T1.2 a T1.5), las secciones 5 a 12 son diseño, no código.
+- Salvo lo anotado como implementado (T1.2 a T1.5, T1.8 y T1.11), las secciones 5 a 12 son diseño, no código.

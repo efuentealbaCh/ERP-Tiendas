@@ -87,6 +87,14 @@ function allowedFields(
 const orNull = (fields: Record<string, AuditValue>) =>
   Object.keys(fields).length > 0 ? fields : null;
 
+/** El miembro que hace un cambio, como queda en el registro. */
+export function memberActor(member: {
+  readonly userId: string;
+  readonly actorName: string;
+}): AuditEntry['actor'] {
+  return { kind: 'member', userId: member.userId, name: member.actorName };
+}
+
 export class AuditService {
   constructor(private readonly repository: Pick<AuditRepository, 'insert'>) {}
 

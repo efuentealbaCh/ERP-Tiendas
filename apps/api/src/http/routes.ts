@@ -1,11 +1,12 @@
 /**
  * Registro de rutas con sus controles de acceso (diseño de la fase 1, sección
  * 8). En cada solicitud, en este orden: límite por IP, origen y tipo de
- * contenido, sesión, requisitos de la ruta, límite por persona, lectura del
- * cuerpo, límite por correo y, al final, el controlador.
+ * contenido, sesión, requisitos de la ruta (plataforma, cuenta o negocio),
+ * límite por persona, lectura del cuerpo, límite por correo y, al final, el
+ * controlador.
  */
-import type { ModuleKey } from '@app/types';
-import type { Action } from '@app/utils';
+import { MODULE_KEYS, type ModuleKey, type Role } from '@app/types';
+import { isAction, type Action } from '@app/utils';
 import express, {
   type Request,
   type RequestHandler,
@@ -22,12 +23,14 @@ import {
   type RateLimiter,
 } from './rate-limit';
 
-/** Requisitos de una ruta de negocio. Se implementan en T1.8 y T1.11. */
+/** Requisitos de una ruta de negocio (los comprueba `authorizeBusiness`). */
 export interface BusinessRequirement {
   /** Sin acción: cualquier miembro activo. */
   readonly action?: Action;
   /** La ruta tiene `:storeId`. */
   readonly store?: true;
+  /** Solo la ruta que edita el local: puede escribir aunque esté inactivo. */
+  readonly allowInactiveStore?: true;
   readonly module?: ModuleKey;
   /** Además exige la cuenta, no un cajero activo. */
   readonly account?: true;
@@ -40,7 +43,7 @@ export interface BusinessRequirement {
  * - `session: 'any'`: con sesión, también con un cajero activo.
  * - `session: 'account'`: acciones de la cuenta; no con un cajero activo.
  * - `platform`: solo el operador de la plataforma.
- * - `business`: de un negocio. Todavía no se admite (T1.8).
+ * - `business`: de un negocio (ruta bajo `/businesses/:businessId`).
  */
 export type RoutePolicy = { readonly limit?: LimitName } & (
   | { readonly public: true }
@@ -56,14 +59,53 @@ export interface SessionIdentity {
   readonly name: string;
   readonly email: string;
   readonly isPlatformAdmin: boolean;
-  /** Hay un cajero activo en el dispositivo (T1.10). */
-  readonly hasActingCashier: boolean;
+  /** Cajero activo en el dispositivo, o `null` (T1.10 lo fija). */
+  readonly acting: ActingScope | null;
+}
+
+/** A qué quedó limitada la sesión al entrar un cajero con su PIN. */
+export interface ActingScope {
+  readonly businessId: string;
+  readonly storeId: string;
+  readonly membershipId: string;
+}
+
+/** Lo que una solicitud pide hacer en un negocio. Los ids llegan sin validar. */
+export interface BusinessTarget {
+  readonly businessId: string;
+  /** `null` si la ruta no tiene `:storeId`. */
+  readonly storeId: string | null;
+  /** El método cambia algo. */
+  readonly writes: boolean;
+  readonly requirement: BusinessRequirement;
+}
+
+/**
+ * La identidad efectiva en el negocio, ya autorizada: la de quien ingresó o,
+ * con un cajero activo, la de ese cajero.
+ */
+export interface BusinessContext {
+  readonly session: SessionIdentity;
+  /** Lo que se autorizó, para volver a comprobarlo al escribir. */
+  readonly target: BusinessTarget;
+  readonly userId: string;
+  readonly actorName: string;
+  readonly membershipId: string;
+  readonly roles: readonly Role[];
+  /** Locales a los que alcanza. Vacío: todos. */
+  readonly storeIds: readonly string[];
+  readonly businessId: string;
+  readonly storeId: string | null;
+  /** Hay un cajero activo: `storeIds` trae solo su local. */
+  readonly acting: boolean;
 }
 
 export interface RequestContext {
   readonly requestId: string;
   /** `null` solo en las rutas públicas, que no la comprueban. */
   readonly session: SessionIdentity | null;
+  /** Solo en las rutas con política `business`. */
+  readonly business: BusinessContext | null;
 }
 
 export interface Route {
@@ -79,6 +121,16 @@ export interface Route {
   ) => void | Promise<void>;
 }
 
+/**
+ * El acceso al negocio de una ruta con política `business`.
+ *
+ * @throws Si la ruta no la declara: es un error de programación.
+ */
+export function businessOf({ business }: RequestContext): BusinessContext {
+  if (!business) throw new Error('This route has no business policy');
+  return business;
+}
+
 /** Lo que necesitan los controles. */
 export interface AccessControl {
   /** Origen de `APP_URL`. */
@@ -86,6 +138,11 @@ export interface AccessControl {
   readonly limiter: Pick<RateLimiter, 'check'>;
   /** @returns `null` si la solicitud no trae una sesión vigente. */
   authenticate(request: Request): Promise<SessionIdentity | null>;
+  /** @throws {ApiError} Si la persona no puede hacer eso en el negocio. */
+  authorizeBusiness(
+    session: SessionIdentity,
+    target: BusinessTarget,
+  ): Promise<BusinessContext>;
 }
 
 const MAX_BODY = '100kb';
@@ -96,6 +153,44 @@ const SUPPORTED: Readonly<Record<string, readonly unknown[]>> = {
   session: ['any', 'account'],
   platform: [true],
 };
+
+/** Cada requisito admitido y los valores que acepta. */
+const BUSINESS_REQUIREMENTS: Readonly<
+  Record<keyof BusinessRequirement, (value: unknown) => boolean>
+> = {
+  action: isAction,
+  store: (value) => value === true,
+  allowInactiveStore: (value) => value === true,
+  module: (value) => (MODULE_KEYS as readonly unknown[]).includes(value),
+  account: (value) => value === true,
+};
+
+const BUSINESS_PATH = '/businesses/:businessId';
+
+function isBusinessRequirement(value: unknown): value is BusinessRequirement {
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.entries(value).every(
+    ([key, required]) =>
+      Object.hasOwn(BUSINESS_REQUIREMENTS, key) &&
+      BUSINESS_REQUIREMENTS[key as keyof BusinessRequirement](required),
+  );
+}
+
+/**
+ * La ruta y los requisitos deben decir lo mismo: así ningún `:storeId` queda
+ * sin comprobar y ninguna ruta bajo un negocio queda sin su membresía.
+ */
+function matchesBusinessPath(path: string, policy: object): boolean {
+  const underBusiness =
+    path === BUSINESS_PATH || path.startsWith(`${BUSINESS_PATH}/`);
+  if (!('business' in policy)) return !underBusiness;
+  const { store, allowInactiveStore } = policy.business as BusinessRequirement;
+  return (
+    underBusiness &&
+    /\/:storeId(\/|$)/.test(path) === (store === true) &&
+    (store === true || !allowInactiveStore)
+  );
+}
 
 /**
  * Falla cerrado: una política que no se entiende por completo no se registra,
@@ -111,13 +206,15 @@ function assertSupportedPolicy(route: Route): void {
   if (kind === undefined || others.length > 0) {
     throw new Error(`Route ${name} needs exactly one access policy`);
   }
-  if (
-    !Object.hasOwn(SUPPORTED, kind) ||
-    !SUPPORTED[kind]!.includes(rest[kind])
-  ) {
-    throw new Error(
-      `Route ${name} has an access policy that is not supported yet`,
-    );
+  const supported =
+    kind === 'business'
+      ? isBusinessRequirement(rest[kind])
+      : Object.hasOwn(SUPPORTED, kind) && SUPPORTED[kind]!.includes(rest[kind]);
+  if (!supported) {
+    throw new Error(`Route ${name} has an unsupported access policy`);
+  }
+  if (!matchesBusinessPath(route.path, rest)) {
+    throw new Error(`Route ${name} has a policy that does not match its path`);
   }
   if (limit !== undefined && !Object.hasOwn(LIMITS, limit as string)) {
     throw new Error(`Route ${name} uses an unknown request limit`);
@@ -184,14 +281,14 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
       // Quien no es operador no sabe que estas rutas existen.
       if (
         'platform' in policy &&
-        (!session.isPlatformAdmin || session.hasActingCashier)
+        (!session.isPlatformAdmin || session.acting)
       ) {
         throw apiError(404, 'NOT_FOUND', 'No encontramos lo que buscas.');
       }
       if (
         'session' in policy &&
         policy.session === 'account' &&
-        session.hasActingCashier
+        session.acting
       ) {
         throw apiError(
           403,
@@ -200,6 +297,15 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
         );
       }
       response.locals.session = session;
+      if ('business' in policy) {
+        const { businessId, storeId } = request.params;
+        response.locals.business = await access.authorizeBusiness(session, {
+          businessId: String(businessId),
+          storeId: policy.business.store ? String(storeId) : null,
+          writes: changesState,
+          requirement: policy.business,
+        });
+      }
       await throttle(response, 'user', session.userId);
     }
     next();
@@ -237,6 +343,8 @@ export function registerRoutes(
           requestId: response.locals.requestId as string,
           session:
             (response.locals.session as SessionIdentity | undefined) ?? null,
+          business:
+            (response.locals.business as BusinessContext | undefined) ?? null,
         }),
     );
   }

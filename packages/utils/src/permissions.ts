@@ -26,6 +26,11 @@ const PERMISSIONS = {
 
 export type Action = keyof typeof PERMISSIONS;
 
+/** Indica si el valor es una acción de la matriz. */
+export function isAction(value: unknown): value is Action {
+  return typeof value === 'string' && Object.hasOwn(PERMISSIONS, value);
+}
+
 /** Indica si al menos uno de los roles de la persona permite la acción. */
 export function can(roles: Role | readonly Role[], action: Action): boolean {
   const owned: readonly Role[] = typeof roles === 'string' ? [roles] : roles;
