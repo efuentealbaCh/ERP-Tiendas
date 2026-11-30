@@ -70,7 +70,7 @@ Toda ruta de un negocio incluye su prueba de aislamiento: alguien de otro negoci
 
 Como referencia para sesiones, CSRF y sus pruebas está el código anterior (commit `51fcedb`). Se porta el comportamiento, no el código.
 
-- [ ] **T1.0 Diseño.** Contratos de la api de la fase (rutas, DTO, códigos de error) en `@app/types`, y el orden de las migraciones.
+- [x] **T1.0 Diseño** ([aprobado](../design/phase-1.md) el 2026-11-30). Contratos de la api de la fase (rutas, DTO, códigos de error) en `@app/types`, y el orden de las migraciones.
   - Listo cuando: una persona los aprueba antes de empezar T1.2.
 - [ ] **T1.1 Reglas compartidas.** `normalizeRut`, `formatRut`, `normalizePhone`, `cleanLine`, `cleanText`, `nameKey`. `can()` ya existe: se amplía si hace falta.
   - Listo cuando: están en `@app/utils` con cobertura completa.
