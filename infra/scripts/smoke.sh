@@ -1,0 +1,529 @@
+#!/bin/sh
+# Smoke test of the production stack: `pnpm stack:up && pnpm stack:init && pnpm smoke`.
+# It runs every check, prints one line per result and exits 1 if any of them
+# failed (2 on wrong usage). It never prints secrets or response bodies.
+#
+# Usage: pnpm smoke [base-url] [--read-only | --allow-writes]
+#   base-url        default: $SMOKE_BASE_URL, else https://localhost
+#   --read-only     only checks that change nothing
+#   --allow-writes  also run the S3 and job checks on a stack that is not local
+#
+# Writes (a test object in each bucket and a ping job, all removed afterwards; no
+# users and no email, ever) are on by default only when both the URL and the
+# running stack are `localhost`. Any other target is read-only unless
+# --allow-writes is given.
+#
+# The container, database, port and bucket checks need Docker and the stack on
+# this machine (SMOKE_DOCKER):
+#   auto (default)  required for localhost; otherwise they run if the stack here
+#                   serves the host of base-url, and are reported as skipped if not
+#   required        fail when they cannot run (use it on the VPS)
+#   off             only HTTP checks
+#
+# Other variables: SMOKE_HTTP_URL, SMOKE_S3_URL, SMOKE_MEDIA_URL (derived from
+# base-url), SMOKE_TIMEOUT (seconds per request, 15), SMOKE_JOB_TIMEOUT_MS
+# (20000), COMPOSE_PROJECT_NAME. Bucket names, region and S3 key come from the
+# environment or .env.
+#
+# Linux, or Git Bash on Windows.
+set -eu
+SCRIPT_NAME=smoke
+cd "$(dirname "$0")/.."/..
+. infra/scripts/lib.sh
+
+usage() {
+	echo 'usage: smoke.sh [base-url] [--read-only | --allow-writes]' >&2
+	exit 2
+}
+
+base_url=${SMOKE_BASE_URL:-https://localhost}
+writes=auto
+for argument in "$@"; do
+	case $argument in
+	--read-only)
+		[ "$writes" != on ] || usage
+		writes=off
+		;;
+	--allow-writes)
+		[ "$writes" != off ] || usage
+		writes=on
+		;;
+	--) ;;
+	https://*) base_url=$argument ;;
+	*) usage ;;
+	esac
+done
+
+base_url=${base_url%/}
+case $base_url in
+https://*) ;;
+*) fail 'the base URL must start with https://' ;;
+esac
+authority=${base_url#https://}
+case $authority in
+*/* | *@* | *\?* | '') fail 'the base URL must be only https://host[:port]' ;;
+esac
+host=${authority%%:*}
+port=443
+[ "$authority" = "$host" ] || port=${authority#*:}
+
+http_url=${SMOKE_HTTP_URL:-http://$host}
+s3_url=${SMOKE_S3_URL:-https://s3.$authority}
+media_url=${SMOKE_MEDIA_URL:-https://media.$authority}
+http_url=${http_url%/}
+s3_url=${s3_url%/}
+media_url=${media_url%/}
+
+docker_mode=${SMOKE_DOCKER:-auto}
+case $docker_mode in
+auto | required | off) ;;
+*) fail 'SMOKE_DOCKER must be auto, required or off' ;;
+esac
+request_timeout=${SMOKE_TIMEOUT:-15}
+private_bucket=$(env_value S3_BUCKET)
+private_bucket=${private_bucket:-erp-private}
+media_bucket=$(env_value S3_MEDIA_BUCKET)
+media_bucket=${media_bucket:-erp-media}
+
+passed=0
+failed=0
+skipped=0
+pass() {
+	passed=$((passed + 1))
+	echo "ok    $1"
+}
+flunk() {
+	failed=$((failed + 1))
+	echo "FAIL  $1: $2"
+}
+skip() {
+	skipped=$((skipped + 1))
+	echo "skip  $1: $2"
+}
+
+# curl over IPv4. Only localhost accepts Caddy's own certificate authority; any
+# other target must present a valid certificate. *.localhost is pinned to the
+# loopback address because not every resolver knows those names.
+request() {
+	if [ "$host" = localhost ]; then
+		curl -4 -sS --max-time "$request_timeout" -k --noproxy '*' \
+			--resolve "localhost:$port:127.0.0.1" \
+			--resolve "s3.localhost:$port:127.0.0.1" \
+			--resolve "media.localhost:$port:127.0.0.1" \
+			--resolve 'localhost:80:127.0.0.1' "$@"
+	else
+		curl -4 -sS --max-time "$request_timeout" "$@"
+	fi
+}
+
+# Runs a request (curl arguments) and leaves the status in $status, the redirect
+# target in $location, the content type in $content_type and the body in $body.
+# A network or TLS error gives status 000 and the reason in $curl_error.
+fetch() {
+	if response=$(request -w '\n%{http_code}|%{redirect_url}|%{content_type}' "$@" 2>&1); then
+		curl_error=
+	else
+		# curl's own message (it can share a line with the -w output); it does
+		# not repeat the query string.
+		curl_error=$(printf '%s\n' "$response" | grep -o -m 1 'curl: ([0-9]*).*' || echo 'curl failed')
+	fi
+	last=$(printf '%s\n' "$response" | tail -n 1)
+	body=$(printf '%s\n' "$response" | sed '$d')
+	status=${last%%|*}
+	rest=${last#*|}
+	location=${rest%%|*}
+	content_type=${rest#*|}
+	[ -z "$curl_error" ] || status=000
+}
+
+got() {
+	if [ -n "$curl_error" ]; then
+		printf '%s' "$curl_error"
+	else
+		printf 'got HTTP %s' "$status"
+	fi
+}
+
+# expect_status <name> <status> <curl arguments...>
+expect_status() {
+	name=$1
+	expected=$2
+	shift 2
+	fetch "$@"
+	if [ "$status" = "$expected" ]; then
+		pass "$name"
+	else
+		flunk "$name" "expected HTTP $expected, $(got)"
+	fi
+}
+
+# --- Docker: is the stack of this project here, and does it serve base-url? ------
+
+stack_here=false
+stack_reason=
+project=
+containers=
+caddy_domain=
+if [ "$docker_mode" = off ]; then
+	stack_reason='SMOKE_DOCKER=off'
+elif ! docker info >/dev/null 2>&1; then
+	stack_reason='Docker is not available'
+else
+	project=$(project_name)
+	if [ -z "$project" ]; then
+		stack_reason='Compose cannot read the configuration (is there a .env?)'
+	else
+		containers=$(docker ps -a -q --filter "label=com.docker.compose.project=$project" \
+			--filter 'label=com.docker.compose.oneoff=False')
+		caddy_id=$(docker ps -a -q --filter "label=com.docker.compose.project=$project" \
+			--filter 'label=com.docker.compose.service=caddy' | head -n 1)
+		if [ -z "$caddy_id" ]; then
+			stack_reason="project $project has no caddy container here"
+		else
+			caddy_domain=$(docker inspect "$caddy_id" --format '{{range .Config.Env}}{{println .}}{{end}}' |
+				sed -n 's/^DOMAIN=//p' | tr -d '\r')
+			if [ "$caddy_domain" = "$host" ]; then
+				stack_here=true
+			else
+				stack_reason="the stack of project $project serves another domain"
+			fi
+		fi
+	fi
+fi
+
+# On localhost the stack is on this machine by definition, so a missing or broken
+# one is a failure, never a skip.
+docker_required=false
+if [ "$docker_mode" = required ] || { [ "$docker_mode" = auto ] && [ "$host" = localhost ]; }; then
+	docker_required=true
+fi
+
+if [ "$writes" = auto ]; then
+	if [ "$host" = localhost ] && { [ "$caddy_domain" = localhost ] || [ -z "$caddy_domain" ]; }; then
+		writes=on
+	else
+		writes=off
+	fi
+fi
+
+mode=read-only
+[ "$writes" = off ] || mode='with write checks'
+echo "smoke: $base_url ($mode${project:+, Compose project $project})"
+
+# --- Containers -----------------------------------------------------------------
+
+check_containers() {
+	table=
+	if [ -n "$containers" ]; then
+		# One line per container: service status health exit-code network
+		# publish-all published-ports.
+		# shellcheck disable=SC2086
+		table=$(docker inspect $containers --format '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.ExitCode}} {{.HostConfig.NetworkMode}} {{.HostConfig.PublishAllPorts}} {{range $port, $bindings := .HostConfig.PortBindings}}{{if $bindings}}{{$port}},{{end}}{{end}}' | tr -d '\r')
+	fi
+
+	required='caddy web api workers postgres valkey garage'
+	# The local release gate must catch outgoing email.
+	[ "$host" != localhost ] || required="$required mailpit"
+	present=$(printf '%s\n' "$table" | awk 'NF { print $1 }')
+	# Anything else running in the project must be healthy too.
+	for service in $(printf '%s\n' $required $present | awk '!seen[$0]++'); do
+		[ "$service" != migrate ] || continue
+		lines=$(printf '%s\n' "$table" | awk -v s="$service" '$1 == s { print $2, $3 }')
+		if [ -z "$lines" ]; then
+			flunk "service $service is healthy" 'there is no container'
+		elif printf '%s\n' "$lines" | grep -qvx 'running healthy'; then
+			flunk "service $service is healthy" "state: $(printf '%s' "$lines" | tr '\n' ';')"
+		else
+			pass "service $service is healthy"
+		fi
+	done
+
+	migrate=$(printf '%s\n' "$table" | awk '$1 == "migrate" { print $2, $4 }')
+	if [ "$migrate" = 'exited 0' ]; then
+		pass 'migrate finished with exit code 0'
+	else
+		flunk 'migrate finished with exit code 0' "state and exit code: ${migrate:-no container}"
+	fi
+
+	if [ "$host" != localhost ]; then
+		if printf '%s\n' "$present" | grep -qx mailpit; then
+			flunk 'Mailpit is not deployed' 'compose.local.yaml must never run on the VPS'
+		else
+			pass 'Mailpit is not deployed'
+		fi
+	fi
+
+	exposed=$(printf '%s\n' "$table" | awk '
+		NF && $1 != "caddy" && ($5 == "host" || $6 == "true" || $7 != "") {
+			printf "%s (%s) ", $1, ($5 == "host" ? "host network" : ($6 == "true" ? "publishes all ports" : $7))
+		}')
+	caddy_ports=$(printf '%s\n' "$table" | awk '$1 == "caddy" { print $7 }' | tr ',' '\n' |
+		sed '/^$/d' | sort | tr '\n' ' ')
+	if [ -n "$exposed" ]; then
+		flunk 'only caddy publishes ports' "also: $exposed"
+	elif [ "$caddy_ports" != '443/tcp 443/udp 80/tcp ' ]; then
+		flunk 'only caddy publishes ports' "caddy must publish exactly 80/tcp, 443/tcp and 443/udp; it publishes: ${caddy_ports:-nothing}"
+	else
+		pass 'only caddy publishes ports (80 and 443)'
+	fi
+}
+
+check_database() {
+	name='database: erp_app and erp_platform have no SUPERUSER or BYPASSRLS, own nothing; tenant tables have RLS'
+	if ! report=$(postgres_sh 'exec psql --no-psqlrc -qtAX -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+		<infra/scripts/sql/verify-database.sql 2>&1); then
+		flunk "$name" "the query could not run: $(printf '%s' "$report" | head -n 1)"
+		return
+	fi
+	report=$(printf '%s' "$report" | tr -d '\r')
+	if [ "$report" = checked ]; then
+		pass "$name"
+	else
+		flunk "$name" "$(printf '%s\n' "$report" | grep -vx checked | tr '\n' ';')"
+	fi
+}
+
+# Website access is what makes a Garage bucket readable without a signature.
+check_bucket_access() {
+	for pair in "$private_bucket:false" "$media_bucket:true"; do
+		bucket=${pair%:*}
+		expected=${pair#*:}
+		name="bucket $bucket has public website access: $expected"
+		if ! info=$(docker compose -f compose.yaml exec -T -e RUST_LOG=warn garage \
+			/garage bucket info "$bucket" </dev/null 2>/dev/null); then
+			flunk "$name" 'Garage cannot describe the bucket (was `pnpm stack:init` run?)'
+			continue
+		fi
+		actual=$(printf '%s\n' "$info" | sed -n 's/^ *Website access: *\([a-z]*\).*/\1/p' | tr -d '\r')
+		if [ "$actual" = "$expected" ]; then
+			pass "$name"
+		else
+			flunk "$name" "found: ${actual:-unreadable output}"
+		fi
+	done
+}
+
+if [ "$stack_here" = true ]; then
+	check_containers
+	check_database
+	check_bucket_access
+elif [ "$docker_required" = true ]; then
+	flunk 'container, port, database and bucket checks' "$stack_reason"
+else
+	skip 'container, port, database and bucket checks' "$stack_reason"
+fi
+
+# --- HTTP through Caddy ---------------------------------------------------------
+
+fetch "$http_url/"
+expected_location=$base_url/
+case $status in
+301 | 308)
+	if [ "$location" = "$expected_location" ]; then
+		pass 'HTTP redirects to HTTPS'
+	else
+		flunk 'HTTP redirects to HTTPS' "redirects to ${location%%\?*}, expected $expected_location"
+	fi
+	;;
+*) flunk 'HTTP redirects to HTTPS' "expected HTTP 301 or 308, $(got)" ;;
+esac
+
+fetch "$base_url/"
+if [ "$status" != 200 ]; then
+	flunk 'web serves the home page' "expected HTTP 200, $(got)"
+else
+	case "$content_type|$body" in
+	text/html*'<title>ERP-Tiendas'*) pass 'web serves the home page' ;;
+	*) flunk 'web serves the home page' 'the answer is not the ERP-Tiendas HTML page' ;;
+	esac
+fi
+
+expect_status 'web /healthz answers 200' 200 "$base_url/healthz"
+
+fetch "$base_url/api/health"
+if [ "$status" != 200 ]; then
+	flunk '/api/health answers 200' "$(got)"
+elif [ "$body" != '{"status":"ok"}' ]; then
+	flunk '/api/health answers 200' 'unexpected body'
+else
+	pass '/api/health answers 200'
+fi
+
+# expect_header <name> <url> <header name> <extended regex the value must match>
+expect_header() {
+	# No -o /dev/null: with MSYS_NO_PATHCONV the Windows curl cannot open it.
+	if ! response=$(request -D - "$2" 2>/dev/null); then
+		flunk "$1" 'the request failed'
+		return
+	fi
+	# Only the header block: it ends at the first empty line.
+	headers=$(printf '%s\n' "$response" | tr -d '\r' | sed '/^$/q')
+	if printf '%s\n' "$headers" | grep -qiE "^$3: *$4\$"; then
+		pass "$1"
+	else
+		flunk "$1" "missing or unexpected $3 header"
+	fi
+}
+
+expect_header 'sends Strict-Transport-Security' "$base_url/ingresar" Strict-Transport-Security 'max-age=[0-9]+'
+expect_header 'sends X-Content-Type-Options' "$base_url/ingresar" X-Content-Type-Options 'nosniff'
+expect_header 'sends Referrer-Policy' "$base_url/ingresar" Referrer-Policy 'strict-origin-when-cross-origin'
+expect_header 'forbids framing' "$base_url/ingresar" X-Frame-Options 'DENY'
+
+# A key that cannot exist: the answers must not depend on any real object.
+probe="smoke-probe-$$-$(date +%s)"
+expect_status 'S3 denies an anonymous request to its root' 403 "$s3_url/"
+expect_status 'S3 denies an anonymous listing of the private bucket' 403 "$s3_url/$private_bucket/"
+expect_status 'S3 denies an anonymous read of the private bucket' 403 "$s3_url/$private_bucket/$probe"
+# 404 comes from Garage's website endpoint; a broken route would give 502.
+expect_status 'media answers 404 for a missing object' 404 "$media_url/$probe"
+expect_status 'media does not expose the private bucket by path' 404 "$media_url/$private_bucket/$probe"
+
+# --- Write checks ---------------------------------------------------------------
+
+cleanup_pending=false
+url_private_delete=
+url_media_delete=
+
+# Presigned URLs carry a signature: curl reads them from standard input, so they
+# are neither printed nor visible in a process list.
+fetch_signed() {
+	signed_url=$1
+	shift
+	fetch "$@" -K - <<EOF
+url = "$signed_url"
+EOF
+}
+
+cleanup() {
+	[ "$cleanup_pending" = true ] || return 0
+	cleanup_pending=false
+	for url in "$url_private_delete" "$url_media_delete"; do
+		fetch_signed "$url" -X DELETE
+		case $status in
+		204 | 200 | 404) ;;
+		*) echo "smoke: WARNING: could not delete a test object under smoke/ ($(got))" >&2 ;;
+		esac
+	done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+check_s3() {
+	key_id=$(env_value S3_ACCESS_KEY_ID)
+	key_secret=$(env_value S3_SECRET_ACCESS_KEY)
+	region=$(env_value S3_REGION)
+	region=${region:-garage}
+	if [ -z "$key_id" ] || [ -z "$key_secret" ]; then
+		flunk 'signed S3 upload and download' 'S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required'
+		return
+	fi
+	object="smoke/$probe.txt"
+	content="erp-tiendas smoke $probe"
+
+	if ! urls=$(printf '%s\n' "$s3_url" "$region" "$key_id" "$key_secret" \
+		"PUT $private_bucket/$object" "GET $private_bucket/$object" "DELETE $private_bucket/$object" \
+		"PUT $media_bucket/$object" "DELETE $media_bucket/$object" |
+		docker compose -f compose.yaml exec -T api node -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
+		flunk 'signed S3 upload and download' 'could not sign the URLs in the api container'
+		return
+	fi
+	urls=$(printf '%s' "$urls" | tr -d '\r')
+	signed() { printf '%s\n' "$urls" | sed -n "$1p"; }
+	url_private_put=$(signed 1)
+	url_private_get=$(signed 2)
+	url_private_delete=$(signed 3)
+	url_media_put=$(signed 4)
+	url_media_delete=$(signed 5)
+	cleanup_pending=true
+
+	fetch_signed "$url_private_put" -X PUT -H 'Content-Type: text/plain' --data-binary "$content"
+	if [ "$status" != 200 ]; then
+		flunk 'signed upload to the private bucket' "$(got)"
+		return
+	fi
+	pass 'signed upload to the private bucket'
+
+	fetch_signed "$url_private_get"
+	if [ "$status" = 200 ] && [ "$body" = "$content" ]; then
+		pass 'signed download returns what was uploaded'
+	else
+		flunk 'signed download returns what was uploaded' "$(got), or the content differs"
+	fi
+
+	# A changed signature must be rejected, or any signed URL would prove nothing.
+	last_char=${url_private_get#"${url_private_get%?}"}
+	other_char=0
+	[ "$last_char" != 0 ] || other_char=1
+	fetch_signed "${url_private_get%?}$other_char"
+	if [ "$status" = 403 ]; then
+		pass 'S3 rejects a tampered signature'
+	else
+		flunk 'S3 rejects a tampered signature' "expected HTTP 403, $(got)"
+	fi
+
+	expect_status 'S3 denies an anonymous read of an existing private object' 403 \
+		"$s3_url/$private_bucket/$object"
+	expect_status 'media does not serve an existing private object' 404 "$media_url/$object"
+	expect_status 'media does not serve it with the bucket in the path either' 404 \
+		"$media_url/$private_bucket/$object"
+
+	# Positive control: the same kind of request works for the public bucket, so
+	# the two 404 above are not just a broken route.
+	fetch_signed "$url_media_put" -X PUT -H 'Content-Type: text/plain' --data-binary "$content"
+	if [ "$status" != 200 ]; then
+		flunk 'media serves a public object anonymously' "the signed upload failed: $(got)"
+	else
+		fetch "$media_url/$object"
+		if [ "$status" = 200 ] && [ "$body" = "$content" ]; then
+			pass 'media serves a public object anonymously'
+		else
+			flunk 'media serves a public object anonymously' "$(got), or the content differs"
+		fi
+	fi
+
+	deleted=true
+	for url in "$url_private_delete" "$url_media_delete"; do
+		fetch_signed "$url" -X DELETE
+		case $status in
+		204 | 200) ;;
+		*) deleted=false ;;
+		esac
+	done
+	fetch_signed "$url_private_get"
+	[ "$status" = 404 ] || deleted=false
+	fetch "$media_url/$object"
+	[ "$status" = 404 ] || deleted=false
+	if [ "$deleted" = true ]; then
+		cleanup_pending=false
+		pass 'test objects were deleted'
+	else
+		flunk 'test objects were deleted' "check smoke/ in $private_bucket and $media_bucket"
+	fi
+}
+
+check_job() {
+	if output=$(docker compose -f compose.yaml exec -T \
+		-e "SMOKE_JOB_TIMEOUT_MS=${SMOKE_JOB_TIMEOUT_MS:-20000}" \
+		workers node -e "$(cat infra/scripts/smoke/job-round-trip.js)" </dev/null 2>&1); then
+		pass 'a job round trip through the workers'
+	else
+		flunk 'a job round trip through the workers' "$(printf '%s' "$output" | tail -n 2 | tr '\n' ' ')"
+	fi
+}
+
+if [ "$writes" = off ]; then
+	skip 'signed S3 upload and download, and the job round trip' \
+		'read-only run (--allow-writes enables them)'
+elif [ "$stack_here" != true ]; then
+	flunk 'signed S3 upload and download, and the job round trip' \
+		"they need the stack of this URL on this machine: $stack_reason"
+else
+	check_s3
+	check_job
+fi
+
+cleanup
+echo "smoke: $passed passed, $failed failed, $skipped skipped."
+[ "$failed" -eq 0 ] || exit 1

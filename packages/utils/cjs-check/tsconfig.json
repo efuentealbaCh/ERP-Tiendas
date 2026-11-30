@@ -1,0 +1,10 @@
+{
+  "extends": "../../../tsconfig.package.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": ["node"]
+  },
+  "include": ["consumer.cts"]
+}

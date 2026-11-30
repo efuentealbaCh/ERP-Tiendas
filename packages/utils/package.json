@@ -1,0 +1,31 @@
+{
+  "name": "@app/utils",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json && tsc -p cjs-check/tsconfig.json --noEmit",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
+    "check:cjs": "tsc -p cjs-check/tsconfig.json && node cjs-check/dist/consumer.cjs"
+  },
+  "dependencies": {
+    "@app/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "24.19.4",
+    "jest": "30.5.2",
+    "ts-jest": "29.4.15"
+  }
+}

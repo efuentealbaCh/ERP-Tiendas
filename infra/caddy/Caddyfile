@@ -1,0 +1,48 @@
+# Reverse proxy and TLS. With DOMAIN=localhost, Caddy issues certificates from its
+# own local authority; with a real domain it asks Let's Encrypt. HTTP is
+# redirected to HTTPS automatically. There is no access log on purpose: presigned
+# URLs carry their signature in the query string.
+
+# Web and api share one origin, so there is no CORS and the cookies just work.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# HSTS applies to a whole host, whatever the port: compose.local.yaml sets
+		# max-age=0 so https://localhost never forces HTTPS on the dev server.
+		Strict-Transport-Security "max-age={$HSTS_MAX_AGE:31536000}"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /socket.io/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Garage S3 API, only for presigned URLs: Garage rejects unsigned requests. The
+# Host header is kept, because the signature covers it.
+s3.{$DOMAIN} {
+	reverse_proxy garage:3900
+}
+
+# Public, read-only media. Garage's web endpoint picks the bucket from the Host
+# header; fixing it here means no other bucket can be reached through this name.
+media.{$DOMAIN} {
+	header {
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	reverse_proxy garage:3902 {
+		header_up Host {$S3_MEDIA_BUCKET}.web.garage.localhost
+	}
+}

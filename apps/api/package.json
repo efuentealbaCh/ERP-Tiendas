@@ -1,0 +1,37 @@
+{
+  "name": "@app/api",
+  "private": true,
+  "version": "0.0.0",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-migrations.mjs",
+    "dev": "pnpm run build && pnpm run \"/^watch:/\"",
+    "watch:build": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "watch:start": "node --watch --require ./dist/config/preload-api-env.js dist/main.js",
+    "start": "node dist/main.js",
+    "db:migrate": "node --require ./dist/config/preload-migrations-env.js dist/infra/database/migrate.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:int": "pnpm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.int.config.cjs --runInBand"
+  },
+  "dependencies": {
+    "@app/types": "workspace:*",
+    "effect": "4.1.7",
+    "express": "5.3.0",
+    "ioredis": "6.1.0",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/jest": "30.0.0",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "jest": "30.5.2",
+    "testcontainers": "12.2.2",
+    "ts-jest": "29.4.15"
+  }
+}

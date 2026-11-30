@@ -1,0 +1,32 @@
+# Single-node Garage. Secrets are not stored here: rpc_secret and admin_token come
+# from GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN.
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+# Never change db_engine on a volume that already has data.
+db_engine = "sqlite"
+replication_factor = 1
+
+rpc_bind_addr = "127.0.0.1:3901"
+# Only the local CLI talks RPC while there is a single node.
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+# Must match S3_REGION.
+s3_region = "garage"
+api_bind_addr = "0.0.0.0:3900"
+# Only used for virtual-host style requests; the apps use forcePathStyle.
+root_domain = ".s3.garage.localhost"
+
+# Anonymous, read-only access to the buckets with website access enabled
+# (only the media bucket). The Host header selects the bucket:
+# <bucket>.web.garage.localhost
+[s3_web]
+bind_addr = "0.0.0.0:3902"
+root_domain = ".web.garage.localhost"
+index = "index.html"
+
+# Only inside this container: nothing uses it from the network, and /metrics
+# would answer without authentication.
+[admin]
+api_bind_addr = "127.0.0.1:3903"

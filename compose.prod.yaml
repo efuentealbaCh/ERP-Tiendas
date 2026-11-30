@@ -1,0 +1,57 @@
+# Production: compose.yaml plus this file. Only Caddy publishes ports (Docker
+# publishes them past the host firewall, UFW included).
+#
+# On the VPS the images are only pulled, never built:
+#   docker compose -f compose.yaml -f compose.prod.yaml pull
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --wait --no-build
+# with IMAGE_PREFIX (for example ghcr.io/<owner>/erp-tiendas) and IMAGE_TAG (the
+# git commit) in the environment or in .env. The defaults name the images that
+# `pnpm stack:up` builds on this machine.
+
+# Applied to every service: without rotation the logs fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  caddy:
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+
+  web:
+    image: ${IMAGE_PREFIX:-erp-tiendas}/web:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    image: ${IMAGE_PREFIX:-erp-tiendas}/api:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    logging: *logging
+
+  # One-off: it keeps `restart: 'no'` from compose.yaml.
+  migrate:
+    image: ${IMAGE_PREFIX:-erp-tiendas}/api:${IMAGE_TAG:-local}
+    logging: *logging
+
+  workers:
+    image: ${IMAGE_PREFIX:-erp-tiendas}/workers:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    logging: *logging
+
+  postgres:
+    restart: unless-stopped
+    logging: *logging
+
+  valkey:
+    restart: unless-stopped
+    logging: *logging
+
+  garage:
+    restart: unless-stopped
+    logging: *logging

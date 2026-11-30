@@ -21,7 +21,7 @@ Multi-tenant SaaS ERP for small businesses in Chile, built from three core modul
 
 Supporting modules: **catalog** (products and services), **customers**, **purchasing** (suppliers and stock receipts), **users and roles**, **reports**. A minimarket uses catalog + inventory + POS; a nail salon uses catalog + agenda + POS (and optionally inventory for supplies); a gym uses agenda (classes and memberships) + POS.
 
-The detailed product definition and data model will live in `docs/PRODUCT.md` (not written yet; until then this file is the reference). Read it before working on any feature once it exists. When this file and `docs/PRODUCT.md` disagree, ask before coding.
+The product definition, data model and roadmap detail live in `docs/PRODUCT.md`; the tasks of each phase live in `docs/tasks/phase-<n>.md`. Read both before working on a feature. When this file and `docs/PRODUCT.md` disagree, ask before coding.
 
 ### Tenancy
 
@@ -30,6 +30,35 @@ The detailed product definition and data model will live in `docs/PRODUCT.md` (n
 - **Tenant routes** live under `/api/businesses/:businessId/...` (store-scoped ones under `/api/businesses/:businessId/stores/:storeId/...`) and declare their tenant, role and module requirements in the route policy. Non-members get **404** `BUSINESS_NOT_FOUND` (never 403), so other tenants cannot be probed; members without the role get 403 `FORBIDDEN_ROLE`; a module the business has not turned on gives 403 `MODULE_DISABLED` (`meta.module`); suspended businesses are read-only.
 - **A business always has at least one owner.** Membership changes go through `MembersService` (transaction with a lock on the business row).
 
+### Platform operator and onboarding
+
+- **There is no public sign-up.** Only the **platform operator** (`users.is_platform_admin`, not a membership role) creates a business: from `/plataforma` or with `pnpm business:create <name> <owner-email>`. The business starts with one invitation for its first owner. The first operator is created with `pnpm platform:create <email>`.
+- **The owner manages their own team** from the back office: invites employees, gives them roles and stores, changes them and deactivates them. The operator does not manage a business's employees.
+- Invitations are the only way an account is born: random, single-use, stored hashed, expire in 24 h and carry the business, roles and stores. Accepting one sets the password and verifies the email. An existing account that accepts an invitation only gains the membership. A pending invitation can be resent (new token, the old one stops working) or revoked.
+- Platform routes live under `/api/platform/...` and require `is_platform_admin`. The operator creates, suspends and reactivates businesses and re-invites an owner; they **do not read a business's data** (sales, stock, customers, appointments).
+
+### Tenant isolation in the database (row-level security)
+
+The repository filter by `business_id` stays mandatory. Row-level security (RLS) is the second layer: a query that forgets the filter must not leak another business's rows.
+
+- **Database roles**: `erp_owner` (owns the schema, runs migrations only), `erp_app` (api and workers: DML only, owns no table, **no `BYPASSRLS`**), `erp_platform` (platform module and the job that enumerates active businesses; its own connection pool; granted only on the tables it needs: `users`, `one_time_tokens`, `businesses`, `memberships`, `invitations`, insert on `audit_log`).
+- **Every tenant table gets its policy in the same migration that creates it**:
+
+```sql
+ALTER TABLE sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON sales TO erp_app
+  USING      (business_id = nullif(current_setting('app.business_id', true), '')::uuid)
+  WITH CHECK (business_id = nullif(current_setting('app.business_id', true), '')::uuid);
+```
+
+- The business id is set **per transaction** with `set_config('app.business_id', $1, true)` through a single helper (`TenantDb.run`); tenant queries never run outside it. It comes from the verified membership, never from the request as such. `nullif` is required: on a pooled connection the setting goes back to `''`, not to `NULL`. Without a business id, tenant tables return **no rows**.
+- **Global tables** without `business_id` (`users`, `sessions`, `one_time_tokens`) have no tenant policy. `businesses` is isolated by its `id`.
+- **Before there is a business context**: to list their businesses, a signed-in user may read their own `memberships` and those `businesses` through `SELECT` policies on `app.user_id` (set the same way). An invitation token is resolved by one narrow `SECURITY DEFINER` function that takes the token hash and returns only the business and invitation ids; the rest runs in tenant context.
+- Workers and scheduled jobs carry `businessId` in the payload and go through `TenantDb.run` too.
+- RLS isolates businesses, **not stores or roles**: those checks stay in the api.
+- **Tests that run in CI from the first tenant table**: (1) every table with a `business_id` column has RLS enabled, forced and a policy; (2) a query without context returns zero rows; (3) in business A's context, B's rows cannot be read, changed or inserted; (4) `erp_app` has no `BYPASSRLS` and owns no table. These run as `erp_app` against real PostgreSQL.
+
 ### Roles
 
 Memberships carry one or more roles, optionally limited to some stores (`store_ids`, empty = every store):
@@ -37,8 +66,8 @@ Memberships carry one or more roles, optionally limited to some stores (`store_i
 | Role | Spanish label | Can |
 | ---- | ------------- | --- |
 | `owner` | Dueño | Everything, including billing, members and module settings |
-| `manager` | Administrador | Everything in their stores except members with `owner` and business settings |
-| `cashier` | Cajero | Open/close their register session, sell, register payments, cash in/out; returns need `manager` approval |
+| `manager` | Administrador | Everything in their stores except members with `owner` and business settings; authorizes discounts and returns; enables customer credit and sets its limit |
+| `cashier` | Cajero | Open/close their register session, sell, register payments (including account payments and appointment deposits), cash in/out; discounts and returns need `manager` authorization |
 | `stock` | Bodega | Purchases, receipts, counts, waste, transfers |
 | `reception` | Recepción | Book, move and cancel appointments for every resource of the store; charge them through POS if they also have `cashier` |
 | `professional` | Profesional | See and manage **their own** agenda only (they are an agenda resource) |
@@ -55,13 +84,25 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 - **Free text is cleaned before validation** with `cleanLine` (names, labels, addresses: one space between words, no line breaks) or `cleanText` (notes, descriptions, reasons: keeps line breaks, at most one blank line). Both strip invisible characters. Use them on every new text field; never on passwords.
 - **Business dates** (cash close, reports, the agenda day) are calendar days in the **store** timezone. Timestamps are stored as `timestamptz` (UTC). Report dates must be real days (400 `INVALID_DATE`) and not in the future (400 `FUTURE_DATE`).
 - **State changes go through state machines** in `@app/utils` (`checkTransition` / `nextStatuses`), shared by the api (enforcement, 409 on an invalid transition) and the web (which buttons to show), and are recorded with who and when. Transitions use a conditional update on the current status/revision, so two people cannot apply conflicting changes (409 `*_CHANGED`).
-- **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, cancelling an appointment by staff (400 `REASON_REQUIRED`).
-- **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise.
+- **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, refunding a deposit, cancelling an appointment by staff (400 `REASON_REQUIRED`).
+- **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise. A customer with an outstanding account balance or a held deposit cannot be deleted (409 `CUSTOMER_HAS_BALANCE`); once settled, deleting anonymizes the personal data and keeps the ledger rows.
+
+### Audit log
+
+It must always be possible to answer **who did what, when, and who authorized it**.
+
+- One table, `audit_log`: `business_id`, `store_id` (nullable), `at`, `actor_user_id`, `actor_name`, `authorized_by_user_id` and `authorized_by_name` (nullable), `action` (stable code, e.g. `sale.voided`), `entity`, `entity_id`, `before` / `after` (`jsonb`), `reason`, `request_id`. Names are copied so history survives later changes. `business_id` is null only for platform events that belong to no business.
+- **Insert-only**: `erp_app` has `SELECT` and `INSERT` only, and a trigger rejects `UPDATE` and `DELETE`.
+- Written with an explicit `AuditService.record` **in the same transaction** as the change: if the change rolls back, so does the record, and a change is never saved without it.
+- **What is recorded**: business creation, suspension and reactivation; invitations, members, roles, store access and PIN changes; stores, settings and module switches; prices; stock counts, adjustments, waste and transfers; register opening, cash movements and closing; sale voids and returns; **every discount** (cashier and authorizer); **customer credit** (limit changes, charges, account payments, adjustments); **deposits** (taken, applied, refunded, forfeited); appointment cancellations and no-shows.
+- Ledgers (`stock_movements`, `cash_movements`, `customer_account_movements`) keep their own author; the audit log does not replace them.
+- `before` / `after` are **allow-listed fields** per entity. Never passwords, PINs, tokens or card data, and **no customer personal data** (name, phone, email, RUT): reference the id and record only which fields changed, so deleting a customer does not require rewriting history.
+- **Who reads it**: `owner` the whole business; `manager` the entries of their stores. Entries without a store are visible to `owner` only.
 
 ### Catalog
 
-- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, no stock). Both have `price` (VAT included), `taxRate`, category, `active`.
-- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing).
+- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, `requiresDeposit`, no stock). Both have `price` (VAT included), `taxRate`, category, `active`. A service may have `price = null` ("a cotizar", e.g. a tattoo): the appointment must then have a quoted price before it can be completed (409 `PRICE_REQUIRED`). Products always have a price.
+- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing), `tracksExpiry` (default false, see Inventory).
 - **Scale barcodes**: EAN-13 starting with `2` that encode PLU + weight or price (scale labels). Parsing lives in `parseScaleBarcode()` (`@app/utils`) with the format configured per store (`scaleBarcodeFormat`); the POS resolves them before looking up regular barcodes.
 - **Prices per store** are optional overrides (`store_prices`); without one, the catalog price applies.
 - Promotions (percent, special price, "lleva 3 paga 2") are a later phase.
@@ -73,41 +114,59 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 - **Transfers** are two-step: sent (stock leaves the origin) and received (stock enters the destination; differences recorded as `adjustment` with a reason).
 - **Low stock**: `quantity <= minStock` raises an alert to owner/manager/stock (push + panel badge, once per crossing, like Munch-Mate's `worsenedStock`). A **shopping list** suggests quantities from `minStock`, target stock and the average daily sales of the last N days.
 - **Service consumption** (optional): a service may have a recipe of products (e.g. nail polish, gel). Completing an appointment deducts it; reopening gives it back exactly.
-- Lots and expiry dates (perishables) are a later phase; design `stock_movements` so a `lotId` can be added without rewriting history.
+- **Expiry by lot**: the data is captured from the first purchasing phase; the features that use it come later. Products have `tracksExpiry`, and every receipt line stores its own `expiresOn` (`date`, nullable), because two receipts of the same product may expire on different days, so the date never lives on the product. Expiry alerts, stock per lot and consumption order (first expired, first out) are a later phase; design `stock_movements` so a `lotId` can be added without rewriting history.
 
 ### Cash register / POS
 
 - **Registers** (`registers`, "cajas") belong to a store. Selling requires an **open register session** (`register_sessions`) owned by the cashier selling (409 `REGISTER_NOT_OPEN`). One open session per register (unique partial index) and one open session per cashier.
-- **Opening** records the opening cash ("fondo"). **Closing** ("arqueo") records the counted cash per method; the system computes the expected amount (opening + cash sales − cash change given − returns paid in cash ± cash movements) and stores the difference ("sobrante"/"faltante"). A closed session is immutable; corrections are new documents.
-- **Cash movements** during a session: `cash_in` / `cash_out` (withdrawal to the safe, paying a supplier in cash) with a reason.
+- **Opening** records the opening cash ("fondo"). **Closing** ("arqueo") records the counted amount per method; the system computes the expected amount and stores the difference ("sobrante"/"faltante"). Expected cash = opening + cash sales − cash change given − returns paid in cash ± cash movements. For the other methods the expected amount adds up the sale payments, account payments and deposits received in that session, minus the refunds by that method. `on_account` and `deposit` sale payments bring no money into the session and are reported apart. If there is a difference, a reason is mandatory. A closed session is immutable; corrections are new documents.
+- **Cash movements** during a session (`cash_movements`, insert-only): `cash_in` / `cash_out` (withdrawal to the safe, paying a supplier in cash) with a reason. Cash received or returned outside a sale (account payments, deposits) also creates a cash movement linked to its source, so it is counted exactly once.
 - **Sales** (`sales`): the client sends only item ids, quantities (or a scanned barcode) and payments; **the server computes every price and total** from current data. Lines are **price snapshots** (name, unit price, tax rate, cost at sale time). Sale creation is **idempotent per `clientSaleId`** (UUID generated by the browser): a retried submission returns the same sale.
-- **Payments**: one or more per sale (`cash`, `debit`, `credit`, `transfer`, `other`), the sum must equal the total (400 `PAYMENT_MISMATCH`). Cash may exceed the total; the change is computed by the server. Card payments store only the method and an optional authorization code — **never card numbers**.
-- **Cash rounding (Ley 20.956)**: when the payment is fully in cash, the total is rounded to the nearest $10 (1–5 down, 6–9 up) with `roundCashTotal()` (`@app/utils`); the rounding is stored as its own field and reported apart. Electronic payments are never rounded.
-- **Voids and returns**: voiding a sale (same session, `manager` approval or own sale within N minutes, configurable) reverses stock with `sale_void`; returns of a sale from an earlier session create a `sale_return` document with the lines returned and the refund method. Both need a reason.
+- **Payments**: one or more per sale (`cash`, `debit`, `credit` (credit card), `transfer`, `other`, `on_account` (fiado), `deposit` (an appointment deposit being applied)), the sum must equal the total (400 `PAYMENT_MISMATCH`). Cash may exceed the total; the change is computed by the server. Card payments store only the method and an optional authorization code — **never card numbers**.
+- **Cash rounding (Ley 20.956)**: when everything paid at that moment is cash (an applied deposit does not count; any electronic or `on_account` part disables rounding), the amount still due is rounded to the nearest $10 (1–5 down, 6–9 up) with `roundCashTotal()` (`@app/utils`); the rounding is stored as its own field and reported apart. Electronic payments are never rounded.
+- **Voids and returns**: voiding a sale (same session, `manager` approval or own sale within N minutes, configurable) reverses stock with `sale_void`, reverses its `on_account` charge with a new ledger movement and sets an applied deposit back to `held`. If reversing the charge would leave the account balance below zero, the void is refused (409 `ACCOUNT_ALREADY_PAID`) and it is handled as a return. A sale from an earlier session is not voided: it gets a `sale_return` document with the lines returned and the refund method, counted in the **current** session; a closed session never changes. A full reversal is a return of every line. Each returned line says whether it goes back to stock (`restocked`; only then is there a `sale_return` movement, so damaged goods do not). The refund method is independent of how the sale was paid. Voids and returns need a reason.
 - **Documents**: until SII integration is decided, every sale prints an **internal receipt** ("Comprobante interno, no válido como boleta"). The model keeps `documentType` and `folio` fields so electronic boletas/facturas can be added (see «Open decisions»).
 - **Barcode scanners** act as keyboards: the POS input keeps focus, a scan is a fast burst ending in Enter. The POS is mobile-first but must also work on a desktop with a scanner and a receipt printer (browser print, 58/80 mm, `lib/print.ts`).
 - **Customers on a sale** are optional (anonymous sales are the norm); with a customer, the sale shows in their history.
+
+### Discounts
+
+- A discount is per sale line (`discountAmount`, integer CLP, from 0 up to the line amount; 400 `INVALID_DISCOUNT`). It is the only price input the client may send; the server applies it to its own price, and net and tax are derived after it.
+- A cashier may enter a discount, but a sale with any discount needs the authorization of a member with permission `can(role, 'pos.discount.authorize')` (`owner`, `manager`) for that store (403 `DISCOUNT_NOT_AUTHORIZED`). On a shared POS device the authorizer enters their PIN (same lockout rules); the server verifies it, the browser never asserts who authorized. An operator who already has the permission authorizes their own sale.
+- The sale stores `discountAuthorizedById` and `discountAuthorizedByName`, apart from the cashier, who still owns the sale. A discounted sale can never be saved without them. Discounts appear in the cash close and in reports by cashier and authorizer.
+
+### Customer credit (fiado)
+
+- Credit is enabled per customer with `creditLimit` (integer CLP; `null` = not enabled, 409 `CREDIT_NOT_ENABLED`), set by `owner` or `manager`. A name is enough to register a credit customer: RUT and phone are optional, so the search shows the phone to tell apart people with the same name.
+- **The balance is never stored.** `customer_account_movements` is an insert-only ledger of `charge` and `payment` rows; balance = Σ charges − Σ payments. The debt belongs to the business, not to a store: a customer may buy on credit in one store and pay in another.
+- An `on_account` sale payment needs a customer and creates a `charge` in the sale transaction. It may be combined with other payments. `balance + charge <= creditLimit` is enforced with a lock on the customer row (409 `CREDIT_LIMIT_EXCEEDED`), so two registers cannot exceed the limit together.
+- An **account payment** ("abono") goes to the account as a whole, not to one sale. It needs an open register session, records the method, cannot exceed the balance (400 `PAYMENT_EXCEEDS_BALANCE`), and is idempotent per client-generated id. In cash it also creates a linked `cash_in`.
+- A return of a credit sale may use the refund method `account_adjustment`: it creates a `payment` movement linked to the `sale_return` (no money moves), limited to the outstanding balance; any remainder is refunded with another method.
 
 ### Agenda
 
 - **Resources** (`resources`, store-scoped): `kind` = `person` (a professional, linked to a member with the `professional` role) | `room` | `equipment`. Each has a **weekly schedule** (7 days, Monday first, up to N ranges per day, `HH:MM` in the store timezone) plus **exceptions** (time off, holidays, extra hours). Store opening hours bound every resource.
 - **Services** (catalog items of kind `service`) say which resources can perform them (`service_resources`) and their duration and buffers.
-- **Appointments** (`appointments`): store, service, resource, `startsAt`/`endsAt` (`timestamptz`), customer (name + phone required, email optional), `source` (`staff` | `online`), `status`, price snapshot. **No double booking**: a PostgreSQL exclusion constraint (`btree_gist`, `tstzrange(starts_at, ends_at + buffer)` with `&&` per `resource_id`, excluding cancelled/no-show) makes overlapping appointments impossible even under concurrency (409 `SLOT_TAKEN`). Never check overlaps only in application code.
-- **Appointment state machine**: `booked` → `confirmed` → `checked_in` → `completed`; `booked`/`confirmed` → `cancelled` (reason; customer cancellations read "Cancelado por el cliente") or `no_show`. `completed` creates (or links) a pending charge in POS; an appointment is **paid only through a POS sale** (`appointments.saleId`), never with a separate payment flow.
+- **Appointments** (`appointments`): store, service, resource, `startsAt`/`endsAt` (`timestamptz`), customer (name + phone required, email optional; a customer registered only for credit gets a phone when first booked), `source` (`staff` | `online`), `status`, price snapshot. **No double booking**: a PostgreSQL exclusion constraint (`btree_gist`, `tstzrange(starts_at, ends_at + buffer)` with `&&` per `resource_id`, excluding cancelled/no-show) makes overlapping appointments impossible even under concurrency (409 `SLOT_TAKEN`). Never check overlaps only in application code.
+- **Appointment state machine**: `booked` → `confirmed` → `checked_in` → `completed`; `booked`/`confirmed` → `cancelled` (reason; customer cancellations read "Cancelado por el cliente") or `no_show`. `completed` creates (or links) a pending charge in POS; an appointment is **paid only through a POS sale** (`appointments.saleId`), never with a separate payment flow. A held deposit is applied as a `deposit` payment of that sale.
 - **Availability** (`availableSlots()` in `@app/utils`, pure and unit-tested): schedule ∩ store hours − exceptions − existing appointments − buffers, in slots of the service duration, in the store timezone (watch DST changes in Chile).
+- **Multi-session work** (`appointment_projects`, e.g. a tattoo in several sittings): customer, one `person` resource, title, optional `quotedTotal`, status `in_progress` → `completed` | `cancelled`. Its sessions are ordinary appointments with `projectId`, under the same availability and double-booking rules; their customer and resource must match the project. Cancelling a project does not silently cancel sessions or resolve deposits: staff resolve each one.
+- **Deposits** ("señas", `appointment_deposits`): belong to an appointment or to a project (at least one, `CHECK`), with amount, method, the register session that received it and who took it. Taking a deposit is **not a sale**; it needs an open register session and is idempotent per client-generated id. In cash it creates a linked `cash_in`.
+  - Status: `held` → `applied` (used as payment in a POS sale, `appliedSaleId`) | `refunded` (reason; in cash it creates a linked `cash_out`) | `forfeited` (the business keeps it, no new money movement). Whether a no-show or a cancellation forfeits or refunds is decided by staff each time, never automatically. `applied` goes back to `held` only when that sale is voided.
+  - A deposit is applied whole, to one sale of the same customer, and cannot exceed what that sale still has to be paid.
 - **Group classes** (gyms, workshops): a `class_session` is a time block on a resource with `capacity`; bookings are `class_bookings` and the capacity is enforced with a conditional insert (409 `CLASS_FULL`). **Memberships** (`memberships`: plan with validity and optional number of classes) are sold through POS and consumed by class bookings. Classes and memberships are a later phase than individual appointments.
-- **Online booking**: public page per store by slug (`/agenda/:storeSlug`) showing services and free slots; booking needs name + phone, is idempotent per `clientBookingId`, and is managed by the customer only with an access token (HMAC, sent in request bodies, never in URLs — same pattern as Munch-Mate's order tracking). Rate limited per IP and per phone.
+- **Online booking**: public page per store by slug (`/agenda/:storeSlug`) showing services and free slots; booking needs name + phone, is idempotent per `clientBookingId`, and is managed by the customer only with an access token (HMAC, sent in request bodies, never in URLs — same pattern as Munch-Mate's order tracking). Rate limited per IP and per phone. Services with `requiresDeposit` cannot be booked online while there is no online payment gateway (see «Open decisions»): the page asks the customer to contact the store.
 - **Reminders**: email (and later WhatsApp/SMS) reminders N hours before, enqueued as BullMQ jobs with deterministic ids (`reminder-<appointmentId>-<kind>`) and re-checked against the current status before sending.
 
 ### Purchasing
 
 - **Suppliers** (`suppliers`, business-scoped, RUT optional but validated when present).
-- **Stock receipts** (`stock_receipts`): supplier, store, document reference (factura/guía number), lines with quantity and unit cost (net). Confirming a receipt adds stock with `purchase` movements and updates the product's **weighted average cost** (`weightedAverageCost()` in `@app/utils`) in the same transaction. A confirmed receipt is immutable; corrections are adjustments.
+- **Stock receipts** (`stock_receipts`): supplier, store, document reference (factura/guía number), lines with quantity, unit cost (net) and optional `expiresOn`. Confirming a receipt adds stock with `purchase` movements and updates the product's **weighted average cost** (`weightedAverageCost()` in `@app/utils`) in the same transaction. A confirmed receipt is immutable; corrections are adjustments.
 - Purchase orders to suppliers are a later phase.
 
 ### Reports
 
-- Cash close per session and per day; sales per day/product/category/payment method/cashier; gross margin (sale price − cost snapshot); inventory valuation at average cost; low stock; agenda occupancy and no-shows per resource. Voided sales are counted but never summed.
+- Cash close per session and per day; sales per day/product/category/payment method/cashier; gross margin (sale price − cost snapshot); inventory valuation at average cost; low stock; agenda occupancy and no-shows per resource. Discounts by cashier and authorizer; customer account balances and movements; deposits by status. Voided sales are counted but never summed.
 - CSV export for Excel in Spanish (`;`, UTF-8 BOM, amounts as integers, local times; text starting with `= + - @` prefixed with `'` against CSV injection).
 
 ### Open decisions
@@ -119,6 +178,12 @@ Ask before implementing anything that depends on these:
 3. **Additional taxes** (ILA, sugary drinks) on product prices and reports.
 4. **Alcohol sale rules** for botillerías (municipal hours, product flag `restrictedSale`).
 5. **Plans and billing** of the SaaS (which modules per plan).
+6. **Online payment gateway** (Transbank Webpay, Mercado Pago), e.g. to charge deposits in online booking. Not in scope: do not design tables for it yet.
+7. **Desktop POS app** (Electron: printer, scanner, cash drawer). Until decided, the POS is the web app.
+8. **Two-factor authentication** for the platform operator and owners. Recommended before the first real business.
+9. **Deposits and projects**: splitting one deposit across several sales, and whether a project is charged per session or on completion. Decide before Phase 6.
+10. **Cash rounding on account payments and deposits** paid in cash. Until decided, the exact amount is recorded. Decide before Phase 4.
+11. **Audit log retention**: how long entries are kept. Until decided, nothing is deleted.
 
 ---
 
@@ -146,7 +211,7 @@ Language    : TypeScript across all layers
 | `web`      | built from `apps/web`         | No (via Caddy)              | Nitro server on :3000, liveness at `/healthz`  |
 | `api`      | built from `apps/api`         | No (via Caddy)              | Express on :3000, global prefix `/api`         |
 | `workers`  | built from `apps/workers`     | No                          | Consumes all BullMQ queues; internal `GET /health` on :3001 |
-| `postgres` | `postgres:18.7-alpine`        | No                          | Migrations run on API startup                  |
+| `postgres` | `postgres:18.7-alpine`        | No                          | Roles `erp_owner`, `erp_app`, `erp_platform` (row-level security) |
 | `valkey`   | `valkey/valkey:8.1.10-alpine` | No                          | Queues, Socket.IO pub/sub, rate limiting, cache |
 | `garage`   | `dxflrs/garage:v2.4.1`        | Via Caddy (`s3.` subdomain) | Only for presigned URLs                        |
 | `mailpit`  | `axllent/mailpit:v1.31.4`     | Dev only                    | Catches all outgoing email locally             |
@@ -184,9 +249,10 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 │   ├── caddy/Caddyfile
 │   ├── docker/               # backend.Dockerfile (api + workers, ARG APP), web.Dockerfile
 │   ├── garage/garage.toml
-│   └── scripts/              # env-init, garage-init, smoke, deploy, backup
+│   ├── postgres/init/        # First boot: roles erp_owner / erp_app / erp_platform, default privileges, extensions
+│   └── scripts/              # env-init, garage-init, smoke, backup, restore (deploy: not written yet), lib, sql/
 ├── .github/workflows/ci.yml  # Tests on every push/PR; images to GHCR from main
-├── compose.yaml              # Base: all services
+├── compose.yaml              # Base: all services except Mailpit
 ├── compose.dev.yaml          # Dev overrides: ports on 127.0.0.1, mailpit
 ├── compose.prod.yaml         # Prod overrides: restart policies, log rotation, Caddy ports
 ├── compose.local.yaml        # Local release gate only: Mailpit for outgoing email (never on the VPS)
@@ -195,7 +261,7 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 └── package.json              # pnpm workspaces
 ```
 
-API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
+API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`, `platform`, `audit`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
 
 Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add` from the root or from the corresponding workspace.
 
@@ -236,9 +302,9 @@ Web and api share the same origin (Caddy routes `/api/*`), so the session lives 
 - **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.
 - **Socket.IO** authenticates from the same cookie in the handshake.
 - **Passwords**: hashed with **argon2id** (`argon2` package, native: approve it in `allowBuilds` and verify it loads in the Alpine image).
-- **Email verification** is mandatory for owners. Verification and invitation tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
+- **Invitations** are the only sign-up (see «Platform operator and onboarding») and verify the email. Invitation and password-reset tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
 - **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else.
-- Login, register, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
+- Login, invitation, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
 
 ### Bootstrap
 
@@ -246,7 +312,7 @@ Use `createApi()` in `apps/api/src/app.ts` for production and integration tests.
 
 ### PostgreSQL connection
 
-The API opens a pool from `DATABASE_URL` and applies the SQL files in `apps/api/src/infra/database/migrations/` before serving requests. Repository methods accept the open transaction when several writes must commit together (a sale, its payments, its stock movements and its register totals always commit together). Lock a shared parent row when a decision depends on several rows (e.g. the register session when closing it, the business row when changing owners).
+The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `erp_platform` (`DATABASE_URL_PLATFORM`) used only by the platform module and the business enumerator. SQL migrations live in `apps/api/src/infra/database/migrations/` and run as `erp_owner` (`DATABASE_URL_MIGRATIONS`) in a one-off `migrate` step before the api starts (`pnpm db:migrate`; in Compose, a service the api depends on). The api process never holds the owner credential. Repository methods accept the open transaction when several writes must commit together (a sale, its payments, its stock movements and its register totals always commit together). Lock a shared parent row when a decision depends on several rows (e.g. the register session when closing it, the business row when changing owners).
 
 ### Route registration
 
@@ -260,14 +326,15 @@ The API opens a pool from `DATABASE_URL` and applies the SQL files in `apps/api/
 ## Web with TanStack Start
 
 - Public pages (home, online booking) render on the server. Back office, POS and agenda screens render on the client. See `apps/web/AGENTS.md` for route conventions.
-- **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
-- **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/registro`, `/caja`, `/inventario`, `/agenda`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
+- **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/styles/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
+- **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
 - **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on auth endpoints. Show the api's `message` to users; branch on `code`.
 - **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
 - Forms: react-hook-form + zod schemas in `lib/validation.ts` that mirror the api DTOs.
 - No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
 - Tests: **vitest** for pure logic in `lib/`; **Playwright** (`pnpm test:web`) for user flows against the local prod stack.
+- The current screens are a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
 
 ---
 
@@ -342,6 +409,9 @@ workers ──(@socket.io/redis-emitter)─────────────�
 {$DOMAIN} {
 	encode zstd gzip
 
+	# Security headers: HSTS (max-age=0 on the local release gate), nosniff,
+	# Referrer-Policy and X-Frame-Options DENY; see infra/caddy/Caddyfile.
+
 	handle /api/* {
 		reverse_proxy api:3000
 	}
@@ -356,9 +426,16 @@ workers ──(@socket.io/redis-emitter)─────────────�
 s3.{$DOMAIN} {
 	reverse_proxy garage:3900
 }
+
+media.{$DOMAIN} {
+	reverse_proxy garage:3902 {
+		header_up Host {$S3_MEDIA_BUCKET}.web.garage.localhost
+	}
+}
 ```
 
 - Same origin for web and api, so no CORS and cookies work without extra configuration.
+- `media.<domain>` serves only the public bucket: Garage's website endpoint picks the bucket from the `Host` header, which Caddy sets. There is no access log, because presigned URLs carry their signature in the query string.
 - With `DOMAIN=localhost` Caddy issues a local certificate — this is how the production stack is tested on the dev machine.
 - The `caddy_data` volume must be persistent, or certificates will be re-requested and hit Let's Encrypt rate limits.
 
@@ -370,38 +447,44 @@ s3.{$DOMAIN} {
 
 - Multi-stage Dockerfiles in `infra/docker/` (one shared by api and workers via `ARG APP`, one for web), base `node:24-alpine` pinned to an exact patch version. Dependencies from `pnpm fetch`; the runtime image gets `pnpm deploy --prod` output only.
 - The web image uses Nitro's standalone `.output`. Pass `VITE_APP_URL` as a build argument.
-- Containers run as a non-root user (`USER node`).
-- Every service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`.
+- App containers run as a non-root user (`USER node`) with every Linux capability dropped; third-party images keep their default user.
+- Every long-running service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`. The one-off `migrate` has none: the api waits for `service_completed_successfully`.
+- No `env_file`: `compose.yaml` lists the variables of each service, so a new app variable must be added there too.
+- Two networks: `edge` (Caddy, web, api, Garage) and `backend` (api, workers, migrate, data services). The web cannot reach PostgreSQL or Valkey.
+- `migrate` uses the api image without building it: run `build` or `pull` before `up`.
 - Pin exact versions for third-party images (no `latest`).
 
 ### Compose files
 
 | File                | Purpose                                                                    |
 | ------------------- | -------------------------------------------------------------------------- |
-| `compose.yaml`      | All services, networks, volumes, healthchecks                              |
-| `compose.dev.yaml`  | Publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`      |
+| `compose.yaml`      | All services except Mailpit, networks, volumes, healthchecks               |
+| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`; puts Caddy and the apps in an inactive profile, so only the infrastructure starts |
 | `compose.prod.yaml` | `restart: unless-stopped`, registry image tags, log rotation, only Caddy publishes ports |
-| `compose.local.yaml`| Local release gate: Mailpit for outgoing email (never on the VPS)          |
+| `compose.local.yaml`| Local release gate: fixes `DOMAIN=localhost`; Mailpit (no published ports) for outgoing email (never on the VPS) |
 
 ### Production rules
 
 - **Only Caddy publishes ports.** Docker-published ports bypass UFW.
 - Log rotation on every service: `logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }`.
-- Named volumes for `postgres_data`, `valkey_data`, `garage_data`, `garage_meta`, `caddy_data`.
-- Images are built in CI and pushed to a registry; the VPS only pulls.
+- Named volumes for `postgres_data`, `valkey_data`, `garage_data`, `garage_meta`, `caddy_data`, `caddy_config`.
+- Images are built in CI and pushed to a registry; the VPS only pulls (`pull`, then `up -d --wait --no-build`), naming them with `IMAGE_PREFIX` and `IMAGE_TAG`. The web image is built for one domain (`VITE_APP_URL`).
 
 ---
 
 ## Environment variables
 
-All variables are documented in `.env.example`. Real values live in `.env` on the server (`chmod 600`) and are versioned encrypted with SOPS + age. Each app validates its own variables with Zod at startup — that file is the source of truth. Values that differ between host and containers (`APP_URL`, `DATABASE_URL`, `VALKEY_URL`) are built in `compose.yaml` for containers. Quote any `.env` value containing spaces, `<`, `>` or `&`.
+All variables are documented in `.env.example`. The lists below are the target: each app receives a variable once its code validates it and `compose.yaml` passes it. Real values live in `.env` on the server (`chmod 600`) and are versioned encrypted with SOPS + age. Each app validates its own variables with Zod at startup — that file is the source of truth. Values that differ between host and containers (`APP_URL`, `DATABASE_URL`, `VALKEY_URL`) are built in `compose.yaml` for containers. Quote any `.env` value containing spaces, `<`, `>` or `&`.
 
 ```
 # api
-NODE_ENV, DATABASE_URL, VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
+NODE_ENV, DATABASE_URL (erp_app), DATABASE_URL_PLATFORM (erp_platform), VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
 SALE_TOKEN_SECRET / BOOKING_TOKEN_SECRET (HMAC for public receipt and booking links),
 S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_MEDIA_BUCKET, MEDIA_PUBLIC_URL,
 LEGAL_CONTACT_EMAIL
+
+# migrate (one-off)
+DATABASE_URL_MIGRATIONS (erp_owner)
 
 # workers
 NODE_ENV, DATABASE_URL, VALKEY_URL, HEALTH_PORT (3001),
@@ -413,7 +496,8 @@ VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional, web push)
 VITE_APP_URL (build time), API_INTERNAL_URL (http://api:3000)
 
 # infra
-DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN
+IMAGE_PREFIX, IMAGE_TAG (VPS only: registry images of compose.prod.yaml),
+DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_APP_PASSWORD, ERP_PLATFORM_PASSWORD, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_CAPACITY (optional, layout capacity, default 10GB)
 ```
 
 ---
@@ -428,6 +512,9 @@ pnpm env:init            # .env from .env.example with random secrets (refuses t
 # Daily development: infra in Docker, apps on the host with hot reload
 pnpm infra:up            # postgres, valkey, garage, mailpit
 pnpm infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
+pnpm db:migrate          # apply SQL migrations as erp_owner
+pnpm platform:create <email>              # first platform operator
+pnpm business:create <name> <owner-email> # new business + owner invitation
 pnpm dev                 # web (:3100), api (:3000) and workers in watch mode
 pnpm infra:down          # keeps volumes
 
@@ -450,7 +537,7 @@ pnpm stack:down
 DEPLOY_HOST=user@vps sh infra/scripts/deploy.sh <git-sha>   # checkout → pull → up --wait → smoke
 ```
 
-Dev and local-prod stacks share the compose project `erp-tiendas`, so they share volumes but must not run at the same time. Mailpit UI in dev: `http://localhost:8025`.
+Dev and local-prod stacks share the compose project `erp-tiendas` (`name:` in `compose.yaml`), so they share volumes but must not run at the same time; `COMPOSE_PROJECT_NAME` overrides it for throwaway runs. The previous implementation used the same name: on a machine that ran it, remove its containers and volumes first. On Windows run `env:init` and `infra:init` from Git Bash (they need `sh`). Mailpit UI in dev: `http://localhost:8025`.
 
 ---
 
@@ -471,7 +558,7 @@ The goal: **anything that passes the release gate locally can be deployed to the
 - Minimum coverage on business logic (services, processors, `@app/utils`): **80 %**. Money, tax, rounding, RUT, barcode, availability and state-machine helpers aim for 100 %.
 - Integration tests use real PostgreSQL and Valkey — no mocks for the database or the queue.
 - **Concurrency tests** for every invariant protected by the database: two sales of the last unit, two cashiers opening the same register, two bookings of the same slot, closing a session while a sale is in flight.
-- **Tenant isolation tests** for every new tenant route: another business's member gets 404.
+- **Tenant isolation tests** for every new tenant route: another business's member gets 404. The RLS tests of «Tenant isolation in the database» run for every tenant table.
 - Processors are tested twice with the same job to prove idempotency.
 - The smoke test runs against the production stack and **each phase extends it** with the flows it introduces. On the VPS the smoke test must never create users or send real emails.
 
@@ -482,15 +569,15 @@ The goal: **anything that passes the release gate locally can be deployed to the
 | Phase | Scope |
 | ----- | ----- |
 | 0 | Monorepo, Docker Compose, CI, health checks, smoke test |
-| 1 | Auth, businesses, stores, members and roles, module switches |
+| 1 | Auth, platform operator (creates businesses), invitations, stores, members and roles, module switches, row-level security, audit log |
 | 2 | Catalog (products, services, categories, barcodes, photos) |
 | 3 | Inventory (stock per store, movements, counts, waste, low-stock alerts) |
-| 4 | Cash register / POS (registers, sessions, sales, payments, cash rounding, voids, cash close, internal receipt) |
-| 5 | Purchasing (suppliers, stock receipts, average cost) and transfers between stores |
-| 6 | Agenda (resources, schedules, appointments, availability, charging through POS, reminders) |
+| 4 | Cash register / POS (registers, sessions, sales, payments, discounts with authorization, cash rounding, voids and returns, cash close, internal receipt) and customer credit (basic customers, account ledger, account payments) |
+| 5 | Purchasing (suppliers, stock receipts with expiry date per line, average cost) and transfers between stores |
+| 6 | Agenda (resources, schedules, appointments, availability, multi-session work, deposits, charging through POS, reminders) |
 | 7 | Online booking, customers and history, reports and CSV export |
 | 8 | Group classes and memberships (gyms), service consumption of supplies |
-| Later | SII electronic documents, offline POS, promotions, lots and expiry, plans and billing |
+| Later | SII electronic documents, offline POS, promotions, expiry alerts and stock per lot, plans and billing |
 
 Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 
@@ -505,6 +592,7 @@ Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 - [ ] VPS firewall allows only 22, 80, 443; SSH with keys only
 - [ ] Only Caddy publishes ports in `compose.prod.yaml`
 - [ ] Migrations applied; Garage layout, buckets and key created
+- [ ] `erp_app` has no `BYPASSRLS` and owns no table; the three database passwords differ
 - [ ] Valkey running with `noeviction` and AOF
 - [ ] Backup cron installed and a restore tested
 - [ ] Log rotation configured on every service

@@ -1,0 +1,48 @@
+# Local development: the infrastructure runs in Docker and the apps on the host.
+# Every port is bound to 127.0.0.1, never to all interfaces.
+#
+# The application services of compose.yaml get the `stack` profile, which nothing
+# activates here, so `up` with this file starts only the infrastructure.
+services:
+  caddy:
+    profiles: [stack]
+
+  web:
+    profiles: [stack]
+
+  api:
+    profiles: [stack]
+
+  migrate:
+    profiles: [stack]
+
+  workers:
+    profiles: [stack]
+
+  postgres:
+    ports:
+      - '127.0.0.1:5432:5432'
+
+  valkey:
+    ports:
+      - '127.0.0.1:6379:6379'
+
+  garage:
+    ports:
+      - '127.0.0.1:3900:3900' # S3 API
+      - '127.0.0.1:3902:3902' # public website endpoint (media bucket)
+
+  # Catches all outgoing email. It is not in compose.yaml because it must never
+  # run in production.
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    networks: [backend]
+    ports:
+      - '127.0.0.1:1025:1025' # SMTP
+      - '127.0.0.1:8025:8025' # web UI
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s

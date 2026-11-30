@@ -33,5 +33,14 @@ lerna-debug.log*
 /coverage
 /.nyc_output
 
-# TypeORM
-*.orm.log
+
+# build output
+dist/
+node_modules/
+coverage/
+.output/
+.nitro/
+.tanstack/
+
+# database dumps made by `pnpm backup`: every business's data
+/backups/
