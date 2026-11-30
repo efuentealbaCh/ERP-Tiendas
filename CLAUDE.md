@@ -325,7 +325,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 ## Web with TanStack Start
 
 - Public pages (home, online booking) render on the server. Back office, POS and agenda screens render on the client. See `apps/web/AGENTS.md` for route conventions.
-- **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
+- **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/styles/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
 - **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
 - **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on auth endpoints. Show the api's `message` to users; branch on `code`.
@@ -333,6 +333,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 - Forms: react-hook-form + zod schemas in `lib/validation.ts` that mirror the api DTOs.
 - No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
 - Tests: **vitest** for pure logic in `lib/`; **Playwright** (`pnpm test:web`) for user flows against the local prod stack.
+- The current screens are a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
 
 ---
 

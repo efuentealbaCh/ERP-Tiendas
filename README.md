@@ -33,12 +33,18 @@ El proyecto adopta el stack de Munch-Mate:
 
 ## Estado actual
 
-El proyecto parte desde cero sobre el stack objetivo. Todavía no hay código ejecutable: lo siguiente es la [fase 0](docs/tasks/phase-0.md). La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
+El proyecto partió desde cero sobre el stack objetivo. Hoy existen el monorepo, los paquetes compartidos y una **plantilla de interfaz con datos de ejemplo**; todavía no hay api, base de datos ni inicio de sesión real. Lo que falta está en la [fase 0](docs/tasks/phase-0.md). La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
+
+```bash
+pnpm install
+pnpm dev   # http://localhost:3100
+```
 
 ## Forma de trabajo
 
-- `main` refleja lo que está en producción y solo recibe cambios por pull request.
-- El trabajo diario se hace en ramas cortas (`feat/`, `fix/`, `chore/`, `docs/`, `infra/`) que se fusionan por pull request.
+- `main` refleja lo que está en producción y solo recibe pull requests desde `develop`.
+- El trabajo diario se hace en ramas cortas (`feat/`, `fix/`, `chore/`, `docs/`, `infra/`) que salen de `develop` y vuelven por pull request.
+- Detalle en [CONTRIBUTING.md](CONTRIBUTING.md).
 - Commits con [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat(pos): register cash close`).
 
 ## Documentación
@@ -46,6 +52,8 @@ El proyecto parte desde cero sobre el stack objetivo. Todavía no hay código ej
 - [CLAUDE.md](CLAUDE.md): stack, arquitectura, reglas de negocio y convenciones.
 - [docs/PRODUCT.md](docs/PRODUCT.md): alcance y modelo de datos.
 - [ROADMAP.md](ROADMAP.md): fases y tareas.
+- [docs/tasks/](docs/tasks/README.md): asignación de tareas y agentes.
+- [apps/web/AGENTS.md](apps/web/AGENTS.md): plantilla de interfaz.
 
 ## Licencia
 
