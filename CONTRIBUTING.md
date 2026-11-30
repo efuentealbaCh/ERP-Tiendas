@@ -26,11 +26,17 @@ pnpm install
 pnpm env:init   # crea .env con secretos aleatorios; no sobrescribe uno existente
 pnpm infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
 pnpm infra:init # Garage: layout, clave y buckets (se puede repetir)
-pnpm dev        # plantilla de interfaz en http://localhost:3100
+pnpm db:migrate # aplica las migraciones como erp_owner (se puede repetir)
+pnpm dev        # web en http://localhost:3100 y api en http://localhost:3000
 pnpm infra:down # detiene los contenedores y conserva los datos
 ```
 
-La plantilla de interfaz todavía no usa la infraestructura: para verla basta con `pnpm install` y `pnpm dev`.
+La plantilla de interfaz todavía no usa la infraestructura: para verla basta con `pnpm install` y `pnpm dev`. Sin `.env`, la api registra qué le falta y queda esperando; la web funciona igual.
+
+- `GET /api/health` responde 200 si PostgreSQL y Valkey contestan y 503 si no; el motivo queda en el log. En desarrollo la web reenvía `/api` a la api, así que también sirve http://localhost:3100/api/health. Para otra dirección, define `API_INTERNAL_URL` en la terminal (la web no la lee desde `.env`).
+- La api y el paso de migraciones leen del `.env` **solo sus variables**: la api nunca recibe `DATABASE_URL_MIGRATIONS` ni las claves de otros roles. Una variable ya definida en la terminal tiene prioridad. Si cambias `.env`, reinicia `pnpm dev`.
+- La api usa el puerto 3000; se cambia con `API_PORT` (y entonces también `API_INTERNAL_URL` para la web).
+- Cómo escribir una migración: [apps/api/src/infra/database/migrations](apps/api/src/infra/database/migrations/README.md).
 
 - Los puertos solo escuchan en `127.0.0.1`: PostgreSQL 5432, Valkey 6379, Garage 3900 (S3) y 3902 (bucket público), Mailpit 1025 (SMTP) y [8025](http://localhost:8025) (correos). Deben estar libres.
 - El proyecto de Compose se llama `erp-tiendas`, igual que el de la versión anterior. Si la ejecutaste en tu equipo, respalda lo que necesites y elimina antes sus contenedores y volúmenes.
@@ -42,11 +48,14 @@ Comandos disponibles hoy:
 
 ```bash
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
+pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar en marcha
 ```
+
+`pnpm test` no usa Docker. `pnpm test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; todavía no corre en CI (T0.8). En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
 
-Los demás comandos de `CLAUDE.md` (base de datos, pruebas de integración, stack de producción local y humo) se crean en las tareas de la fase 0.
+Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, stack de producción local y humo) se crean en las tareas que los necesitan.
 
 ## Ramas y pull requests
 
