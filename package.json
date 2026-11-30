@@ -16,6 +16,8 @@
     "stack:init": "sh infra/scripts/garage-init.sh",
     "stack:down": "docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml down",
     "smoke": "sh infra/scripts/smoke.sh",
+    "backup": "sh infra/scripts/backup.sh",
+    "restore": "sh infra/scripts/restore.sh",
     "db:migrate": "pnpm --filter \"@app/api...\" run build && pnpm --filter @app/api run db:migrate",
     "build": "pnpm -r run build",
     "build:packages": "pnpm --filter \"./packages/*\" run build",
