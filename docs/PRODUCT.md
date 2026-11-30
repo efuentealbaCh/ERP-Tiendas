@@ -27,6 +27,7 @@ No hay registro público.
 | 2026-11-30 | El aislamiento entre negocios usa, además del filtro por `business_id`, **seguridad por filas (RLS)** en PostgreSQL |
 | 2026-11-30 | **Los negocios los crea el operador** por invitación. El dueño gestiona después a sus empleados |
 | 2026-11-30 | Hay un **registro de auditoría** de quién hizo cada cambio y quién lo autorizó |
+| 2026-11-30 | El **segundo factor de autenticación** se omite por ahora: no forma parte de la fase 1 |
 
 ## Alcance rescatado del diseño anterior
 
@@ -129,4 +130,4 @@ Reserva en línea y reportes (7); clases, membresías y consumo de insumos (8); 
 
 ## Pendiente de definir
 
-Las decisiones abiertas están en «Open decisions» de `CLAUDE.md`. Las que vencen antes son el segundo factor (antes del primer negocio real) y el redondeo de abonos y señas en efectivo (antes de la fase 4).
+Las decisiones abiertas están en «Open decisions» de `CLAUDE.md`. La que vence antes es el redondeo de abonos y señas en efectivo (antes de la fase 4). El segundo factor de autenticación quedó aplazado sin fecha.

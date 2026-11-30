@@ -180,7 +180,7 @@ Ask before implementing anything that depends on these:
 5. **Plans and billing** of the SaaS (which modules per plan).
 6. **Online payment gateway** (Transbank Webpay, Mercado Pago), e.g. to charge deposits in online booking. Not in scope: do not design tables for it yet.
 7. **Desktop POS app** (Electron: printer, scanner, cash drawer). Until decided, the POS is the web app.
-8. **Two-factor authentication** for the platform operator and owners. Recommended before the first real business.
+8. **Two-factor authentication** for the platform operator and owners. **Deferred** by the product owner (2026-11-30): it is not part of Phase 1, so do not design or implement it until they ask.
 9. **Deposits and projects**: splitting one deposit across several sales, and whether a project is charged per session or on completion. Decide before Phase 6.
 10. **Cash rounding on account payments and deposits** paid in cash. Until decided, the exact amount is recorded. Decide before Phase 4.
 11. **Audit log retention**: how long entries are kept. Until decided, nothing is deleted.

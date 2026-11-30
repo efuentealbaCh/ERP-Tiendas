@@ -10,7 +10,7 @@
 - [x] El operador crea los negocios por invitación; no hay registro público. El dueño gestiona a sus empleados.
 - [x] Registro de auditoría de quién hizo y quién autorizó cada cambio.
 
-Pendiente, sin bloquear el inicio: segundo factor para operador y dueños (antes del primer negocio real).
+- [x] El segundo factor de autenticación se omite por ahora: no se diseña ni se implementa en esta fase.
 
 ## A resolver en T1.0 (hallazgos de T0.3)
 

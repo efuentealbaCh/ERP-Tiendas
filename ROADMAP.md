@@ -6,8 +6,8 @@ Una tarea se marca hecha cuando tiene pruebas, su pantalla conectada (si corresp
 
 | Fase | Alcance | Tareas | Estado |
 | ---- | ------- | ------ | ------ |
-| 0 | Monorepo, Docker Compose, CI, salud, prueba de humo | [phase-0.md](docs/tasks/phase-0.md) | **En curso** |
-| 1 | Acceso, operador de plataforma, invitaciones, locales, miembros y roles, módulos, **RLS** y **auditoría** | [phase-1.md](docs/tasks/phase-1.md) | Pendiente |
+| 0 | Monorepo, Docker Compose, CI, salud, prueba de humo | [phase-0.md](docs/tasks/phase-0.md) | **Terminada** |
+| 1 | Acceso, operador de plataforma, invitaciones, locales, miembros y roles, módulos, **RLS** y **auditoría** | [phase-1.md](docs/tasks/phase-1.md) | **Siguiente** |
 | 2 | Catálogo: productos, servicios, categorías, códigos de barras, fotos | Por escribir | Pendiente |
 | 3 | Inventario: stock por local, movimientos, conteos, mermas, alertas | Por escribir | Pendiente |
 | 4 | Caja: turnos, ventas, pagos, **descuentos**, anulaciones, devoluciones, arqueo y **fiado** | Por escribir | Pendiente |
