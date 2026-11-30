@@ -10,8 +10,20 @@ describe('loadEnvFile', () => {
     loadEnvFile(EXAMPLE, Object.keys(envSchema.shape), target);
 
     expect(Object.keys(target).sort()).toEqual(
-      ['HEALTH_PORT', 'NODE_ENV', 'VALKEY_URL'].sort(),
+      [
+        'HEALTH_PORT',
+        'MAIL_FROM',
+        'NODE_ENV',
+        'SMTP_HOST',
+        'SMTP_PASS',
+        'SMTP_PORT',
+        'SMTP_SECURE',
+        'SMTP_USER',
+        'VALKEY_URL',
+      ].sort(),
     );
+    // En desarrollo el correo va a Mailpit.
+    expect(target).toMatchObject({ SMTP_HOST: 'localhost', SMTP_PORT: '1025' });
     expect(JSON.stringify(target)).not.toContain('erp_owner');
   });
 

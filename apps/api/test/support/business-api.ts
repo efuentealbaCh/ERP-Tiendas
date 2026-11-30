@@ -3,7 +3,10 @@
  * un negocio. Los datos de partida los escribe el superusuario; lo demás pasa
  * por HTTP, como en el navegador.
  */
+import { EMAIL_QUEUE, type EmailJobName } from '@app/types';
 import { nameKey } from '@app/utils';
+import { Queue } from 'bullmq';
+import { Redis } from 'ioredis';
 import { Client } from 'pg';
 import { createApi, type Api } from '../../src/app';
 import { runMigrations } from '../../src/infra/database/migrator';
@@ -20,7 +23,8 @@ import { waitFor } from './wait-for';
 
 export const APP_URL = 'https://erp.test';
 export const JWT_SECRET = 'integration-secret-of-at-least-32-characters';
-const PASSWORD = 'una frase larga y privada';
+/** La clave de todas las cuentas que crea `createUser`. */
+export const PASSWORD = 'una frase larga y privada';
 
 /** Un UUID con forma válida que no es de nada. */
 export const NO_SUCH_ID = '0193f1a2-0000-7000-8000-0000000000ff';
@@ -29,6 +33,19 @@ export interface Reply {
   status: number;
   /** El JSON de la respuesta, o `null` si no trae cuerpo. */
   body: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/** Un trabajo de la cola `email`, tal como lo encoló la api. */
+export interface QueuedEmail {
+  id: string;
+  name: EmailJobName;
+  data: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  opts: Record<string, unknown>;
+}
+
+/** El token que viaja en el fragmento de un enlace enviado por correo. */
+export function tokenOf(email: QueuedEmail): string {
+  return new URL(email.data.link as string).hash.replace('#token=', '');
 }
 
 export interface TestUser {
@@ -54,6 +71,8 @@ export class BusinessApi {
   private counter = 0;
   /** Una sesión por persona: ingresar de nuevo chocaría con el límite. */
   private readonly sessions = new Map<string, Promise<string>>();
+  private queue: Queue | undefined;
+  private queueConnection: Redis | undefined;
 
   private constructor(
     readonly postgres: TestPostgres,
@@ -109,7 +128,76 @@ export class BusinessApi {
     return started;
   }
 
+  /** Los correos encolados para esa dirección, del más antiguo al más nuevo. */
+  async emailsTo(address: string): Promise<QueuedEmail[]> {
+    if (!this.queue) {
+      this.queueConnection = new Redis(this.valkey.url(), {
+        maxRetriesPerRequest: null,
+      });
+      this.queue = new Queue(EMAIL_QUEUE, { connection: this.queueConnection });
+    }
+    const jobs = await this.queue.getJobs(
+      ['waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed'],
+      0,
+      -1,
+      true,
+    );
+    return jobs
+      .filter((job) => (job.data as { to: string }).to === address)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map((job) => ({
+        id: job.id!,
+        name: job.name as EmailJobName,
+        data: job.data,
+        opts: { ...job.opts },
+      }));
+  }
+
+  /** El último correo para esa dirección. */
+  async lastEmailTo(address: string): Promise<QueuedEmail> {
+    const last = (await this.emailsTo(address)).at(-1);
+    if (!last) throw new Error('No email was queued for that address');
+    return last;
+  }
+
+  /** Un operador de la plataforma, con su clave. */
+  async createOperator(name = 'Operadora'): Promise<TestUser> {
+    const user = await this.createUser(name);
+    await this.sql('UPDATE users SET is_platform_admin = true WHERE id = $1', [
+      user.id,
+    ]);
+    return user;
+  }
+
+  /** Alguien sin sesión, con su propia IP: para las rutas públicas. */
+  visitor() {
+    const ip = this.newIp();
+    return async (
+      path: string,
+      body?: unknown,
+    ): Promise<Reply & { cookies: string[] }> => {
+      const response = await fetch(`${this.base}${path}`, {
+        method: 'POST',
+        headers: {
+          origin: APP_URL,
+          'x-forwarded-for': ip,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const text = await response.text();
+      return {
+        status: response.status,
+        body: text ? JSON.parse(text) : null,
+        cookies: response.headers.getSetCookie(),
+      };
+    };
+  }
+
   async stop(): Promise<void> {
+    await this.queue?.close();
+    this.queueConnection?.disconnect();
     await this.api.close();
     await this.admin.end();
     await Promise.all([
@@ -217,6 +305,7 @@ export class BusinessApi {
       stores: await of('stores'),
       modules: await of('business_modules'),
       memberships: await of('memberships'),
+      invitations: await of('invitations'),
       audit: await of('audit_log'),
     };
   }
@@ -315,6 +404,8 @@ export class BusinessApi {
   async whileBlocked(
     hold: () => Promise<unknown>,
     start: () => Promise<Reply>[],
+    /** El pool que debe quedar esperando: el de la api o el de la plataforma. */
+    applicationName: 'erp-api' | 'erp-api-platform' = 'erp-api',
   ): Promise<Reply[]> {
     let replies: Promise<Reply>[] = [];
     await this.admin.query('BEGIN');
@@ -325,7 +416,8 @@ export class BusinessApi {
         this.postgres.as('postgres', async (client) => {
           const { rowCount } = await client.query(
             `SELECT 1 FROM pg_stat_activity
-             WHERE application_name = 'erp-api' AND wait_event_type = 'Lock'`,
+             WHERE application_name = $1 AND wait_event_type = 'Lock'`,
+            [applicationName],
           );
           return rowCount === replies.length ? true : undefined;
         }),

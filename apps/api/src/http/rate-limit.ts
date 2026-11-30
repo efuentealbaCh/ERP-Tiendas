@@ -8,23 +8,29 @@ import type { Logger } from '../infra/logger/logger';
 import { withDeadline } from '../infra/with-deadline';
 import { apiError } from './api-error';
 
-/** Contra qué se cuenta: la IP, el correo enviado o la persona con sesión. */
-export type LimitSubject = 'ip' | 'email' | 'user';
+/**
+ * Contra qué se cuenta: la IP, el correo enviado, la persona con sesión o el
+ * negocio (solo después de autorizar el acceso a él).
+ */
+export type LimitSubject = 'ip' | 'email' | 'user' | 'business';
 
 export interface LimitRule {
   readonly by: LimitSubject;
   readonly max: number;
   readonly windowMs: number;
+  /** Un solo contador para todas las rutas que usan este límite. */
+  readonly shared?: true;
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 
 /** El límite de las rutas que no declaran otro: por IP y ruta. */
 const DEFAULT_RULE: LimitRule = { by: 'ip', max: 300, windowMs: MINUTE };
 
 /**
- * Una regla como mucho por tipo. Las tareas siguientes agregan aquí los de
- * recuperación, invitaciones y PIN.
+ * Una regla como mucho por tipo. T1.10 agrega aquí los del PIN y el cambio de
+ * cajero.
  */
 export const LIMITS = {
   default: [DEFAULT_RULE],
@@ -36,6 +42,18 @@ export const LIMITS = {
   refresh: [{ by: 'ip', max: 60, windowMs: MINUTE }],
   // El límite por IP frena además a quien no tiene sesión.
   password: [DEFAULT_RULE, { by: 'user', max: 5, windowMs: 15 * MINUTE }],
+  /** Pedir el enlace de recuperación. */
+  reset: [
+    { by: 'ip', max: 10, windowMs: HOUR },
+    { by: 'email', max: 3, windowMs: HOUR },
+  ],
+  /** Ver y usar un enlace de un solo uso o de invitación. */
+  token: [{ by: 'ip', max: 20, windowMs: 15 * MINUTE }],
+  /** Crear o reenviar invitaciones. */
+  invitations: [
+    DEFAULT_RULE,
+    { by: 'business', max: 30, windowMs: HOUR, shared: true },
+  ],
 } as const satisfies Record<string, readonly LimitRule[]>;
 
 export type LimitName = keyof typeof LIMITS;
@@ -89,7 +107,7 @@ export class RateLimiter {
     try {
       // Con plazo propio: Valkey congelado no puede dejar colgada la solicitud.
       hit = await withDeadline(
-        this.store.hit(keyOf(attempt), rule.windowMs),
+        this.store.hit(keyOf(attempt, rule), rule.windowMs),
         this.timeoutMs,
         'The rate limit counter',
       );
@@ -111,10 +129,14 @@ export class RateLimiter {
 }
 
 /** Un correo nunca queda en Valkey: se guarda su SHA-256. */
-function keyOf({ limit, route, by, subject }: LimitAttempt): string {
+function keyOf(
+  { limit, route, by, subject }: LimitAttempt,
+  { shared }: LimitRule,
+): string {
   const value =
     by === 'email'
       ? createHash('sha256').update(subject).digest('hex')
       : subject;
-  return `throttle:${limit}:${route}:${by}:${value}`;
+  const scope = shared ? limit : `${limit}:${route}`;
+  return `throttle:${scope}:${by}:${value}`;
 }

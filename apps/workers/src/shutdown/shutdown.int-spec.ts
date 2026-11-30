@@ -1,7 +1,12 @@
 import { Queue } from 'bullmq';
 import { createWorkers } from '../app';
 import { createWorker } from '../jobs/create-worker';
-import { captureLogger, unusedPort, waitFor } from '../testing/helpers';
+import {
+  captureLogger,
+  SMTP_TEST_ENV,
+  unusedPort,
+  waitFor,
+} from '../testing/helpers';
 import { startValkey, type TestValkey } from '../testing/valkey-container';
 import { ValkeyConnections } from '../valkey/connections';
 import { closeWorker } from './close-worker';
@@ -119,6 +124,7 @@ describe('shutdown with Valkey down', () => {
   it('starts, reports unhealthy and stops if Valkey never answers', async () => {
     const workers = createWorkers({
       env: {
+        ...SMTP_TEST_ENV,
         VALKEY_URL: `redis://127.0.0.1:${await unusedPort()}`,
         HEALTH_PORT: 0,
       },

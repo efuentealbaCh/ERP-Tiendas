@@ -139,6 +139,15 @@ services:
       NODE_ENV: production
       VALKEY_URL: redis://:${VALKEY_PASSWORD:?run pnpm env:init}@valkey:6379
       HEALTH_PORT: '3001'
+      # Outgoing email (invitations, password reset). `backend` is not internal,
+      # so the SMTP server is reachable. The local gate points them to Mailpit.
+      SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:?set SMTP_PORT in .env}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Both or neither. With them, TLS is required.
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
     networks: [backend]
     depends_on:
       valkey:
@@ -236,7 +245,7 @@ services:
 networks:
   # What Caddy can reach.
   edge:
-  # Data services. Not `internal`: the workers will send email through SMTP.
+  # Data services. Not `internal`: the workers send email through SMTP.
   backend:
 
 volumes:

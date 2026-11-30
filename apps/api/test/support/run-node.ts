@@ -23,13 +23,18 @@ function systemEnv(): NodeJS.ProcessEnv {
  * Ejecuta un archivo compilado (`dist/…`) en otro proceso, con un entorno que
  * contiene **solo** lo indicado.
  */
-export function runNode(script: string, env: Record<string, string>) {
+export function runNode(
+  script: string,
+  env: Record<string, string>,
+  args: readonly string[] = [],
+) {
   const useStdinSignal = process.platform === 'win32';
   const child = spawn(
     process.execPath,
     [
       ...(useStdinSignal ? ['--require', SIGNAL_FIXTURE] : []),
       path.join(API_ROOT, script),
+      ...args,
     ],
     { env: { ...systemEnv(), ...env }, stdio: 'pipe' },
   );

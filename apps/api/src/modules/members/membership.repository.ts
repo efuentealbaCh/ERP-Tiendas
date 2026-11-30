@@ -10,6 +10,19 @@ export interface Membership {
   readonly storeIds: string[];
 }
 
+/** Los roles y locales que una invitación entrega a quien la acepta. */
+export interface MembershipGrant {
+  readonly roles: readonly Role[];
+  /** Vacío: todos los locales. */
+  readonly storeIds: readonly string[];
+}
+
+export interface ActiveOwner {
+  readonly businessId: string;
+  readonly email: string;
+  readonly name: string;
+}
+
 const SELECT_ACTIVE = `
   SELECT id AS "membershipId", user_id AS "userId", roles,
          store_ids AS "storeIds"
@@ -56,6 +69,82 @@ export class MembershipRepository {
        WHERE m.user_id = $1 AND m.active
        ORDER BY b.name, b.id`,
       [userId],
+    );
+    return rows;
+  }
+
+  /** Si con ese correo hay una membresía activa. Va con `TenantDb.run`. */
+  async hasActiveEmail(
+    tx: Tx,
+    businessId: string,
+    email: string,
+  ): Promise<boolean> {
+    const { rowCount } = await tx.query(
+      `SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.business_id = $1 AND m.active AND u.email = $2`,
+      [businessId, email],
+    );
+    return rowCount > 0;
+  }
+
+  /** La membresía de una persona, activa o no. */
+  async findAnyByUser(
+    tx: Tx,
+    businessId: string,
+    userId: string,
+  ): Promise<{ membershipId: string; active: boolean } | null> {
+    const { rows } = await tx.query<{ membershipId: string; active: boolean }>(
+      `SELECT id AS "membershipId", active FROM memberships
+       WHERE business_id = $1 AND user_id = $2`,
+      [businessId, userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async insert(
+    tx: Tx,
+    businessId: string,
+    userId: string,
+    { roles, storeIds }: MembershipGrant,
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO memberships (business_id, user_id, roles, store_ids)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [businessId, userId, roles, storeIds],
+    );
+    return rows[0]!.id;
+  }
+
+  async reactivate(
+    tx: Tx,
+    businessId: string,
+    membershipId: string,
+    { roles, storeIds }: MembershipGrant,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE memberships
+       SET roles = $3, store_ids = $4, active = true, deactivated_at = NULL,
+           revision = revision + 1, updated_at = now()
+       WHERE business_id = $1 AND id = $2`,
+      [businessId, membershipId, roles, storeIds],
+    );
+  }
+
+  /**
+   * Los dueños activos de varios negocios, del más antiguo al más nuevo. Para la
+   * plataforma, que solo ve las membresías de dueño.
+   */
+  async listActiveOwners(
+    tx: Tx,
+    businessIds: readonly string[],
+  ): Promise<ActiveOwner[]> {
+    const { rows } = await tx.query<ActiveOwner & object>(
+      `SELECT m.business_id AS "businessId", u.email, u.name
+       FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.business_id = ANY ($1::uuid[]) AND m.active
+         AND 'owner' = ANY (m.roles)
+       ORDER BY m.created_at, m.id`,
+      [businessIds],
     );
     return rows;
   }

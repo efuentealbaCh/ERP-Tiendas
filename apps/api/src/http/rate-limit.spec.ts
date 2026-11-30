@@ -43,6 +43,7 @@ const attempt = {
 
 describe('the approved limits', () => {
   const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
 
   it('match the design (section 6.5)', () => {
     expect(LIMITS).toEqual({
@@ -56,6 +57,15 @@ describe('the approved limits', () => {
       password: [
         { by: 'ip', max: 300, windowMs: MINUTE },
         { by: 'user', max: 5, windowMs: 15 * MINUTE },
+      ],
+      reset: [
+        { by: 'ip', max: 10, windowMs: HOUR },
+        { by: 'email', max: 3, windowMs: HOUR },
+      ],
+      token: [{ by: 'ip', max: 20, windowMs: 15 * MINUTE }],
+      invitations: [
+        { by: 'ip', max: 300, windowMs: MINUTE },
+        { by: 'business', max: 30, windowMs: HOUR, shared: true },
       ],
     });
   });
@@ -85,6 +95,28 @@ describe('RateLimiter', () => {
       'throttle:default:GET /things/:id:ip:203.0.113.7',
       'throttle:default:GET /other:ip:203.0.113.7',
     ]);
+  });
+
+  it('shares the invitation limit of a business between its routes', async () => {
+    const { limiter } = setup();
+    const send = (route: string, business = 'a') =>
+      limiter.check({
+        ...attempt,
+        limit: 'invitations',
+        route,
+        by: 'business',
+        subject: business,
+      });
+    for (let i = 0; i < 30; i++) {
+      await expect(send(i % 2 ? 'POST /create' : 'POST /resend')).resolves.toBe(
+        null,
+      );
+    }
+
+    await expect(send('POST /create')).resolves.toMatchObject({
+      retryAfterSeconds: 3600,
+    });
+    await expect(send('POST /create', 'b')).resolves.toBeNull();
   });
 
   it('never puts an email in a key', async () => {

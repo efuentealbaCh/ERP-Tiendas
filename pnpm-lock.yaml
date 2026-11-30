@@ -196,6 +196,9 @@ importers:
       argon2:
         specifier: 0.45.2
         version: 0.45.2
+      bullmq:
+        specifier: 6.7.10
+        version: 6.7.10(ioredis@6.1.0(supports-color@8.1.1))(pg@8.23.1)
       class-transformer:
         specifier: 0.5.1
         version: 0.5.1
@@ -333,6 +336,9 @@ importers:
       ioredis:
         specifier: 6.1.0
         version: 6.1.0(supports-color@8.1.1)
+      nodemailer:
+        specifier: 10.6.1
+        version: 10.6.1
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -3711,6 +3717,10 @@ packages:
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
     engines: {node: '>=18'}
+
+  nodemailer@10.6.1:
+    resolution: {integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==}
+    engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -8207,6 +8217,8 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-releases@2.0.66: {}
+
+  nodemailer@10.6.1: {}
 
   normalize-path@3.0.0: {}
 

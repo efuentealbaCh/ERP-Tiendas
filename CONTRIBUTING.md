@@ -38,6 +38,7 @@ La plantilla de interfaz todavía no usa la infraestructura: para verla basta co
 - La api usa el puerto 3000; se cambia con `API_PORT` (y entonces también `API_INTERNAL_URL` para la web).
 - Cómo escribir una migración: [apps/api/src/infra/database/migrations](apps/api/src/infra/database/migrations/README.md).
 
+- Con la infraestructura y la base migrada (`pnpm db:migrate`), crea el primer operador con `pnpm platform:create <email>` y un negocio con `pnpm business:create "<nombre>" <email-del-dueño> [--operator <email>]` (sin `--operator` debe haber exactamente un operador activo). Los enlaces llegan a Mailpit si los workers están corriendo. En el stack en Docker, los mismos comandos se ejecutan en el contenedor de la api: `docker compose -f compose.yaml -f compose.prod.yaml [-f compose.local.yaml] exec api node --enable-source-maps dist/cli/platform-create.js <email>` (y `dist/cli/business-create.js`).
 - Los puertos solo escuchan en `127.0.0.1`: PostgreSQL 5432, Valkey 6379, Garage 3900 (S3) y 3902 (bucket público), Mailpit 1025 (SMTP) y [8025](http://localhost:8025) (correos). Deben estar libres.
 - El proyecto de Compose se llama `erp-tiendas`, igual que el de la versión anterior. Si la ejecutaste en tu equipo, respalda lo que necesites y elimina antes sus contenedores y volúmenes.
 - Los volúmenes guardan las claves con las que se crearon. **No borres `.env` si quieres conservar los datos**: con claves nuevas, los volúmenes antiguos dejan de aceptar las conexiones.

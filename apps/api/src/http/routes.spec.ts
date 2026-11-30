@@ -52,6 +52,10 @@ const routes: Route[] = [
   echo('post', '/auth/login', { public: true, limit: 'login' }),
   echo('post', '/auth/password', { session: 'account', limit: 'password' }),
   echo('get', '/health', { public: true, limit: 'health' }),
+  echo('post', '/businesses/:businessId/invitations', {
+    business: { action: 'members.manage' },
+    limit: 'invitations',
+  }),
 ];
 
 let server: Server;
@@ -469,6 +473,38 @@ describe('request limits', () => {
       ['ip', '127.0.0.1'],
       ['user', identity().userId],
     ]);
+  });
+
+  const invite = () => {
+    access.identity = identity();
+    return call('/businesses/some-business/invitations', {
+      method: 'POST',
+      headers: sameOrigin,
+    });
+  };
+
+  it('also limits by business once the access to it is authorized', async () => {
+    await invite();
+
+    expect(access.attempts.map((a) => [a.by, a.subject])).toEqual([
+      ['ip', '127.0.0.1'],
+      ['business', 'some-business'],
+    ]);
+  });
+
+  it('never counts against a business for someone without access', async () => {
+    access.businessError = apiError(404, 'BUSINESS_NOT_FOUND', 'No.');
+
+    const result = await invite();
+
+    expect(result.status).toBe(404);
+    expect(access.attempts.map((a) => a.by)).toEqual(['ip']);
+  });
+
+  it('answers 429 when the business reaches its limit', async () => {
+    access.blocked = 'business';
+
+    expect((await invite()).status).toBe(429);
   });
 
   it('trusts exactly one proxy for the client address', async () => {

@@ -7,6 +7,14 @@
 # with IMAGE_PREFIX (for example ghcr.io/<owner>/erp-tiendas) and IMAGE_TAG (the
 # git commit) in the environment or in .env. The defaults name the images that
 # `pnpm stack:up` builds on this machine.
+#
+# The first platform operator and a new business are created inside the running
+# api container (it already has the variables those commands need):
+#   docker compose -f compose.yaml -f compose.prod.yaml exec api \
+#     node --enable-source-maps dist/cli/platform-create.js <email>
+#   docker compose -f compose.yaml -f compose.prod.yaml exec api \
+#     node --enable-source-maps dist/cli/business-create.js "<name>" <owner-email> \
+#     [--operator <email>]
 
 # Applied to every service: without rotation the logs fill the disk.
 x-logging: &logging

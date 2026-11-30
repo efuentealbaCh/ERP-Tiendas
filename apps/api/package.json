@@ -12,6 +12,8 @@
     "watch:start": "node --watch --require ./dist/config/preload-api-env.js dist/main.js",
     "start": "node dist/main.js",
     "db:migrate": "node --require ./dist/config/preload-migrations-env.js dist/infra/database/migrate.js",
+    "platform:create": "node --require ./dist/config/preload-command-env.js dist/cli/platform-create.js",
+    "business:create": "node --require ./dist/config/preload-command-env.js dist/cli/business-create.js",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:int": "pnpm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.int.config.cjs --runInBand"
@@ -20,6 +22,7 @@
     "@app/types": "workspace:*",
     "@app/utils": "workspace:*",
     "argon2": "0.45.2",
+    "bullmq": "6.7.10",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
     "cookie": "2.0.2",

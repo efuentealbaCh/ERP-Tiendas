@@ -113,6 +113,18 @@ export const apiEnvSchema = z.object({
   JWT_ACCESS_SECRET: secret,
 });
 
+/**
+ * Variables de los comandos `platform:create` y `business:create`: un
+ * subconjunto de las de la api, así corren dentro de su contenedor.
+ */
+export const commandEnvSchema = apiEnvSchema.pick({
+  NODE_ENV: true,
+  LOG_LEVEL: true,
+  DATABASE_URL_PLATFORM: true,
+  VALKEY_URL: true,
+  APP_URL: true,
+});
+
 /** Variables del paso de migraciones, el único que usa `erp_owner`. */
 export const migrationsEnvSchema = z.object({
   LOG_LEVEL: logLevel,
@@ -120,6 +132,7 @@ export const migrationsEnvSchema = z.object({
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
+export type CommandEnv = z.infer<typeof commandEnvSchema>;
 export type MigrationsEnv = z.infer<typeof migrationsEnvSchema>;
 
 /** Error de configuración. El mensaje nombra variables, nunca sus valores. */
@@ -154,6 +167,17 @@ export function parseApiEnv(
   source: Record<string, string | undefined>,
 ): ApiEnv {
   return parseEnvWith(apiEnvSchema, source);
+}
+
+/**
+ * Valida el entorno de un comando de la plataforma.
+ *
+ * @throws {EnvValidationError} Si falta una variable o no es válida.
+ */
+export function parseCommandEnv(
+  source: Record<string, string | undefined>,
+): CommandEnv {
+  return parseEnvWith(commandEnvSchema, source);
 }
 
 /**

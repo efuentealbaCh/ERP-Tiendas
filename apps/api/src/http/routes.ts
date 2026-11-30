@@ -2,8 +2,8 @@
  * Registro de rutas con sus controles de acceso (diseño de la fase 1, sección
  * 8). En cada solicitud, en este orden: límite por IP, origen y tipo de
  * contenido, sesión, requisitos de la ruta (plataforma, cuenta o negocio),
- * límite por persona, lectura del cuerpo, límite por correo y, al final, el
- * controlador.
+ * límites por persona y por negocio, lectura del cuerpo, límite por correo y, al
+ * final, el controlador.
  */
 import { MODULE_KEYS, type ModuleKey, type Role } from '@app/types';
 import { isAction, type Action } from '@app/utils';
@@ -299,12 +299,15 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
       response.locals.session = session;
       if ('business' in policy) {
         const { businessId, storeId } = request.params;
-        response.locals.business = await access.authorizeBusiness(session, {
+        const business = await access.authorizeBusiness(session, {
           businessId: String(businessId),
           storeId: policy.business.store ? String(storeId) : null,
           writes: changesState,
           requirement: policy.business,
         });
+        response.locals.business = business;
+        // Solo cuenta quien tiene acceso: nadie de fuera gasta el cupo ajeno.
+        await throttle(response, 'business', business.businessId);
       }
       await throttle(response, 'user', session.userId);
     }

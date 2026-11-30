@@ -37,3 +37,11 @@ export async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
+
+/** Variables de correo para las pruebas que no envían nada. */
+export const SMTP_TEST_ENV = {
+  SMTP_HOST: '127.0.0.1',
+  SMTP_PORT: 1025,
+  SMTP_SECURE: false,
+  MAIL_FROM: 'ERP-Tiendas <no-responder@example.com>',
+} as const;

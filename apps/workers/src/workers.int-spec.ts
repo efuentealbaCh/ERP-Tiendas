@@ -9,7 +9,7 @@ import {
 } from '@app/types';
 import { Queue, QueueEvents } from 'bullmq';
 import { createWorkers } from './app';
-import { captureLogger, waitFor } from './testing/helpers';
+import { captureLogger, SMTP_TEST_ENV, waitFor } from './testing/helpers';
 import { startValkey, type TestValkey } from './testing/valkey-container';
 import { ValkeyConnections } from './valkey/connections';
 
@@ -25,7 +25,7 @@ describe('workers against a real Valkey', () => {
   beforeAll(async () => {
     valkey = await startValkey();
     workers = createWorkers({
-      env: { VALKEY_URL: valkey.url, HEALTH_PORT: 0 },
+      env: { ...SMTP_TEST_ENV, VALKEY_URL: valkey.url, HEALTH_PORT: 0 },
       logger,
     });
     const { healthPort } = await workers.start();

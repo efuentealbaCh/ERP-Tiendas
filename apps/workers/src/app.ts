@@ -1,6 +1,9 @@
-import { SYSTEM_PING_QUEUE } from '@app/types';
+import { EMAIL_QUEUE, SYSTEM_PING_QUEUE } from '@app/types';
+import type { Processor } from 'bullmq';
 import { Context, Effect, Layer, ManagedRuntime } from 'effect';
 import type { Env } from './config/env.validation';
+import { createEmailProcessor } from './email/email.processor';
+import { createSmtpMailer, type SmtpEnv } from './email/mailer';
 import {
   closeServer,
   createHealthServer,
@@ -18,7 +21,7 @@ import { ValkeyConnections } from './valkey/connections';
 
 export interface WorkersOptions {
   /** `HEALTH_PORT: 0` elige un puerto libre (pruebas). */
-  env: Pick<Env, 'VALKEY_URL' | 'HEALTH_PORT'>;
+  env: Pick<Env, 'VALKEY_URL' | 'HEALTH_PORT'> & SmtpEnv;
   logger: Logger;
   shutdownTimeouts?: ShutdownTimeouts;
 }
@@ -31,7 +34,8 @@ class HealthEndpoint extends Context.Service<
 /**
  * Recursos del proceso. Effect los libera en orden inverso al de adquisición:
  * primero los workers (la salud sigue respondiendo, con 503, mientras terminan),
- * luego el servidor de salud y al final su conexión.
+ * luego el servidor de correo y el de salud, y al final su conexión. Los workers
+ * se cierran a la vez, así el apagado tarda lo mismo que con uno solo.
  *
  * Nada aquí espera a que Valkey responda: el proceso arranca sin él, se declara
  * no sano y se conecta cuando vuelve.
@@ -70,24 +74,46 @@ function workersLayer({
       listen(server, env.HEALTH_PORT),
     );
 
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        const connections = new ValkeyConnections(env.VALKEY_URL, logger);
-        // BullMQ exige `maxRetriesPerRequest: null` en las conexiones de worker.
-        const worker = createWorker(
-          SYSTEM_PING_QUEUE,
-          processSystemPing,
-          connections.create(SYSTEM_PING_QUEUE, { maxRetriesPerRequest: null }),
-          logger,
-        );
-        workersRunning = () => worker.isRunning();
-        return { worker, connections };
-      }),
-      ({ worker, connections }) =>
-        Effect.promise(async () => {
-          stopping = true;
+    const mailer = yield* Effect.acquireRelease(
+      Effect.sync(() => createSmtpMailer(env)),
+      (transport) => Effect.sync(() => transport.close()),
+    );
+
+    /** Un worker con sus propias conexiones, para poder cortarlas solas. */
+    const start = <Data, Result>(
+      queue: string,
+      processor: Processor<Data, Result>,
+    ) => {
+      const connections = new ValkeyConnections(env.VALKEY_URL, logger);
+      // BullMQ exige `maxRetriesPerRequest: null` en las conexiones de worker.
+      const worker = createWorker(
+        queue,
+        processor,
+        connections.create(queue, { maxRetriesPerRequest: null }),
+        logger,
+      );
+      return {
+        isRunning: () => worker.isRunning(),
+        async stop() {
           await closeWorker(worker, connections, shutdownTimeouts, logger);
           await connections.close();
+        },
+      };
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const workers = [
+          start(SYSTEM_PING_QUEUE, processSystemPing),
+          start(EMAIL_QUEUE, createEmailProcessor(mailer)),
+        ];
+        workersRunning = () => workers.every((worker) => worker.isRunning());
+        return workers;
+      }),
+      (workers) =>
+        Effect.promise(async () => {
+          stopping = true;
+          await Promise.all(workers.map((worker) => worker.stop()));
         }),
     );
 

@@ -6,6 +6,7 @@ import {
   type WeakPasswordDetails,
 } from '@app/types';
 import { argon2id, hash, verify } from 'argon2';
+import { apiError } from '../../http/api-error';
 import { COMMON_PASSWORDS } from './common-passwords';
 
 /**
@@ -57,6 +58,26 @@ export function checkNewPassword(
   }
   if (COMMON.has(folded) || isPredictable(folded)) return 'common';
   return null;
+}
+
+const WEAK_PASSWORD_MESSAGES = {
+  too_short: 'La clave es muy corta. Usa una frase de al menos 15 caracteres.',
+  too_long: 'La clave es demasiado larga.',
+  common: 'Esa clave es muy fácil de adivinar. Elige otra.',
+  contains_identity: 'La clave no puede ser tu correo ni tu nombre.',
+} as const;
+
+/** @throws {ApiError} 400 `WEAK_PASSWORD` con `details.reason`. */
+export function assertStrongPassword(
+  password: string,
+  identity: { readonly email: string; readonly name: string },
+): void {
+  const reason = checkNewPassword(password, identity);
+  if (reason) {
+    throw apiError(400, 'WEAK_PASSWORD', WEAK_PASSWORD_MESSAGES[reason], {
+      reason,
+    });
+  }
 }
 
 /** El mínimo de OWASP para argon2id. Quedan en el hash: se pueden subir. */

@@ -65,3 +65,10 @@ export function createRefreshToken(): { token: string; hash: Buffer } {
   const token = randomBytes(32).toString('base64url');
   return { token, hash: hashRefreshToken(token) };
 }
+
+/**
+ * Los enlaces de un solo uso y las invitaciones usan secretos de la misma forma:
+ * 32 bytes aleatorios, y en la base solo su SHA-256.
+ */
+export const createSecretToken = createRefreshToken;
+export const hashSecretToken = hashRefreshToken;

@@ -20,8 +20,8 @@ services:
       args:
         VITE_APP_URL: https://localhost
 
-  # The workers do not send email yet. When they do, these values already take
-  # the place of any real SMTP server, so the local gate cannot send real email.
+  # These values take the place of any real SMTP server of .env, so the local
+  # gate cannot send real email.
   workers:
     environment:
       SMTP_HOST: mailpit

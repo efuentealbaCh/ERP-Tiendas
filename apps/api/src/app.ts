@@ -1,6 +1,5 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Pool } from 'pg';
 import { Context, Effect, Layer, ManagedRuntime } from 'effect';
 import type { ApiEnv } from './config/env.validation';
 import { createExpressApp } from './http/express-app';
@@ -11,6 +10,7 @@ import {
 } from './infra/database/postgres';
 import { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import type { Logger } from './infra/logger/logger';
+import { createApiQueues } from './infra/queue/api-queues';
 import { closeValkeyClient, createValkeyClient } from './infra/valkey/valkey';
 import { createServices } from './services';
 
@@ -58,16 +58,11 @@ export interface Api {
 const PLATFORM_POOL_MAX = 3;
 
 /**
- * Cierra ambos pools a la vez; si alguno no termina a tiempo, informa el primer
- * error después de esperar al otro.
+ * Espera varios cierres a la vez; si alguno falla, informa el primer error
+ * después de esperar a los demás.
  */
-async function closePostgresPools(
-  pools: Record<'app' | 'platform', Pool>,
-  timeoutMs: number,
-): Promise<void> {
-  const results = await Promise.allSettled(
-    Object.values(pools).map((pool) => closePostgresPool(pool, timeoutMs)),
-  );
+async function closeAll(closings: readonly Promise<void>[]): Promise<void> {
+  const results = await Promise.allSettled(closings);
   const failure = results.find((result) => result.status === 'rejected');
   if (failure) throw failure.reason;
 }
@@ -77,7 +72,7 @@ class ApiServer extends Context.Service<ApiServer, Server>()('ApiServer') {}
 /**
  * Capa dueña de los recursos. Todos se adquieren en el mismo scope, uno tras
  * otro, así que se liberan en orden inverso: primero el servidor HTTP (deja de
- * entrar trabajo), luego Valkey y al final PostgreSQL.
+ * entrar trabajo), luego Valkey con sus colas y al final PostgreSQL.
  */
 function apiLayer({ env, logger, timeouts }: ApiOptions) {
   const limits = { ...DEFAULT_TIMEOUTS, ...timeouts };
@@ -113,27 +108,47 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
             max: PLATFORM_POOL_MAX,
           }),
         }),
-        (pools) => closePostgresPools(pools, limits.postgresCloseMs),
+        (pools) =>
+          closeAll(
+            Object.values(pools).map((pool) =>
+              closePostgresPool(pool, limits.postgresCloseMs),
+            ),
+          ),
       );
+      // Las colas usan Valkey: se cierran con él y en paralelo, con el mismo
+      // plazo, para que el apagado siga cabiendo en `SHUTDOWN_DEADLINE_MS`.
       const valkey = yield* resource(
         'valkey',
-        () => createValkeyClient(env.VALKEY_URL, logger),
-        (client) => closeValkeyClient(client, limits.valkeyCloseMs),
+        () => {
+          const client = createValkeyClient(env.VALKEY_URL, logger);
+          return {
+            client,
+            queues: createApiQueues(client, env.VALKEY_URL, logger),
+          };
+        },
+        ({ client, queues }) =>
+          closeAll([
+            queues.close(limits.valkeyCloseMs),
+            closeValkeyClient(client, limits.valkeyCloseMs),
+          ]),
       );
       return yield* resource(
         'http',
         () => {
-          const { routes, access } = createServices({
+          const { routes, access, schedules } = createServices({
             env,
             postgres: postgres.app,
             tenantDb: new TenantDb(postgres.app),
             platformDb: new PlatformDb(postgres.platform),
-            valkey,
+            valkey: valkey.client,
+            emails: valkey.queues.emails,
             logger,
             healthTimeoutMs: limits.healthMs,
             rateLimitTimeoutMs: limits.rateLimitMs,
           });
-          return createServer(createExpressApp(routes, logger, access));
+          const server = createServer(createExpressApp(routes, logger, access));
+          valkey.queues.startSchedules(schedules);
+          return server;
         },
         (server) => closeHttpServer(server, limits.httpDrainMs),
       );

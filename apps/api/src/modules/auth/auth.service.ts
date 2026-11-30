@@ -16,7 +16,7 @@ import type { TenantDb, Tx } from '../../infra/database/tenant-db';
 import type { Logger } from '../../infra/logger/logger';
 import type { MembershipsService } from '../members/memberships.service';
 import type { Account, AccountRepository } from './account.repository';
-import { checkNewPassword, type PasswordHasher } from './password';
+import { assertStrongPassword, type PasswordHasher } from './password';
 import type { SessionRepository } from './session.repository';
 import {
   createRefreshToken,
@@ -38,7 +38,8 @@ export interface PresentedTokens {
   readonly refreshToken?: string;
 }
 
-interface Opened {
+/** Una sesión recién abierta, antes de firmar su token de acceso. */
+export interface Opened {
   readonly sessionId: string;
   readonly refreshToken: string;
   readonly absoluteExpiresAt: Date;
@@ -53,7 +54,7 @@ export function unauthenticated() {
 }
 
 /** El mismo error exista o no la cuenta. */
-function invalidCredentials() {
+export function invalidCredentials() {
   return apiError(
     401,
     'INVALID_CREDENTIALS',
@@ -68,13 +69,6 @@ function currentPasswordInvalid() {
     'La clave actual no es correcta.',
   );
 }
-
-const WEAK_PASSWORD_MESSAGES = {
-  too_short: 'La clave es muy corta. Usa una frase de al menos 15 caracteres.',
-  too_long: 'La clave es demasiado larga.',
-  common: 'Esa clave es muy fácil de adivinar. Elige otra.',
-  contains_identity: 'La clave no puede ser tu correo ni tu nombre.',
-} as const;
 
 export interface AuthDependencies {
   readonly db: TenantDb;
@@ -121,7 +115,14 @@ export class AuthService {
       return this.openSession(tx, account.id);
     });
     logger.info({ requestId, userId: account.id }, 'Signed in');
+    return this.signedIn(account, opened);
+  }
 
+  /** La respuesta y las cookies de una sesión abierta y ya confirmada. */
+  async signedIn(
+    account: Pick<Account, 'id' | 'name' | 'email' | 'isPlatformAdmin'>,
+    opened: Opened,
+  ): Promise<{ me: MeResponse; session: IssuedSession }> {
     return {
       me: await this.describe(account),
       session: await this.issue(account.id, opened),
@@ -256,12 +257,7 @@ export class AuthService {
     if (!(await hasher.verify(stored, currentPassword)) || !account) {
       throw currentPasswordInvalid();
     }
-    const weakness = checkNewPassword(newPassword, account);
-    if (weakness) {
-      throw apiError(400, 'WEAK_PASSWORD', WEAK_PASSWORD_MESSAGES[weakness], {
-        reason: weakness,
-      });
-    }
+    assertStrongPassword(newPassword, account);
     const newHash = await hasher.hash(newPassword);
 
     const opened = await db.runGlobal(async (tx) => {
@@ -281,7 +277,11 @@ export class AuthService {
     return this.issue(userId, opened);
   }
 
-  private async openSession(tx: Tx, userId: string): Promise<Opened> {
+  /**
+   * Abre una sesión en la transacción de quien llama, que ya comprobó quién es la
+   * persona y dejó su cuenta fija.
+   */
+  async openSession(tx: Tx, userId: string): Promise<Opened> {
     const session = await this.deps.sessions.insert(tx, userId);
     return this.addToken(tx, session.id, session.absoluteExpiresAt);
   }

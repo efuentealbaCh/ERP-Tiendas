@@ -78,6 +78,7 @@ beforeAll(async () => {
     postgres: pool,
     tenantDb: new TenantDb(pool),
     platformDb: new PlatformDb(pool),
+    emails: { send: async () => 'queued' },
     valkey,
     logger,
     healthTimeoutMs: 1_000,

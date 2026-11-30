@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { unusedPort, waitFor } from './testing/helpers';
+import { SMTP_TEST_ENV, unusedPort, waitFor } from './testing/helpers';
 import { startValkey, type TestValkey } from './testing/valkey-container';
 
 const entry = path.resolve(__dirname, '../dist/main.js');
@@ -9,7 +9,15 @@ const entry = path.resolve(__dirname, '../dist/main.js');
 /** Arranca el proceso compilado y acumula su salida. */
 function startProcess(env: Record<string, string>) {
   const child = spawn(process.execPath, [entry], {
-    env: { PATH: process.env['PATH'], NODE_ENV: 'test', ...env },
+    env: {
+      PATH: process.env['PATH'],
+      NODE_ENV: 'test',
+      SMTP_HOST: SMTP_TEST_ENV.SMTP_HOST,
+      SMTP_PORT: String(SMTP_TEST_ENV.SMTP_PORT),
+      SMTP_SECURE: 'false',
+      MAIL_FROM: SMTP_TEST_ENV.MAIL_FROM,
+      ...env,
+    },
   });
   let output = '';
   child.stdout.on('data', (chunk) => (output += String(chunk)));

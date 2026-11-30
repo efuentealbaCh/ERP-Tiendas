@@ -488,6 +488,12 @@ T1.4 y T1.5 corren en paralelo: si T1.5 necesita una columna nueva, va en una mi
 
 - `invitations_open_email_key` cuenta las invitaciones abiertas de cualquier rol, pero `erp_platform` solo ve las de dueño: al reinvitar como dueño a un correo con una invitación abierta de otro rol, el `INSERT` choca con una fila que no puede ver. Sin cambiar el esquema, T1.6 responde 409 `INVITATION_PENDING` sin `invitationId` (la resuelve el dueño del negocio o vence y se reenvía). Si el negocio no tiene dueño activo, queda para decidir.
 
+**Resuelto para T1.6** (sin cambiar el esquema ni agregar migraciones):
+
+- `pnpm business:create <name> <owner-email> [--operator <email>]`: `invited_by_user_id` es el operador indicado. Sin `--operator` se usa el único operador activo; si no hay ninguno o hay varios, el comando falla y lo explica.
+- `pnpm platform:create <email>`: el nombre provisorio es «Operador» y la activación lo reemplaza.
+- Reinvitar como dueño a un correo con una invitación abierta de otro rol: 409 `INVITATION_PENDING` sin `invitationId`. Siguen **por decidir** los casos de un negocio sin dueño activo (los dos de arriba).
+
 ---
 
 ## 5. `TenantDb` y contextos de base de datos (T1.2)
@@ -588,7 +594,7 @@ Como las secciones 6 y 8. Precisiones y diferencias:
 - **Cajero activo (hasta T1.10):** `session: account` responde `ACCOUNT_REQUIRED` y las rutas de plataforma, 404. `/auth/me` responde 403 `CASHIER_SWITCH_REQUIRED`: todavía no se puede describir al cajero y responder `acting: null` sería falso. Nada fija `acting_*` en esta tarea.
 - **Rutas `business`:** el tipo está preparado, pero `registerRoutes` rechaza toda ruta que lo use, igual que cualquier política incompleta, mezclada o desconocida.
 - **Claves:** «contiene la identidad» solo rechaza la clave **igual** al correo o al nombre (sin mayúsculas ni espacios de más). La lista de claves comunes (`common-passwords.ts`) es propia y corta, más la detección de repeticiones (trozos de hasta 4 caracteres) y secuencias. **Por decidir:** una fuente más amplia y su licencia, antes de tener usuarios reales.
-- **Sin hacer:** la limpieza diaria de sesiones y tokens vencidos (T1.7). `session_tokens` crece una fila por renovación.
+- **Hecho en T1.7:** la limpieza diaria de sesiones y tokens vencidos (sección 7.7). `session_tokens` crece una fila por renovación hasta que se borra su sesión.
 - **Límites por IP:** cada dirección IPv6 cuenta por separado (no se agrupa por `/64`).
 - **Proxy de Nitro [Verificado con la web en desarrollo y un servidor de eco]:** conserva `Origin`, `Host`, `Cookie`, `Sec-Fetch-Site` y los dos `Set-Cookie`, y agrega `X-Forwarded-For` si falta. Si el cliente ya lo envía, **lo deja pasar sin agregar nada**: en desarrollo la IP se puede falsificar. En producción la api solo se alcanza por Caddy. **[Sin verificar]** que Caddy reemplace un `X-Forwarded-For` enviado por el cliente (es su comportamiento documentado sin `trusted_proxies`); conviene que T1.14 lo compruebe en el humo.
 
@@ -640,6 +646,38 @@ Como las secciones 6 y 8. Precisiones y diferencias:
 - Locales según D8. Desactivar el último local activo → 409 `LAST_STORE`.
 - Módulos: `PUT …/modules/:module {enabled}` (dueño) hace un *upsert* y registra `module.enabled` o `module.disabled`.
 - Primer ingreso (D7): si el negocio no tiene locales, la web lleva al dueño a la bienvenida («Crea tu primer local» y módulos); a quien no es dueño le muestra «Tu negocio aún no está configurado».
+
+---
+
+### 7.7 Implementado en T1.6 y T1.7
+
+Como las secciones 7.1 a 7.3, 9.1, 9.2, las invitaciones de 9.3, 10 y 11. Sin migraciones ni cambios en los contratos de `@app/types`. Precisiones y diferencias:
+
+**Operador (T1.6)**
+
+- **`platform:create` solo envía el enlace si la cuenta no tiene clave** (la sección 7.1 lo creaba siempre). Una cuenta que ya la tiene solo queda marcada como operador: un enlace que además cambia su clave no hace falta. Repetirlo con la cuenta sin activar deja sin efecto el enlace anterior y envía otro; no repite la auditoría. Una cuenta desactivada se rechaza.
+- `platform.admin_granted` se registra con `actor_name = 'Plataforma'` y sin `actor_user_id` (el comando no tiene una persona ingresada). En un alta por comando, el autor es el operador resuelto y `request_id` queda nulo.
+- `GET /platform/businesses?q=` busca sin mayúsculas ni tildes con `translate()` (la ñ es otra letra), sin la extensión `unaccent`.
+- En la imagen de la api: `docker compose -f compose.yaml -f compose.prod.yaml exec api node --enable-source-maps dist/cli/platform-create.js <email>` y `… dist/cli/business-create.js "<name>" <owner-email> [--operator <email>]`. Usan solo `DATABASE_URL_PLATFORM`, `VALKEY_URL` y `APP_URL`. Si no se puede encolar, el cambio queda guardado, el comando lo avisa y termina con código 0.
+
+**Invitaciones (T1.7)**
+
+- Administrador limitado a ciertos locales: invitar sin locales («todos») responde 403 `FORBIDDEN_ROLE` y con un local ajeno, 404 `STORE_NOT_FOUND`. Solo ve y gestiona las invitaciones cuyos locales están todos dentro de los suyos; las demás responden 404 `INVITATION_NOT_FOUND`, y `INVITATION_PENDING` sobre una de ellas va sin `invitationId`.
+- Reenviar o revocar una invitación con el rol `owner` exige ser dueño (403 `FORBIDDEN_ROLE`).
+- El correo de un reenvío nombra a quien reenvía («Plataforma» si es el operador); `invitedByName` sigue siendo quien invitó.
+- El límite de 30 por hora es **un solo contador por negocio** para crear y reenviar. Cuenta cada intento autorizado (también los que terminan en error) y no incluye las invitaciones de dueño que hace el operador. Solo se cuenta después de autorizar el acceso al negocio.
+- Las entradas de auditoría de invitaciones no llevan `store_id`: solo las ve el dueño.
+- Aceptar con una cuenta existente que no tiene clave (un operador sin activar) responde 401: primero tiene que activarla o recuperar la clave.
+
+**Recuperación y correos (T1.7)**
+
+- `POST /auth/password-reset/request` responde 202 **antes** de buscar la cuenta, así tampoco la demora dice si existe. Un error posterior queda en el log.
+- `nameRequired` es `true` solo con un enlace `account_setup` de una cuenta sin clave. Si un operador sin activar usa en cambio un enlace de recuperación, conserva el nombre «Operador».
+- La api encola solo con Valkey conectado y espera 2 s; si no, `not_queued`. Si el plazo vence con la conexión viva, el correo aún podría salir.
+- El `Message-ID` sale del `jobId`: repetir un trabajo repite el mismo mensaje. Un fallo de SMTP se guarda solo como código y respuesta numérica, porque el texto del servidor repite el destinatario.
+- Con usuario y clave SMTP y sin `SMTP_SECURE=true` se exige STARTTLS. `compose.yaml` exige `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM` en el `.env`. `env-init.sh` no cambió: copia los valores de Mailpit de `.env.example`.
+- Limpieza: cola `schedule`, trabajo `session-cleanup`, todos los días a las 04:00 de Chile. Borra las sesiones que vencieron **o se revocaron** hace más de 30 días y los enlaces de un solo uso vencidos. Las invitaciones no se borran.
+- Dependencias: `bullmq` 6.7.10 en la api (la misma de los workers) y `nodemailer` 10.6.1 en los workers, que trae sus tipos (la 10.6.2 tenía menos de un día).
 
 ---
 
@@ -882,4 +920,4 @@ Dependencias nuevas que hay que aprobar en su tarea (ninguna se agrega en T1.0):
 - ~~Que el proxy de Nitro conserve `Origin` y agregue `X-Forwarded-For` (T1.5).~~ **Verificado en T1.5**, con la salvedad de la sección 6.6.
 - ~~`argon2` en la imagen Alpine (T1.5).~~ **Verificado en T1.5** en `linux/amd64`: la imagen de la api carga el binario musl sin compilador, con Node 24.22.3; una verificación con 19 MiB tomó cerca de 58 ms (mediana) en el equipo de desarrollo. El paquete trae el binario musl para arm64, pero no se ejecutó. **Sin medir** el tiempo en el VPS.
 - CSP con TanStack Start (*nonce* en scripts en línea) (T1.12).
-- Salvo lo anotado como implementado (T1.2 a T1.5, T1.8 y T1.11), las secciones 5 a 12 son diseño, no código.
+- Salvo lo anotado como implementado (T1.2 a T1.8 y T1.11), las secciones 5 a 12 son diseño, no código.

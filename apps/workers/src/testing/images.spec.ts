@@ -1,14 +1,18 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { VALKEY_IMAGE } from './images';
+import { MAILPIT_IMAGE, VALKEY_IMAGE } from './images';
 
 describe('integration test images', () => {
-  const compose = readFileSync(
-    path.resolve(__dirname, '../../../../compose.yaml'),
-    'utf8',
-  );
-
-  it.each([VALKEY_IMAGE])('compose.yaml pins %s too', (image) => {
+  // Mailpit no está en compose.yaml: no debe existir en producción.
+  it.each([
+    ['compose.yaml', VALKEY_IMAGE],
+    ['compose.dev.yaml', MAILPIT_IMAGE],
+    ['compose.local.yaml', MAILPIT_IMAGE],
+  ])('%s pins %s too', (file, image) => {
+    const compose = readFileSync(
+      path.resolve(__dirname, '../../../..', file),
+      'utf8',
+    );
     const pinned = [...compose.matchAll(/^\s+image:\s*(\S+)/gm)].map(
       (match) => match[1],
     );
