@@ -7,3 +7,8 @@ packages:
 allowBuilds:
   "@parcel/watcher": false
   esbuild: false
+  # Dependencias de testcontainers (solo pruebas). ssh2 y cpu-features compilan
+  # una aceleración nativa opcional de SSH y protobufjs solo comprueba versiones.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
