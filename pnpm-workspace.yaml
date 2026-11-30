@@ -7,3 +7,9 @@ packages:
 allowBuilds:
   "@parcel/watcher": false
   esbuild: false
+  # De BullMQ: usa los binarios precompilados y, sin ellos, funciona en JavaScript.
+  msgpackr-extract: false
+  # De Testcontainers (solo pruebas): módulos nativos opcionales y un aviso.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

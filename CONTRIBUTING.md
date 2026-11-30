@@ -26,11 +26,11 @@ pnpm install
 pnpm env:init   # crea .env con secretos aleatorios; no sobrescribe uno existente
 pnpm infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
 pnpm infra:init # Garage: layout, clave y buckets (se puede repetir)
-pnpm dev        # plantilla de interfaz en http://localhost:3100
+pnpm dev        # web en http://localhost:3100 y workers (salud en :3001/health)
 pnpm infra:down # detiene los contenedores y conserva los datos
 ```
 
-La plantilla de interfaz todavía no usa la infraestructura: para verla basta con `pnpm install` y `pnpm dev`.
+La plantilla de interfaz todavía no usa la infraestructura: para verla basta con `pnpm install` y `pnpm dev`. Los workers sí la necesitan (`.env` y Valkey); sin ella muestran un error en la consola y la web funciona igual.
 
 - Los puertos solo escuchan en `127.0.0.1`: PostgreSQL 5432, Valkey 6379, Garage 3900 (S3) y 3902 (bucket público), Mailpit 1025 (SMTP) y [8025](http://localhost:8025) (correos). Deben estar libres.
 - El proyecto de Compose se llama `erp-tiendas`, igual que el de la versión anterior. Si la ejecutaste en tu equipo, respalda lo que necesites y elimina antes sus contenedores y volúmenes.
@@ -42,6 +42,7 @@ Comandos disponibles hoy:
 
 ```bash
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
+pnpm test:int # pruebas de integración; requieren Docker en ejecución
 ```
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
