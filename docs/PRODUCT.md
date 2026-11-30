@@ -1,0 +1,116 @@
+# ERP-Tiendas: definición del producto
+
+ERP multi-negocio (SaaS) para pequeños comercios de Chile. Las reglas de negocio y las técnicas están en [CLAUDE.md](../CLAUDE.md); este documento resume el alcance y el modelo de datos. Si ambos se contradicen, hay que preguntar antes de programar.
+
+## Para quién y con qué módulos
+
+| Rubro | Módulos |
+| ----- | ------- |
+| Minimarket, almacén, botillería | Catálogo, inventario, caja |
+| Salón de uñas, barbería, estudio de tatuajes, consulta | Catálogo, agenda, caja (inventario opcional) |
+| Gimnasio, talleres | Agenda con clases y membresías, caja |
+
+Cada negocio activa `inventory`, `pos` y `agenda` según lo que necesite. Clientes, compras, usuarios y reportes son módulos de apoyo.
+
+## Alcance rescatado del diseño anterior
+
+| Funcionalidad | Qué incluye | Fase |
+| ------------- | ----------- | ---- |
+| Fiado | Límite por cliente, cuenta corriente solo de inserción, abonos, ajuste por devolución | 4 |
+| Descuentos | Por línea de venta, con autorización de dueño o administrador mediante PIN | 4 |
+| Señas | De una cita o de un trabajo; retenida, aplicada, devuelta o retenida por el negocio | 6 |
+| Trabajos de varias sesiones | Agrupan citas de un mismo trabajo, con precio cotizado opcional | 6 |
+| Vencimiento por lote | **Desde la fase 5 se guarda la fecha** por línea de recepción. Las alertas, el stock por lote y el consumo por vencimiento quedan para después | 5 (dato), posterior (uso) |
+
+El resto del diseño anterior se descarta. Su texto queda solo en el historial de git y **no es una fuente de reglas**.
+
+## Fuera de alcance o sin decidir
+
+Ver «Open decisions» en `CLAUDE.md`. Entre ellas: boleta electrónica SII, caja sin conexión, pasarela de pago en línea, app de caja de escritorio y seguridad por filas (RLS).
+
+---
+
+## Modelo de datos
+
+### Convenciones
+
+- Tablas en `snake_case` y plural; campos de API en `camelCase`.
+- Toda tabla de un negocio tiene `business_id`; las de un local, además `store_id`, con clave foránea compuesta `(business_id, store_id)`.
+- Las referencias entre tablas de un negocio también incluyen `business_id`, para que no se pueda enlazar una fila de otro negocio.
+- Montos: enteros en CLP, con `currency` en los documentos. Pesos y volúmenes: enteros en gramos o mililitros.
+- Fechas y horas: `timestamptz`. Días de calendario: `date`, en la zona horaria del local.
+- Los documentos copian nombres y precios del momento. Los movimientos (stock, caja, cuenta de cliente) solo se insertan.
+
+Las columnas de las tablas de abajo son el punto de partida. Los tipos exactos se fijan en la migración de cada fase, que se revisa antes de aplicarla.
+
+### Fase 1: acceso y negocios
+
+| Tabla | Contenido principal |
+| ----- | ------------------- |
+| `users` | Cuenta global: correo, nombre, hash argon2id, correo verificado, activo |
+| `sessions` | Usuario, familia de sesión, hash del refresh token, expiración, revocación, reemplazo |
+| `one_time_tokens` | Verificación, invitación y recuperación de clave: hash, tipo, expiración, uso |
+| `businesses` | Nombre, RUT, estado (activo o suspendido) |
+| `stores` | Negocio, nombre, dirección, zona horaria, ajustes |
+| `memberships` | Usuario, negocio, `roles[]`, `store_ids[]` (vacío = todos), activo |
+| `member_pins` | Miembro, local, hash del PIN, intentos fallidos, bloqueo |
+| `business_modules` | Negocio, módulo, activado, ajustes |
+
+### Fases 2 y 3: catálogo e inventario
+
+| Tabla | Contenido principal |
+| ----- | ------------------- |
+| `categories` | Nombre único por negocio |
+| `catalog_items` | `kind` (producto o servicio), nombre, categoría, `price` (nulo solo en servicios a cotizar), `tax_rate`, activo. Producto: `sku`, `unit`, `min_stock`, `cost`, `tracks_expiry`. Servicio: duración, márgenes, `requires_deposit` |
+| `item_barcodes` | Código único por negocio |
+| `store_prices` | Precio propio de un local |
+| `stock_levels` | Negocio, local, producto, cantidad |
+| `stock_movements` | Tipo, `delta`, `quantity_after`, `unit_cost`, documento de origen, autor. Preparada para agregar `lot_id` |
+
+### Fase 4: caja, descuentos y fiado
+
+| Tabla | Contenido principal |
+| ----- | ------------------- |
+| `registers`, `register_sessions` | Caja y turno: fondo, montos esperados y contados por método, motivo de la diferencia. Un turno abierto por caja y por cajero |
+| `cash_movements` | Turno, entrada o salida, monto, motivo, documento de origen, autor |
+| `sales` | `client_sale_id`, turno, cliente opcional, totales, redondeo, estado, tipo y folio de documento, `discount_authorized_by_id`, `discount_authorized_by_name` |
+| `sale_lines` | Ítem y copia de nombre, precio, impuesto y costo; cantidad; `discount_amount` |
+| `sale_payments` | Método (`cash`, `debit`, `credit`, `transfer`, `other`, `on_account`, `deposit`), monto, código de autorización |
+| `sale_returns`, `sale_return_lines` | Turno actual, motivo, método de reembolso, líneas, cantidad, `restocked` |
+| `customers` | Nombre (obligatorio), teléfono y RUT opcionales, correo, `credit_limit` (nulo = sin fiado) |
+| `customer_account_movements` | Cliente, `charge` o `payment`, monto positivo, venta o devolución de origen, método y turno si es un abono, movimiento de caja, id idempotente, autor. El saldo se calcula |
+
+Una anulación revierte el fiado con un movimiento nuevo. Su forma exacta (referencia al movimiento revertido y a la venta) se fija en la migración de la fase 4.
+
+### Fase 5: compras y traslados
+
+| Tabla | Contenido principal |
+| ----- | ------------------- |
+| `suppliers` | Nombre, RUT opcional |
+| `stock_receipts` | Proveedor, local, número de factura o guía, confirmación |
+| `stock_receipt_lines` | Producto, cantidad, costo neto unitario, **`expires_on`** (opcional) |
+| `stock_transfers`, `stock_transfer_lines` | Origen, destino, enviado y recibido, diferencias |
+
+### Fase 6: agenda, trabajos y señas
+
+| Tabla | Contenido principal |
+| ----- | ------------------- |
+| `resources` | Local, tipo (persona, sala, equipo), miembro asociado |
+| `resource_schedules`, `schedule_exceptions` | Horario semanal y excepciones |
+| `service_resources` | Qué recursos hacen cada servicio |
+| `appointments` | Local, servicio, recurso, cliente, inicio y fin, origen, estado, precio copiado o cotizado, `project_id`, `sale_id` |
+| `appointment_projects` | Local, cliente, recurso (persona), título, `quoted_total` opcional, estado |
+| `appointment_deposits` | `appointment_id` y/o `project_id` (al menos uno), monto, método, turno que la recibió, estado, venta donde se aplicó, movimientos de caja de entrada y devolución, motivo, id idempotente, autor |
+
+### Fases posteriores
+
+Reserva en línea y reportes (7); clases, membresías y consumo de insumos (8); lotes (`lot_id`, stock por lote y alertas) sin fase asignada.
+
+---
+
+## Pendiente de definir
+
+Además de las «Open decisions» de `CLAUDE.md`:
+
+- **Registro de auditoría:** `CLAUDE.md` exige guardar quién cambió estados, pero no define una tabla general de auditoría. Decidir antes de la fase 1.
+- **Alta de negocios:** si el dueño se registra solo o si los crea el operador de la plataforma. La verificación obligatoria del correo del dueño sugiere registro propio, pero no está escrito. Decidir antes de la fase 1.
