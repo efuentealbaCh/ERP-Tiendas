@@ -1,0 +1,9 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm bloquea los scripts de instalación salvo los aprobados aquí.
+# @parcel/watcher trae binarios precompilados: no necesita compilar.
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: false

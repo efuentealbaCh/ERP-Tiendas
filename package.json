@@ -1,0 +1,26 @@
+{
+  "name": "erp-tiendas",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @app/web dev",
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
+    "format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
+    "test": "pnpm -r run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

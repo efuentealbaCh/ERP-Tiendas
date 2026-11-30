@@ -1,0 +1,26 @@
+/** Roles de una membresía. El operador de la plataforma no es un rol. */
+export const ROLES = [
+  'owner',
+  'manager',
+  'cashier',
+  'stock',
+  'reception',
+  'professional',
+] as const;
+export type Role = (typeof ROLES)[number];
+
+/** Módulos que cada negocio activa o desactiva. */
+export const MODULE_KEYS = ['inventory', 'pos', 'agenda'] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+/** Medios de pago de una venta. `credit` es tarjeta de crédito; `on_account` es fiado. */
+export const PAYMENT_METHODS = [
+  'cash',
+  'debit',
+  'credit',
+  'transfer',
+  'other',
+  'on_account',
+  'deposit',
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];

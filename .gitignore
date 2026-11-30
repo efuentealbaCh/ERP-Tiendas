@@ -33,3 +33,11 @@ lerna-debug.log*
 /coverage
 /.nyc_output
 
+
+# build output
+dist/
+node_modules/
+coverage/
+.output/
+.nitro/
+.tanstack/
