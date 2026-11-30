@@ -1,0 +1,44 @@
+# Local release gate (`pnpm stack:up`): the production stack on this machine, at
+# https://localhost. Use it after compose.yaml and compose.prod.yaml. NEVER on the
+# VPS: Mailpit swallows the outgoing email.
+services:
+  caddy:
+    environment:
+      # Fixed here, so a .env made for a real domain cannot make this machine ask
+      # Let's Encrypt for its certificates.
+      DOMAIN: localhost
+
+  web:
+    build:
+      args:
+        VITE_APP_URL: https://localhost
+
+  # The workers do not send email yet. When they do, these values already take
+  # the place of any real SMTP server, so the local gate cannot send real email.
+  workers:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_SECURE: 'false'
+      SMTP_USER: ''
+      SMTP_PASS: ''
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
+  # Publishes no ports: in this stack only Caddy does.
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    networks: [backend]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s

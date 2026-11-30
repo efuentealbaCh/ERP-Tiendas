@@ -1,0 +1,24 @@
+# Allow list: only what the Dockerfiles need reaches the build context, so a new
+# file with secrets (.env, *.enc.env, keys, dumps) stays out by default.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!tsconfig.package.json
+!apps
+!packages
+
+# Inside the allowed folders: local builds, dependencies and anything secret.
+**/node_modules
+**/dist
+**/coverage
+**/.output
+**/.nitro
+**/.tanstack
+**/*.log
+**/.env
+**/.env.*
+**/*.env
+**/*.pem
+**/*.key
