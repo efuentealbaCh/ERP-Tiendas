@@ -1,21 +1,38 @@
+---
 name: CI
 
+# Nunca usar `pull_request_target`: ejecutaría código de la propuesta con
+# permisos y secretos del repositorio.
 on:
   push:
     branches: [main, develop]
   pull_request:
 
+# Cada trabajo parte con lo mínimo; solo `publish` puede escribir paquetes.
 permissions:
   contents: read
 
+# Un commit nuevo cancela la ejecución anterior del mismo pull request. Las de
+# `push` nunca se cancelan: cada commit de `main` debe quedar publicado.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# Las acciones de terceros van fijadas al SHA del commit de su versión: una
+# etiqueta se puede mover. Al actualizar, comprobar el SHA con
+# `git ls-remote https://github.com/<dueño>/<acción> 'refs/tags/<versión>*'`
+# (en las etiquetas anotadas vale la línea que termina en `^{}`).
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # La versión de pnpm sale de `packageManager` en package.json.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -25,3 +42,149 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  # Testcontainers usa el Docker del runner y elimina lo que crea.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:int
+
+  # Pull requests (y `develop`): solo comprueba que las imágenes se construyen.
+  # No inicia sesión en ningún registro ni publica.
+  images:
+    name: images (${{ matrix.app }})
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # arm64 se construye con emulación, que es lenta sin caché.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: api
+            dockerfile: infra/docker/backend.Dockerfile
+            build-arg: APP=api
+          - app: workers
+            dockerfile: infra/docker/backend.Dockerfile
+            build-arg: APP=workers
+          - app: web
+            dockerfile: infra/docker/web.Dockerfile
+            build-arg: VITE_APP_URL=https://localhost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Estas dos imágenes se ejecutan en el runner (la de QEMU, con
+      # privilegios): se fijan por versión y digest en vez de usar `latest`.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build-arg }}
+          platforms: linux/amd64,linux/arm64
+          push: false
+          # Un fallo al guardar la caché no invalida la construcción.
+          cache-from: type=gha,scope=image-${{ matrix.app }}
+          cache-to: type=gha,scope=image-${{ matrix.app }},mode=max,ignore-error=true
+
+  # Se resuelve antes de publicar cualquier imagen: así, si falta la
+  # configuración, no queda un commit con solo parte de sus imágenes.
+  publish-config:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image-prefix: ${{ steps.config.outputs.image-prefix }}
+      vite-app-url: ${{ steps.config.outputs.vite-app-url }}
+    steps:
+      - id: config
+        env:
+          # Variable del repositorio (no es un secreto). Entra por el entorno
+          # para que su contenido nunca se interprete como parte del script.
+          VITE_APP_URL: ${{ vars.VITE_APP_URL }}
+        run: |
+          if [ -z "$VITE_APP_URL" ]; then
+            echo "::error::Missing repository variable VITE_APP_URL. Create it in Settings > Secrets and variables > Actions > Variables with the public URL of the app, for example https://erp.example.com. No image was published."
+            exit 1
+          fi
+          if ! [[ "$VITE_APP_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo "::error::Repository variable VITE_APP_URL must be https://<domain>, without a path, trailing slash or spaces. No image was published."
+            exit 1
+          fi
+          # GHCR exige minúsculas y el nombre del dueño puede tener mayúsculas.
+          # Es el IMAGE_PREFIX de compose.prod.yaml.
+          echo "image-prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "vite-app-url=$VITE_APP_URL" >> "$GITHUB_OUTPUT"
+
+  # Solo desde `main` y solo si pasaron las comprobaciones. Publica
+  # <IMAGE_PREFIX>/<app>:<IMAGE_TAG>, con el SHA del commit como etiqueta.
+  publish:
+    name: publish (${{ matrix.app }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [quality, integration, publish-config]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - app: api
+            dockerfile: infra/docker/backend.Dockerfile
+          - app: workers
+            dockerfile: infra/docker/backend.Dockerfile
+          - app: web
+            dockerfile: infra/docker/web.Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          # La imagen de la web sirve para un solo dominio.
+          build-args: >-
+            ${{ matrix.app == 'web'
+            && format('VITE_APP_URL={0}', needs.publish-config.outputs.vite-app-url)
+            || format('APP={0}', matrix.app) }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ needs.publish-config.outputs.image-prefix }}/${{ matrix.app }}:${{ github.sha }}
+          # `source` enlaza el paquete de GHCR con este repositorio.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=image-${{ matrix.app }}
+          cache-to: type=gha,scope=image-${{ matrix.app }},mode=max,ignore-error=true
