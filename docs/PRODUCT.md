@@ -12,6 +12,22 @@ ERP multi-negocio (SaaS) para pequeños comercios de Chile. Las reglas de negoci
 
 Cada negocio activa `inventory`, `pos` y `agenda` según lo que necesite. Clientes, compras, usuarios y reportes son módulos de apoyo.
 
+## Quién administra qué
+
+1. **Operador de la plataforma** (nosotros): crea cada negocio e invita a su primer dueño; puede suspenderlo o reactivarlo. No ve los datos del negocio.
+2. **Dueño:** gestiona sus locales, módulos y empleados: los invita, les asigna roles y locales y los desactiva.
+3. **Empleados:** entran con la invitación del dueño y hacen lo que permita su rol.
+
+No hay registro público.
+
+## Decisiones tomadas
+
+| Fecha | Decisión |
+| ----- | -------- |
+| 2026-11-30 | El aislamiento entre negocios usa, además del filtro por `business_id`, **seguridad por filas (RLS)** en PostgreSQL |
+| 2026-11-30 | **Los negocios los crea el operador** por invitación. El dueño gestiona después a sus empleados |
+| 2026-11-30 | Hay un **registro de auditoría** de quién hizo cada cambio y quién lo autorizó |
+
 ## Alcance rescatado del diseño anterior
 
 | Funcionalidad | Qué incluye | Fase |
@@ -26,7 +42,7 @@ El resto del diseño anterior se descarta. Su texto queda solo en el historial d
 
 ## Fuera de alcance o sin decidir
 
-Ver «Open decisions» en `CLAUDE.md`. Entre ellas: boleta electrónica SII, caja sin conexión, pasarela de pago en línea, app de caja de escritorio y seguridad por filas (RLS).
+Ver «Open decisions» en `CLAUDE.md`. Entre ellas: boleta electrónica SII, caja sin conexión, pasarela de pago en línea, app de caja de escritorio y segundo factor de autenticación.
 
 ---
 
@@ -35,6 +51,7 @@ Ver «Open decisions» en `CLAUDE.md`. Entre ellas: boleta electrónica SII, caj
 ### Convenciones
 
 - Tablas en `snake_case` y plural; campos de API en `camelCase`.
+- Toda tabla de un negocio tiene su política de RLS desde la migración que la crea (ver `CLAUDE.md`).
 - Toda tabla de un negocio tiene `business_id`; las de un local, además `store_id`, con clave foránea compuesta `(business_id, store_id)`.
 - Las referencias entre tablas de un negocio también incluyen `business_id`, para que no se pueda enlazar una fila de otro negocio.
 - Montos: enteros en CLP, con `currency` en los documentos. Pesos y volúmenes: enteros en gramos o mililitros.
@@ -47,14 +64,16 @@ Las columnas de las tablas de abajo son el punto de partida. Los tipos exactos s
 
 | Tabla | Contenido principal |
 | ----- | ------------------- |
-| `users` | Cuenta global: correo, nombre, hash argon2id, correo verificado, activo |
+| `users` | Cuenta global: correo, nombre, hash argon2id, correo verificado, activo, `is_platform_admin` |
 | `sessions` | Usuario, familia de sesión, hash del refresh token, expiración, revocación, reemplazo |
-| `one_time_tokens` | Verificación, invitación y recuperación de clave: hash, tipo, expiración, uso |
+| `one_time_tokens` | Recuperación de clave: usuario, hash, expiración, uso |
+| `invitations` | Negocio, correo, roles, locales, hash del token, expiración, aceptada o revocada, quién invitó |
 | `businesses` | Nombre, RUT, estado (activo o suspendido) |
 | `stores` | Negocio, nombre, dirección, zona horaria, ajustes |
 | `memberships` | Usuario, negocio, `roles[]`, `store_ids[]` (vacío = todos), activo |
 | `member_pins` | Miembro, local, hash del PIN, intentos fallidos, bloqueo |
 | `business_modules` | Negocio, módulo, activado, ajustes |
+| `audit_log` | Solo inserción: negocio, local, fecha, quién, quién autorizó, acción, entidad, antes y después, motivo, id de la solicitud. Sin datos personales de clientes |
 
 ### Fases 2 y 3: catálogo e inventario
 
@@ -110,7 +129,4 @@ Reserva en línea y reportes (7); clases, membresías y consumo de insumos (8); 
 
 ## Pendiente de definir
 
-Además de las «Open decisions» de `CLAUDE.md`:
-
-- **Registro de auditoría:** `CLAUDE.md` exige guardar quién cambió estados, pero no define una tabla general de auditoría. Decidir antes de la fase 1.
-- **Alta de negocios:** si el dueño se registra solo o si los crea el operador de la plataforma. La verificación obligatoria del correo del dueño sugiere registro propio, pero no está escrito. Decidir antes de la fase 1.
+Las decisiones abiertas están en «Open decisions» de `CLAUDE.md`. Las que vencen antes son el segundo factor (antes del primer negocio real) y el redondeo de abonos y señas en efectivo (antes de la fase 4).

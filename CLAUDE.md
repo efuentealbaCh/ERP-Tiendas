@@ -30,6 +30,35 @@ The product definition, data model and roadmap detail live in `docs/PRODUCT.md`;
 - **Tenant routes** live under `/api/businesses/:businessId/...` (store-scoped ones under `/api/businesses/:businessId/stores/:storeId/...`) and declare their tenant, role and module requirements in the route policy. Non-members get **404** `BUSINESS_NOT_FOUND` (never 403), so other tenants cannot be probed; members without the role get 403 `FORBIDDEN_ROLE`; a module the business has not turned on gives 403 `MODULE_DISABLED` (`meta.module`); suspended businesses are read-only.
 - **A business always has at least one owner.** Membership changes go through `MembersService` (transaction with a lock on the business row).
 
+### Platform operator and onboarding
+
+- **There is no public sign-up.** Only the **platform operator** (`users.is_platform_admin`, not a membership role) creates a business: from `/plataforma` or with `pnpm business:create <name> <owner-email>`. The business starts with one invitation for its first owner. The first operator is created with `pnpm platform:create <email>`.
+- **The owner manages their own team** from the back office: invites employees, gives them roles and stores, changes them and deactivates them. The operator does not manage a business's employees.
+- Invitations are the only way an account is born: random, single-use, stored hashed, expire in 24 h and carry the business, roles and stores. Accepting one sets the password and verifies the email. An existing account that accepts an invitation only gains the membership. A pending invitation can be resent (new token, the old one stops working) or revoked.
+- Platform routes live under `/api/platform/...` and require `is_platform_admin`. The operator creates, suspends and reactivates businesses and re-invites an owner; they **do not read a business's data** (sales, stock, customers, appointments).
+
+### Tenant isolation in the database (row-level security)
+
+The repository filter by `business_id` stays mandatory. Row-level security (RLS) is the second layer: a query that forgets the filter must not leak another business's rows.
+
+- **Database roles**: `erp_owner` (owns the schema, runs migrations only), `erp_app` (api and workers: DML only, owns no table, **no `BYPASSRLS`**), `erp_platform` (platform module and the job that enumerates active businesses; its own connection pool; granted only on the tables it needs: `users`, `one_time_tokens`, `businesses`, `memberships`, `invitations`, insert on `audit_log`).
+- **Every tenant table gets its policy in the same migration that creates it**:
+
+```sql
+ALTER TABLE sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON sales TO erp_app
+  USING      (business_id = nullif(current_setting('app.business_id', true), '')::uuid)
+  WITH CHECK (business_id = nullif(current_setting('app.business_id', true), '')::uuid);
+```
+
+- The business id is set **per transaction** with `set_config('app.business_id', $1, true)` through a single helper (`TenantDb.run`); tenant queries never run outside it. It comes from the verified membership, never from the request as such. `nullif` is required: on a pooled connection the setting goes back to `''`, not to `NULL`. Without a business id, tenant tables return **no rows**.
+- **Global tables** without `business_id` (`users`, `sessions`, `one_time_tokens`) have no tenant policy. `businesses` is isolated by its `id`.
+- **Before there is a business context**: to list their businesses, a signed-in user may read their own `memberships` and those `businesses` through `SELECT` policies on `app.user_id` (set the same way). An invitation token is resolved by one narrow `SECURITY DEFINER` function that takes the token hash and returns only the business and invitation ids; the rest runs in tenant context.
+- Workers and scheduled jobs carry `businessId` in the payload and go through `TenantDb.run` too.
+- RLS isolates businesses, **not stores or roles**: those checks stay in the api.
+- **Tests that run in CI from the first tenant table**: (1) every table with a `business_id` column has RLS enabled, forced and a policy; (2) a query without context returns zero rows; (3) in business A's context, B's rows cannot be read, changed or inserted; (4) `erp_app` has no `BYPASSRLS` and owns no table. These run as `erp_app` against real PostgreSQL.
+
 ### Roles
 
 Memberships carry one or more roles, optionally limited to some stores (`store_ids`, empty = every store):
@@ -57,6 +86,18 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 - **State changes go through state machines** in `@app/utils` (`checkTransition` / `nextStatuses`), shared by the api (enforcement, 409 on an invalid transition) and the web (which buttons to show), and are recorded with who and when. Transitions use a conditional update on the current status/revision, so two people cannot apply conflicting changes (409 `*_CHANGED`).
 - **Reasons are mandatory** for anything that undoes money or stock: voiding a sale, a return, a cash withdrawal, a stock adjustment, waste, refunding a deposit, cancelling an appointment by staff (400 `REASON_REQUIRED`).
 - **Personal data (Ley 21.719)**: customers can be exported and deleted; health data (medical offices) is sensitive data. The agenda stores **no clinical records**: an appointment has only the service, the time and an optional administrative note. Clinical notes are out of scope until decided otherwise. A customer with an outstanding account balance or a held deposit cannot be deleted (409 `CUSTOMER_HAS_BALANCE`); once settled, deleting anonymizes the personal data and keeps the ledger rows.
+
+### Audit log
+
+It must always be possible to answer **who did what, when, and who authorized it**.
+
+- One table, `audit_log`: `business_id`, `store_id` (nullable), `at`, `actor_user_id`, `actor_name`, `authorized_by_user_id` and `authorized_by_name` (nullable), `action` (stable code, e.g. `sale.voided`), `entity`, `entity_id`, `before` / `after` (`jsonb`), `reason`, `request_id`. Names are copied so history survives later changes. `business_id` is null only for platform events that belong to no business.
+- **Insert-only**: `erp_app` has `SELECT` and `INSERT` only, and a trigger rejects `UPDATE` and `DELETE`.
+- Written with an explicit `AuditService.record` **in the same transaction** as the change: if the change rolls back, so does the record, and a change is never saved without it.
+- **What is recorded**: business creation, suspension and reactivation; invitations, members, roles, store access and PIN changes; stores, settings and module switches; prices; stock counts, adjustments, waste and transfers; register opening, cash movements and closing; sale voids and returns; **every discount** (cashier and authorizer); **customer credit** (limit changes, charges, account payments, adjustments); **deposits** (taken, applied, refunded, forfeited); appointment cancellations and no-shows.
+- Ledgers (`stock_movements`, `cash_movements`, `customer_account_movements`) keep their own author; the audit log does not replace them.
+- `before` / `after` are **allow-listed fields** per entity. Never passwords, PINs, tokens or card data, and **no customer personal data** (name, phone, email, RUT): reference the id and record only which fields changed, so deleting a customer does not require rewriting history.
+- **Who reads it**: `owner` the whole business; `manager` the entries of their stores. Entries without a store are visible to `owner` only.
 
 ### Catalog
 
@@ -139,9 +180,10 @@ Ask before implementing anything that depends on these:
 5. **Plans and billing** of the SaaS (which modules per plan).
 6. **Online payment gateway** (Transbank Webpay, Mercado Pago), e.g. to charge deposits in online booking. Not in scope: do not design tables for it yet.
 7. **Desktop POS app** (Electron: printer, scanner, cash drawer). Until decided, the POS is the web app.
-8. **PostgreSQL row-level security** as a second layer of tenant isolation, besides the repository filter. Decide **before the first Phase 1 migration**.
+8. **Two-factor authentication** for the platform operator and owners. Recommended before the first real business.
 9. **Deposits and projects**: splitting one deposit across several sales, and whether a project is charged per session or on completion. Decide before Phase 6.
 10. **Cash rounding on account payments and deposits** paid in cash. Until decided, the exact amount is recorded. Decide before Phase 4.
+11. **Audit log retention**: how long entries are kept. Until decided, nothing is deleted.
 
 ---
 
@@ -169,7 +211,7 @@ Language    : TypeScript across all layers
 | `web`      | built from `apps/web`         | No (via Caddy)              | Nitro server on :3000, liveness at `/healthz`  |
 | `api`      | built from `apps/api`         | No (via Caddy)              | Express on :3000, global prefix `/api`         |
 | `workers`  | built from `apps/workers`     | No                          | Consumes all BullMQ queues; internal `GET /health` on :3001 |
-| `postgres` | `postgres:18.7-alpine`        | No                          | Migrations run on API startup                  |
+| `postgres` | `postgres:18.7-alpine`        | No                          | Roles `erp_owner`, `erp_app`, `erp_platform` (row-level security) |
 | `valkey`   | `valkey/valkey:8.1.10-alpine` | No                          | Queues, Socket.IO pub/sub, rate limiting, cache |
 | `garage`   | `dxflrs/garage:v2.4.1`        | Via Caddy (`s3.` subdomain) | Only for presigned URLs                        |
 | `mailpit`  | `axllent/mailpit:v1.31.4`     | Dev only                    | Catches all outgoing email locally             |
@@ -218,7 +260,7 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 └── package.json              # pnpm workspaces
 ```
 
-API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
+API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`, `platform`, `audit`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
 
 Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add` from the root or from the corresponding workspace.
 
@@ -259,9 +301,9 @@ Web and api share the same origin (Caddy routes `/api/*`), so the session lives 
 - **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.
 - **Socket.IO** authenticates from the same cookie in the handshake.
 - **Passwords**: hashed with **argon2id** (`argon2` package, native: approve it in `allowBuilds` and verify it loads in the Alpine image).
-- **Email verification** is mandatory for owners. Verification and invitation tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
+- **Invitations** are the only sign-up (see «Platform operator and onboarding») and verify the email. Invitation and password-reset tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
 - **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else.
-- Login, register, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
+- Login, invitation, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
 
 ### Bootstrap
 
@@ -269,7 +311,7 @@ Use `createApi()` in `apps/api/src/app.ts` for production and integration tests.
 
 ### PostgreSQL connection
 
-The API opens a pool from `DATABASE_URL` and applies the SQL files in `apps/api/src/infra/database/migrations/` before serving requests. Repository methods accept the open transaction when several writes must commit together (a sale, its payments, its stock movements and its register totals always commit together). Lock a shared parent row when a decision depends on several rows (e.g. the register session when closing it, the business row when changing owners).
+The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `erp_platform` (`DATABASE_URL_PLATFORM`) used only by the platform module and the business enumerator. SQL migrations live in `apps/api/src/infra/database/migrations/` and run as `erp_owner` (`DATABASE_URL_MIGRATIONS`) in a one-off `migrate` step before the api starts (`pnpm db:migrate`; in Compose, a service the api depends on). The api process never holds the owner credential. Repository methods accept the open transaction when several writes must commit together (a sale, its payments, its stock movements and its register totals always commit together). Lock a shared parent row when a decision depends on several rows (e.g. the register session when closing it, the business row when changing owners).
 
 ### Route registration
 
@@ -284,7 +326,7 @@ The API opens a pool from `DATABASE_URL` and applies the SQL files in `apps/api/
 
 - Public pages (home, online booking) render on the server. Back office, POS and agenda screens render on the client. See `apps/web/AGENTS.md` for route conventions.
 - **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
-- **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/registro`, `/caja`, `/inventario`, `/agenda`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
+- **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
 - **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on auth endpoints. Show the api's `message` to users; branch on `code`.
 - **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
@@ -421,10 +463,13 @@ All variables are documented in `.env.example`. Real values live in `.env` on th
 
 ```
 # api
-NODE_ENV, DATABASE_URL, VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
+NODE_ENV, DATABASE_URL (erp_app), DATABASE_URL_PLATFORM (erp_platform), VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
 SALE_TOKEN_SECRET / BOOKING_TOKEN_SECRET (HMAC for public receipt and booking links),
 S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_MEDIA_BUCKET, MEDIA_PUBLIC_URL,
 LEGAL_CONTACT_EMAIL
+
+# migrate (one-off)
+DATABASE_URL_MIGRATIONS (erp_owner)
 
 # workers
 NODE_ENV, DATABASE_URL, VALKEY_URL, HEALTH_PORT (3001),
@@ -436,7 +481,7 @@ VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional, web push)
 VITE_APP_URL (build time), API_INTERNAL_URL (http://api:3000)
 
 # infra
-DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN
+DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_APP_PASSWORD, ERP_PLATFORM_PASSWORD, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN
 ```
 
 ---
@@ -451,6 +496,9 @@ pnpm env:init            # .env from .env.example with random secrets (refuses t
 # Daily development: infra in Docker, apps on the host with hot reload
 pnpm infra:up            # postgres, valkey, garage, mailpit
 pnpm infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
+pnpm db:migrate          # apply SQL migrations as erp_owner
+pnpm platform:create <email>              # first platform operator
+pnpm business:create <name> <owner-email> # new business + owner invitation
 pnpm dev                 # web (:3100), api (:3000) and workers in watch mode
 pnpm infra:down          # keeps volumes
 
@@ -494,7 +542,7 @@ The goal: **anything that passes the release gate locally can be deployed to the
 - Minimum coverage on business logic (services, processors, `@app/utils`): **80 %**. Money, tax, rounding, RUT, barcode, availability and state-machine helpers aim for 100 %.
 - Integration tests use real PostgreSQL and Valkey — no mocks for the database or the queue.
 - **Concurrency tests** for every invariant protected by the database: two sales of the last unit, two cashiers opening the same register, two bookings of the same slot, closing a session while a sale is in flight.
-- **Tenant isolation tests** for every new tenant route: another business's member gets 404.
+- **Tenant isolation tests** for every new tenant route: another business's member gets 404. The RLS tests of «Tenant isolation in the database» run for every tenant table.
 - Processors are tested twice with the same job to prove idempotency.
 - The smoke test runs against the production stack and **each phase extends it** with the flows it introduces. On the VPS the smoke test must never create users or send real emails.
 
@@ -505,7 +553,7 @@ The goal: **anything that passes the release gate locally can be deployed to the
 | Phase | Scope |
 | ----- | ----- |
 | 0 | Monorepo, Docker Compose, CI, health checks, smoke test |
-| 1 | Auth, businesses, stores, members and roles, module switches |
+| 1 | Auth, platform operator (creates businesses), invitations, stores, members and roles, module switches, row-level security, audit log |
 | 2 | Catalog (products, services, categories, barcodes, photos) |
 | 3 | Inventory (stock per store, movements, counts, waste, low-stock alerts) |
 | 4 | Cash register / POS (registers, sessions, sales, payments, discounts with authorization, cash rounding, voids and returns, cash close, internal receipt) and customer credit (basic customers, account ledger, account payments) |
@@ -528,6 +576,7 @@ Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 - [ ] VPS firewall allows only 22, 80, 443; SSH with keys only
 - [ ] Only Caddy publishes ports in `compose.prod.yaml`
 - [ ] Migrations applied; Garage layout, buckets and key created
+- [ ] `erp_app` has no `BYPASSRLS` and owns no table; the three database passwords differ
 - [ ] Valkey running with `noeviction` and AOF
 - [ ] Backup cron installed and a restore tested
 - [ ] Log rotation configured on every service
