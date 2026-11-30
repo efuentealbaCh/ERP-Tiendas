@@ -72,7 +72,7 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
 
 - [ ] **T1.0 Diseño.** Contratos de la api de la fase (rutas, DTO, códigos de error) en `@app/types`, y el orden de las migraciones.
   - Listo cuando: una persona los aprueba antes de empezar T1.2.
-- [ ] **T1.1 Reglas compartidas.** `normalizeRut`, `formatRut`, `normalizePhone`, `cleanLine`, `cleanText`, `nameKey`. `can()` ya existe: se amplía si hace falta.
+- [x] **T1.1 Reglas compartidas.** `normalizeRut`, `formatRut`, `normalizePhone`, `formatPhone`, `cleanLine`, `cleanText`, `nameKey`, `isNameTaken`. `can()` ya existe: se amplía si hace falta. Reglas aprobadas: la ñ se distingue de la n, solo teléfonos chilenos y la limpieza puede separar emojis compuestos. Pendiente antes de usarlas con datos reales: rechazar nombres que se ven vacíos (braille en blanco, uso privado, tilde suelta) y recalcular `name_key` al cambiar la versión mayor de Node.
   - Listo cuando: están en `@app/utils` con cobertura completa.
 - [ ] **T1.2 Base del aislamiento.** `TenantDb.run`, permisos de los tres roles de base de datos y las pruebas generales de RLS.
   - Listo cuando: las cuatro pruebas de `CLAUDE.md` corren en CI como `erp_app` contra PostgreSQL real, y fallan si una tabla con `business_id` queda sin política.
