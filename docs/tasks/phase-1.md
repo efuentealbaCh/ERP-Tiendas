@@ -12,6 +12,12 @@
 
 Pendiente, sin bloquear el inicio: segundo factor para operador y dueños (antes del primer negocio real).
 
+## A resolver en T1.0 (hallazgos de T0.3)
+
+- Con `FORCE ROW LEVEL SECURITY` y políticas solo para `erp_app`, `erp_owner` ve **0 filas** (comprobado). Afecta a las migraciones que rellenen datos y, previsiblemente, a la función `SECURITY DEFINER` de invitaciones si su dueño es `erp_owner`: hay que darle una política propia o un rol dedicado.
+- `erp_app` recibe por defecto lectura y escritura en toda tabla nueva de `public`. La migración de `audit_log` debe quitarle `UPDATE` y `DELETE`, y la tabla de control de migraciones no debe quedar a su alcance.
+- Las funciones que use `erp_platform` necesitan `GRANT EXECUTE` explícito.
+
 ## Tareas
 
 | Tarea | Depende de | Persona |
