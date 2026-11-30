@@ -1,41 +1,72 @@
 # ERP-Tiendas
 
-Sistema ERP para pequeños locales comerciales (minimarkets, botillerías, barberías), construido como **monolito modular**. El núcleo es un motor de inventariado con historial inmutable (kardex), sobre el que se apoyan ventas, clientes y auditoría, más módulos opcionales por rubro (agenda, caja, compras) que cada negocio activa según lo que necesite.
+ERP para pequeños negocios en Chile. Un mismo sistema cubre a los que venden productos (minimarkets, almacenes, botillerías) y a los que venden tiempo (salones de uñas, barberías, gimnasios, consultas), con módulos que cada negocio activa según su rubro.
 
-## 🎯 Qué resuelve
+## Módulos
 
-Un mismo negocio puede combinar funcionalidades de más de un rubro (ej. una barbería que también vende productos con inventario). En vez de sistemas separados por tipo de negocio, hay un núcleo común y módulos de vertical que se activan o no por negocio, vía feature flags — sin duplicar lógica de usuarios, clientes o auditoría entre "mundos" distintos.
+| Módulo | Para qué sirve |
+| ------ | -------------- |
+| **Inventario** | Stock por local, movimientos inmutables (kardex), conteos, mermas, alertas de stock bajo |
+| **Caja / punto de venta** | Apertura y arqueo de caja, ventas con pago mixto, redondeo del efectivo, anulaciones y devoluciones |
+| **Agenda** | Profesionales y salas con horario, reservas sin doble agendamiento, reserva en línea, cobro por caja |
+| Catálogo | Productos (código de barras, venta por peso) y servicios (duración y precio) |
+| Clientes, compras y proveedores | Historial de clientes, recepción de mercadería con costo promedio |
+| Usuarios, roles y reportes | Permisos por rol y local, cierre de caja, ventas, márgenes, exportación CSV |
 
-## 🛠️ Stack
+Un minimarket usa catálogo + inventario + caja; un salón de uñas usa catálogo + agenda + caja; un negocio mixto puede combinar ambos.
 
-- **Backend:** NestJS (Node.js) — monolito modular, TypeScript estricto.
-- **Base de datos:** PostgreSQL 15+, con TypeORM (Data Mapper).
-- **Caché y colas:** Redis.
-- **Infraestructura:** Docker / Docker Compose.
-- **Frontend (proyectado):** React, Tailwind CSS, shadcn/ui.
+## Stack objetivo
 
-## 🏗️ Arquitectura, en breve
+El proyecto adopta el stack de Munch-Mate:
 
-- Cada dominio de negocio es un módulo NestJS aislado, comunicado con el resto solo vía servicios exportados — nada de dependencias circulares ni acceso directo a repositorios de otro módulo.
-- El sistema es **single-tenant** (una instancia = un negocio), pero modular por dentro: módulos como agenda, caja o compras se habilitan por negocio mediante `business_modules` (feature flags manuales), no por un "tipo de negocio" fijo.
-- `inventory_kardex` es estrictamente **inmutable** (solo `INSERT`): el stock nunca se pisa, se calcula a partir del historial de movimientos.
-- Toda operación crítica multi-paso (ej. una venta que genera detalle + movimiento de kardex) corre dentro de una transacción `QueryRunner` con rollback completo.
-- Mutaciones sobre entidades críticas quedan auditadas en `audit_logs` (snapshots `old_data`/`new_data` en JSONB).
+| Capa | Tecnología |
+| ---- | ---------- |
+| Frontend web | TanStack Start (Vite + Nitro), Tailwind CSS v4, shadcn/ui |
+| Escritorio | Electron (app de caja: impresora, lector de código de barras, cajón de dinero) |
+| API | Effect + Express, REST + Socket.IO |
+| Tareas asíncronas | BullMQ sobre Valkey |
+| Base de datos | PostgreSQL |
+| Archivos | Garage (compatible con S3) |
+| Proxy y HTTPS | Caddy |
+| Despliegue | Docker Compose en un VPS, secretos con SOPS + age |
+| Lenguaje y monorepo | TypeScript estricto, pnpm workspaces, Node 24 |
+| Tests | Jest, Testcontainers, Supertest, Vitest, Playwright |
 
-El detalle completo — diccionario de datos, reglas de negocio, estructura de carpetas y decisiones de producto ya tomadas (venta de productos a granel sin escaneo, panel de administración protegido, roadmap de módulos) — vive en [CLAUDE.md](CLAUDE.md).
+## Estado actual
 
-## 📦 Estado actual
+El código de este repositorio todavía usa el stack inicial: **NestJS + TypeORM** en el backend (`src/`) y **React + Vite** en el frontend (`frontend/`), con PostgreSQL y Redis en Docker. Ya funcionan autenticación, usuarios y roles, configuración del negocio y el CRUD de categorías y productos; inventario, ventas, caja, compras y agenda tienen sus entidades pero falta la lógica. El avance detallado está en [ROADMAP.md](ROADMAP.md).
 
-Proyecto en fase inicial: la arquitectura y el modelo de datos están definidos y documentados en `CLAUDE.md`. El scaffold del backend (NestJS + Docker + entidades TypeORM) está en construcción.
+La migración al stack objetivo se hará módulo a módulo, conservando las funcionalidades ya construidas.
 
-## 🚀 Instalación
+## Levantar el proyecto (stack actual)
 
-Pendiente — se agrega `START.md` con los pasos de instalación y levantamiento de servicios una vez que el setup con Docker esté verificado funcionando de punta a punta.
+Requisitos: Node 24, Docker y Docker Compose.
 
-## 📖 Documentación
+```bash
+cp .env.example .env              # completar los valores
+docker compose up -d postgres redis
+npm install
+npm run migration:run
+npm run start:dev                 # API en http://localhost:3000
 
-- [CLAUDE.md](CLAUDE.md) — arquitectura, diccionario de datos y reglas de negocio (fuente de verdad del proyecto).
-- `START.md` — instalación y levantamiento de servicios (próximamente).
+cd frontend
+cp .env.example .env
+npm install
+npm run dev                       # web en http://localhost:5173
+```
+
+También se puede levantar todo con `docker compose up -d`.
+
+## Forma de trabajo
+
+- `main` refleja lo que está en producción y solo recibe cambios por pull request.
+- El trabajo diario se hace en ramas cortas (`feat/`, `fix/`, `chore/`, `docs/`, `infra/`) que se fusionan por pull request.
+- Commits con [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat(caja): arqueo de turno`).
+
+## Documentación
+
+- [CLAUDE.md](CLAUDE.md): stack, arquitectura, reglas de negocio y convenciones (fuente de verdad para el desarrollo).
+- [ROADMAP.md](ROADMAP.md): tareas pendientes por fase.
 
 ## Licencia
 
