@@ -10,7 +10,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | ----- | ------ | ---------- | ------- |
 | T0.1 Monorepo base | En revisión | — | — |
 | T0.2 Paquetes compartidos | Parcial | T0.1 |  |
-| T0.3 Infraestructura local | Pendiente | T0.1 |  |
+| T0.3 Infraestructura local | En revisión | T0.1 | — |
 | T0.4 API mínima | Pendiente | T0.2, T0.3 |  |
 | T0.5 Workers mínimos | Pendiente | T0.2, T0.3 |  |
 | T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
@@ -34,6 +34,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
   - Listo cuando: además la api y los workers (CommonJS) pueden importarlos compilados.
 - [ ] **T0.3 Infraestructura local.** `compose.yaml` y `compose.dev.yaml` con PostgreSQL, Valkey, Garage y Mailpit; scripts `env-init` y `garage-init`; creación de los roles `erp_owner`, `erp_app` y `erp_platform`.
   - Listo cuando: `pnpm infra:up` e `infra:init` dejan todo sano, repetir `infra:init` no falla y `erp_app` no tiene `BYPASSRLS`.
+  - El proyecto de Compose es `erp-tiendas-v2`, para no tocar los volúmenes de la versión anterior. Los roles se crean en `infra/postgres/init/`, solo con el volumen de datos vacío. Verificado a mano en Windows; todavía no hay pruebas automáticas ni se ha probado el stack en un servidor Linux o `arm64`.
 - [ ] **T0.4 API mínima.** Effect + Express, validación del entorno, logs con pino, paso `pnpm db:migrate` separado (como `erp_owner`), `GET /api/health`, apagado con `SIGTERM`.
   - Listo cuando: salud responde 200 con PostgreSQL y Valkey arriba, falla si cae alguno (Testcontainers) y la api no recibe la credencial de `erp_owner`.
 - [ ] **T0.5 Workers mínimos.** BullMQ, salud en el puerto 3001 y un trabajo de ida y vuelta.

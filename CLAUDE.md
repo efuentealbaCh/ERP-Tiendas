@@ -249,9 +249,10 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 │   ├── caddy/Caddyfile
 │   ├── docker/               # backend.Dockerfile (api + workers, ARG APP), web.Dockerfile
 │   ├── garage/garage.toml
+│   ├── postgres/init/        # First boot: roles erp_owner / erp_app / erp_platform, default privileges, extensions
 │   └── scripts/              # env-init, garage-init, smoke, deploy, backup
 ├── .github/workflows/ci.yml  # Tests on every push/PR; images to GHCR from main
-├── compose.yaml              # Base: all services
+├── compose.yaml              # Base: all services except Mailpit
 ├── compose.dev.yaml          # Dev overrides: ports on 127.0.0.1, mailpit
 ├── compose.prod.yaml         # Prod overrides: restart policies, log rotation, Caddy ports
 ├── compose.local.yaml        # Local release gate only: Mailpit for outgoing email (never on the VPS)
@@ -444,8 +445,8 @@ s3.{$DOMAIN} {
 
 | File                | Purpose                                                                    |
 | ------------------- | -------------------------------------------------------------------------- |
-| `compose.yaml`      | All services, networks, volumes, healthchecks                              |
-| `compose.dev.yaml`  | Publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`      |
+| `compose.yaml`      | All services except Mailpit, networks, volumes, healthchecks               |
+| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1` |
 | `compose.prod.yaml` | `restart: unless-stopped`, registry image tags, log rotation, only Caddy publishes ports |
 | `compose.local.yaml`| Local release gate: Mailpit for outgoing email (never on the VPS)          |
 
@@ -482,7 +483,7 @@ VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional, web push)
 VITE_APP_URL (build time), API_INTERNAL_URL (http://api:3000)
 
 # infra
-DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_APP_PASSWORD, ERP_PLATFORM_PASSWORD, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN
+DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_APP_PASSWORD, ERP_PLATFORM_PASSWORD, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_CAPACITY (optional, layout capacity, default 10GB)
 ```
 
 ---
@@ -522,7 +523,7 @@ pnpm stack:down
 DEPLOY_HOST=user@vps sh infra/scripts/deploy.sh <git-sha>   # checkout → pull → up --wait → smoke
 ```
 
-Dev and local-prod stacks share the compose project `erp-tiendas`, so they share volumes but must not run at the same time. Mailpit UI in dev: `http://localhost:8025`.
+Dev and local-prod stacks share the compose project `erp-tiendas-v2` (`name:` in `compose.yaml`), so they share volumes but must not run at the same time. It is not `erp-tiendas` because the previous implementation used that name, and a machine that ran it may still hold its volumes (PostgreSQL 15 data), which this stack must never attach to; `COMPOSE_PROJECT_NAME` overrides it for throwaway runs. On Windows run `env:init` and `infra:init` from Git Bash (they need `sh`). Mailpit UI in dev: `http://localhost:8025`.
 
 ---
 
