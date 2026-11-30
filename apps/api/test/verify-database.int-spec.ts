@@ -1,8 +1,7 @@
 /**
  * `infra/scripts/sql/verify-database.sql` (humo y restauración) contra una base
  * creada como en producción: `infra/postgres/init` y las migraciones del
- * repositorio. Mientras no exista `audit_log` (T1.4), se crea aquí una versión
- * mínima con los permisos, políticas y triggers del diseño.
+ * repositorio.
  *
  * Cada caso rompe una regla dentro de una transacción que se deshace, así que
  * los casos no se afectan entre sí.
@@ -20,25 +19,6 @@ const VERIFY_SQL = readFileSync(
 
 const CTX = "nullif(current_setting('app.business_id', true), '')::uuid";
 
-/** `audit_log` reducida a lo que miran las comprobaciones. */
-const AUDIT_LOG = `
-  CREATE TABLE audit_log (id uuid PRIMARY KEY, business_id uuid);
-  ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
-  ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
-  CREATE POLICY tenant_read ON audit_log FOR SELECT TO erp_app USING (business_id = ${CTX});
-  CREATE POLICY tenant_insert ON audit_log FOR INSERT TO erp_app WITH CHECK (business_id = ${CTX});
-  CREATE POLICY platform_insert ON audit_log FOR INSERT TO erp_platform WITH CHECK (true);
-  GRANT SELECT, INSERT ON audit_log TO erp_app;
-  GRANT INSERT ON audit_log TO erp_platform;
-  CREATE FUNCTION audit_log_reject_change() RETURNS trigger LANGUAGE plpgsql
-    SET search_path = pg_catalog, pg_temp
-    AS $$BEGIN RAISE EXCEPTION 'audit_log is append-only'; END$$;
-  CREATE TRIGGER audit_log_no_change BEFORE UPDATE OR DELETE ON audit_log
-    FOR EACH ROW EXECUTE FUNCTION audit_log_reject_change();
-  CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
-    FOR EACH STATEMENT EXECUTE FUNCTION audit_log_reject_change();
-`;
-
 let postgres: TestPostgres;
 
 beforeAll(async () => {
@@ -47,7 +27,6 @@ beforeAll(async () => {
     connectionString: postgres.url('erp_owner'),
     logger: captureLogger().logger,
   });
-  await postgres.as('erp_owner', (client) => client.query(AUDIT_LOG));
 });
 
 afterAll(async () => {

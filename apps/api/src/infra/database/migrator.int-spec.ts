@@ -41,6 +41,8 @@ afterEach(async () => {
         FOR name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
           EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', name);
         END LOOP;
+        -- Borrar las tablas no borra las funciones de sus triggers.
+        DROP FUNCTION IF EXISTS public.audit_log_reject_change();
       END $$`);
   });
 });

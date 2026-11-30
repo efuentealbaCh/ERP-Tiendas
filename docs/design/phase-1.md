@@ -749,6 +749,10 @@ Lectura: el dueño ve todo el negocio, incluidas las acciones de la plataforma s
 
 ---
 
+**Implementado en T1.4:** `modules/audit/`. Los campos «cambiados» se calculan solo cuando llegan `before` y `after`; las acciones que identifican algo sin `entity_id` (`module.*`) pasan solo `after`. Un valor permitido debe ser texto, número, booleano, nulo, fecha o lista de textos.
+
+---
+
 ## 11. Correos por la cola (T1.7)
 
 - Cola `email`, trabajos `invitation`, `password-reset` y `account-setup` (`email-jobs.ts`). Los encola la api **después** del `COMMIT`. Si encolar falla, el cambio queda guardado y la respuesta dice `delivery: 'not_queued'`; la pantalla ofrece reenviar.

@@ -81,8 +81,9 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
 - [x] **T1.3 Tablas.** Las de la fase 1 de `docs/PRODUCT.md` (salvo `audit_log`), con sus políticas, incluida la lectura previa al contexto y la función de invitaciones.
   - Listo cuando: aplica sobre una base vacía y las restricciones y políticas se prueban.
   - Hecho: migraciones 0002 a 0010. Con D1-B no hay función de invitaciones. `access-tables.int-spec.ts` prueba como `erp_app` y `erp_platform` los permisos por columna, las políticas, las restricciones y el aislamiento entre dos negocios con datos que se solapan; aplica sobre una base vacía y la segunda ejecución no hace nada. `verify-database.int-spec.ts` ahora corre contra las tablas reales (solo `audit_log` sigue simulada hasta T1.4). No se corrió el humo. Pendientes para T1.6 en la sección 4 del diseño.
-- [ ] **T1.4 Auditoría.** Tabla de solo inserción, `AuditService.record` y la lista de campos permitidos por entidad.
+- [x] **T1.4 Auditoría.** Tabla de solo inserción, `AuditService.record` y la lista de campos permitidos por entidad.
   - Listo cuando: `UPDATE` y `DELETE` fallan, un rollback no deja registro y ninguna entrada guarda claves, PIN, tokens ni datos personales de clientes.
+  - Hecho: migración 0011 y `modules/audit/` (`AuditService.record` y su repositorio). Un campo permitido que traiga un objeto anidado hace fallar la transacción. La lectura (`GET /audit`) necesita la política de rutas de negocio y va con T1.8.
 - [ ] **T1.5 Sesiones.** Ingreso, renovación con rotación y detección de reuso, cierre, cookies, CSRF por `Origin` y límite de intentos.
   - Listo cuando: las pruebas de punta a punta cubren ingreso, rotación, reuso y cierre.
 - [ ] **T1.6 Operador.** `pnpm platform:create`, `pnpm business:create`, rutas `/api/platform/...`, suspender y reactivar.
