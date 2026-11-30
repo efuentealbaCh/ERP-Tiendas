@@ -56,6 +56,14 @@ const routes: Route[] = [
     business: { action: 'members.manage' },
     limit: 'invitations',
   }),
+  echo('put', '/businesses/:businessId/stores/:storeId/pin', {
+    business: { store: true, account: true },
+    limit: 'pin',
+  }),
+  echo('post', '/businesses/:businessId/stores/:storeId/cashier', {
+    business: { store: true, cashierSwitch: true },
+    limit: 'cashier',
+  }),
 ];
 
 let server: Server;
@@ -237,6 +245,8 @@ describe('route policies', () => {
         businessId: '0193f1a2-0000-7000-8000-000000000001',
         storeId: '0193f1a2-0000-7000-8000-000000000002',
         membershipId: '0193f1a2-0000-7000-8000-000000000003',
+        since: new Date(0),
+        voided: false,
       },
     });
 
@@ -259,6 +269,8 @@ describe('route policies', () => {
           businessId: '0193f1a2-0000-7000-8000-000000000001',
           storeId: '0193f1a2-0000-7000-8000-000000000002',
           membershipId: '0193f1a2-0000-7000-8000-000000000003',
+          since: new Date(0),
+          voided: false,
         },
       }),
     ],
@@ -387,6 +399,16 @@ describe('business policy', () => {
       ROOT,
       { business: { allowInactiveStore: true } },
     ],
+    [
+      'a cashier switch without a store',
+      ROOT,
+      { business: { cashierSwitch: true } },
+    ],
+    [
+      'cashierSwitch: false',
+      STORE,
+      { business: { store: true, cashierSwitch: false } },
+    ],
     ['a business path with a session policy', ROOT, { session: 'any' }],
     ['a public business path', ROOT, { public: true }],
   ])('refuses to register %s', (_case, path, policy) => {
@@ -450,6 +472,35 @@ describe('request limits', () => {
       ['GET /open', false],
       ['POST /auth/login', true],
     ]);
+  });
+
+  const STORE_URL = '/businesses/biz-1/stores/store-1';
+
+  it.each<[string, string, string]>([
+    ['PUT', 'pin', 'user'],
+    ['POST', 'cashier', 'session'],
+  ])('fails closed on %s of the %s route', async (method, suffix, by) => {
+    access.identity = identity();
+    await call(`${STORE_URL}/${suffix}`, { method, headers: sameOrigin });
+
+    expect(access.attempts.map((a) => [a.by, a.failClosed])).toEqual([
+      ['ip', true],
+      [by, true],
+    ]);
+  });
+
+  it('counts the cashier switches per session', async () => {
+    access.identity = identity();
+    await call(`${STORE_URL}/cashier`, {
+      method: 'POST',
+      headers: sameOrigin,
+    });
+
+    expect(access.attempts.at(-1)).toMatchObject({
+      limit: 'cashier',
+      by: 'session',
+      subject: identity().sessionId,
+    });
   });
 
   it('also limits by email, normalized, once the body is read', async () => {

@@ -305,6 +305,7 @@ export class BusinessApi {
       stores: await of('stores'),
       modules: await of('business_modules'),
       memberships: await of('memberships'),
+      pins: await of('member_pins'),
       invitations: await of('invitations'),
       audit: await of('audit_log'),
     };
@@ -320,7 +321,21 @@ export class BusinessApi {
     );
   }
 
-  /** Un cajero entró con su PIN en la sesión de esa persona (T1.10). */
+  /** El PIN ya fijado de un miembro en un local. */
+  async createPin(
+    businessId: string,
+    storeId: string,
+    membershipId: string,
+    pin: string,
+  ): Promise<void> {
+    await this.sql(
+      `INSERT INTO member_pins (business_id, store_id, membership_id, pin_hash)
+       VALUES ($1, $2, $3, $4)`,
+      [businessId, storeId, membershipId, await new PasswordHasher().hash(pin)],
+    );
+  }
+
+  /** Un cajero entró con su PIN en la sesión de esa persona. */
   async setActingCashier(
     userId: string,
     businessId: string,
@@ -393,6 +408,7 @@ export class BusinessApi {
       post: (path: string, body: unknown) => request('POST', path, body),
       put: (path: string, body: unknown) => request('PUT', path, body),
       patch: (path: string, body: unknown) => request('PATCH', path, body),
+      delete: (path: string) => request('DELETE', path),
     };
   }
 

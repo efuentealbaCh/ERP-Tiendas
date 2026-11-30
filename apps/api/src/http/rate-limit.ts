@@ -9,10 +9,11 @@ import { withDeadline } from '../infra/with-deadline';
 import { apiError } from './api-error';
 
 /**
- * Contra qué se cuenta: la IP, el correo enviado, la persona con sesión o el
- * negocio (solo después de autorizar el acceso a él).
+ * Contra qué se cuenta: la IP, el correo enviado, la persona con sesión, la
+ * sesión (el dispositivo) o el negocio (solo después de autorizar el acceso a
+ * él).
  */
-export type LimitSubject = 'ip' | 'email' | 'user' | 'business';
+export type LimitSubject = 'ip' | 'email' | 'user' | 'session' | 'business';
 
 export interface LimitRule {
   readonly by: LimitSubject;
@@ -28,10 +29,7 @@ const HOUR = 60 * MINUTE;
 /** El límite de las rutas que no declaran otro: por IP y ruta. */
 const DEFAULT_RULE: LimitRule = { by: 'ip', max: 300, windowMs: MINUTE };
 
-/**
- * Una regla como mucho por tipo. T1.10 agrega aquí los del PIN y el cambio de
- * cajero.
- */
+/** Una regla como mucho por tipo. */
 export const LIMITS = {
   default: [DEFAULT_RULE],
   health: [{ by: 'ip', max: 60, windowMs: MINUTE }],
@@ -54,9 +52,22 @@ export const LIMITS = {
     DEFAULT_RULE,
     { by: 'business', max: 30, windowMs: HOUR, shared: true },
   ],
+  /** Fijar el PIN propio: pide la clave. */
+  pin: [DEFAULT_RULE, { by: 'user', max: 5, windowMs: 15 * MINUTE }],
+  /** Entrar con un PIN; cada PIN se bloquea además al quinto fallo. */
+  cashier: [DEFAULT_RULE, { by: 'session', max: 20, windowMs: 15 * MINUTE }],
 } as const satisfies Record<string, readonly LimitRule[]>;
 
 export type LimitName = keyof typeof LIMITS;
+
+/**
+ * Límites de las rutas que prueban una clave o un PIN: sin contador no se puede
+ * frenar a quien adivina, así que se cierran. Lo mismo vale para todo `/auth/`.
+ */
+export const FAIL_CLOSED_LIMITS: ReadonlySet<LimitName> = new Set([
+  'pin',
+  'cashier',
+]);
 
 export interface RateLimitStore {
   /** Suma uno a la ventana de `key` y dice cuánto le queda. */

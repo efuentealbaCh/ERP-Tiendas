@@ -67,6 +67,14 @@ describe('the approved limits', () => {
         { by: 'ip', max: 300, windowMs: MINUTE },
         { by: 'business', max: 30, windowMs: HOUR, shared: true },
       ],
+      pin: [
+        { by: 'ip', max: 300, windowMs: MINUTE },
+        { by: 'user', max: 5, windowMs: 15 * MINUTE },
+      ],
+      cashier: [
+        { by: 'ip', max: 300, windowMs: MINUTE },
+        { by: 'session', max: 20, windowMs: 15 * MINUTE },
+      ],
     });
   });
 });

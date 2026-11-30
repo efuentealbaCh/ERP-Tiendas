@@ -14,6 +14,7 @@ import { normalizeEmail } from '../../http/email';
 import type { SessionIdentity } from '../../http/routes';
 import type { TenantDb, Tx } from '../../infra/database/tenant-db';
 import type { Logger } from '../../infra/logger/logger';
+import type { BusinessAccessService } from '../businesses/business-access.service';
 import type { MembershipsService } from '../members/memberships.service';
 import type { Account, AccountRepository } from './account.repository';
 import { assertStrongPassword, type PasswordHasher } from './password';
@@ -75,6 +76,8 @@ export interface AuthDependencies {
   readonly accounts: AccountRepository;
   readonly sessions: SessionRepository;
   readonly memberships: Pick<MembershipsService, 'listOwn'>;
+  /** Quien sabe describir al cajero activo de una sesión. */
+  readonly cashiers: Pick<BusinessAccessService, 'describeCashier'>;
   readonly hasher: PasswordHasher;
   readonly accessTokens: AccessTokens;
   readonly logger: Logger;
@@ -225,18 +228,17 @@ export class AuthService {
   }
 
   /**
-   * @throws {ApiError} 403 `CASHIER_SWITCH_REQUIRED` con un cajero activo:
-   * describirlo es de T1.10 y responder `acting: null` sería falso.
+   * Con un cajero activo, `user` sigue siendo quien abrió la sesión, pero sin lo
+   * que el cajero no puede usar: no es operador y solo ve el negocio del
+   * dispositivo, con los roles del cajero.
    */
   async me(identity: SessionIdentity): Promise<MeResponse> {
-    if (identity.acting) {
-      throw apiError(
-        403,
-        'CASHIER_SWITCH_REQUIRED',
-        'Un cajero debe ingresar con su PIN para continuar.',
-      );
-    }
-    return this.describe({ ...identity, id: identity.userId });
+    const { acting, userId: id, name, email } = identity;
+    if (!acting) return this.describe({ ...identity, id });
+    return {
+      user: { id, name, email, isPlatformAdmin: false },
+      ...(await this.deps.cashiers.describeCashier(identity, acting)),
+    };
   }
 
   /**

@@ -6,7 +6,7 @@
  * Para no trabarse entre sí, quien toca una sesión y sus tokens bloquea primero
  * la fila de la sesión.
  */
-import type { SessionIdentity } from '../../http/routes';
+import type { ActingScope, SessionIdentity } from '../../http/routes';
 import type { Tx } from '../../infra/database/tenant-db';
 import { SESSION_ABSOLUTE_DAYS, SESSION_IDLE_DAYS } from './session-policy';
 
@@ -30,6 +30,8 @@ interface ActingColumns {
   readonly actingBusinessId: string | null;
   readonly actingStoreId: string | null;
   readonly actingMembershipId: string | null;
+  readonly actingSince: Date | null;
+  readonly actingVoided: boolean | null;
 }
 
 const OPEN = `s.revoked_at IS NULL AND s.idle_expires_at > now()
@@ -174,6 +176,49 @@ export class SessionRepository {
     return rowCount;
   }
 
+  /**
+   * Deja la sesión como un cajero. Una sesión que ya tiene cajero queda atada a
+   * su negocio y su local: la condición va en el `UPDATE`, así dos cambios
+   * simultáneos no la mueven.
+   *
+   * @returns Desde cuándo, o `null` si la sesión se cerró o es de otro local.
+   */
+  async setCashier(
+    tx: Tx,
+    sessionId: string,
+    cashier: Pick<ActingScope, 'businessId' | 'storeId' | 'membershipId'>,
+  ): Promise<Date | null> {
+    const { rows } = await tx.query<{ since: Date }>(
+      `UPDATE sessions
+       SET acting_business_id = $2, acting_store_id = $3,
+           acting_membership_id = $4, acting_since = now()
+       WHERE id = $1 AND revoked_at IS NULL
+         AND (acting_business_id IS NULL
+              OR (acting_business_id = $2 AND acting_store_id = $3))
+       RETURNING acting_since AS since`,
+      [sessionId, cashier.businessId, cashier.storeId, cashier.membershipId],
+    );
+    return rows[0]?.since ?? null;
+  }
+
+  /**
+   * Anula para siempre al cajero de esa membresía en las sesiones que lo tengan:
+   * hará falta otro PIN, aunque se reactive. Las columnas del cajero no se
+   * vacían, porque la sesión volvería a los permisos de quien la abrió. La marca
+   * es `acting_since = 'epoch'`.
+   */
+  async voidCashier(
+    tx: Tx,
+    businessId: string,
+    membershipId: string,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE sessions SET acting_since = 'epoch'
+       WHERE acting_business_id = $1 AND acting_membership_id = $2`,
+      [businessId, membershipId],
+    );
+  }
+
   /** La sesión vigente de una cuenta activa. Se consulta en cada solicitud. */
   async findIdentity(
     tx: Tx,
@@ -187,23 +232,33 @@ export class SessionRepository {
               u.is_platform_admin AS "isPlatformAdmin",
               s.acting_business_id AS "actingBusinessId",
               s.acting_store_id AS "actingStoreId",
-              s.acting_membership_id AS "actingMembershipId"
+              s.acting_membership_id AS "actingMembershipId",
+              s.acting_since AS "actingSince",
+              s.acting_since = 'epoch' AS "actingVoided"
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = $1 AND s.user_id = $2 AND u.active AND ${OPEN}`,
       [sessionId, userId],
     );
     const row = rows[0];
     if (!row) return null;
-    const { actingBusinessId, actingStoreId, actingMembershipId, ...identity } =
-      row;
+    const {
+      actingBusinessId,
+      actingStoreId,
+      actingMembershipId,
+      actingSince,
+      actingVoided,
+      ...identity
+    } = row;
     return {
       ...identity,
-      // La base exige las tres o ninguna (`sessions_acting_check`).
+      // La base exige las cuatro o ninguna (`sessions_acting_check`).
       acting: actingMembershipId
         ? {
             businessId: actingBusinessId!,
             storeId: actingStoreId!,
             membershipId: actingMembershipId,
+            since: actingSince!,
+            voided: actingVoided!,
           }
         : null,
     };

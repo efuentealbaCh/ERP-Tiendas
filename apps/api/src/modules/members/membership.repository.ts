@@ -17,11 +17,25 @@ export interface MembershipGrant {
   readonly storeIds: readonly string[];
 }
 
+/** Una membresía, activa o no, con los datos de su persona. */
+export interface MemberRecord extends Membership {
+  readonly name: string;
+  readonly email: string;
+  readonly active: boolean;
+  readonly revision: number;
+}
+
 export interface ActiveOwner {
   readonly businessId: string;
   readonly email: string;
   readonly name: string;
 }
+
+const SELECT_RECORDS = `
+  SELECT m.id AS "membershipId", m.user_id AS "userId", u.name, u.email,
+         m.roles, m.store_ids AS "storeIds", m.active, m.revision
+  FROM memberships m JOIN users u ON u.id = m.user_id
+  WHERE m.business_id = $1`;
 
 const SELECT_ACTIVE = `
   SELECT id AS "membershipId", user_id AS "userId", roles,
@@ -53,6 +67,69 @@ export class MembershipRepository {
       [businessId, membershipId],
     );
     return rows[0] ?? null;
+  }
+
+  /** Todo el equipo, activo o no, por nombre. Va con `TenantDb.run`. */
+  async listRecords(tx: Tx, businessId: string): Promise<MemberRecord[]> {
+    const { rows } = await tx.query<MemberRecord & object>(
+      `${SELECT_RECORDS} ORDER BY u.name, m.id`,
+      [businessId],
+    );
+    return rows;
+  }
+
+  /** Activa o no. Va con `TenantDb.run`. */
+  async findRecord(
+    tx: Tx,
+    businessId: string,
+    membershipId: string,
+  ): Promise<MemberRecord | null> {
+    const { rows } = await tx.query<MemberRecord & object>(
+      `${SELECT_RECORDS} AND m.id = $2`,
+      [businessId, membershipId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Dueños que todavía pueden entrar: membresía y cuenta activas. */
+  async countActiveOwners(tx: Tx, businessId: string): Promise<number> {
+    const { rows } = await tx.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.business_id = $1 AND m.active AND u.active
+         AND 'owner' = ANY (m.roles)`,
+      [businessId],
+    );
+    return rows[0]!.count;
+  }
+
+  /** @returns `false` si la revisión ya no es `revision`. */
+  async update(
+    tx: Tx,
+    businessId: string,
+    membershipId: string,
+    data: MembershipGrant & {
+      readonly active: boolean;
+      readonly revision: number;
+    },
+  ): Promise<boolean> {
+    const { rowCount } = await tx.query(
+      `UPDATE memberships
+       SET roles = $4, store_ids = $5, active = $6,
+           deactivated_at = CASE WHEN $6::boolean THEN NULL
+             ELSE COALESCE(deactivated_at, now()) END,
+           revision = revision + 1, updated_at = now()
+       WHERE business_id = $1 AND id = $2 AND revision = $3`,
+      [
+        businessId,
+        membershipId,
+        data.revision,
+        data.roles,
+        data.storeIds,
+        data.active,
+      ],
+    );
+    return rowCount === 1;
   }
 
   /**

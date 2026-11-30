@@ -733,7 +733,33 @@ Como las secciones 7.6, 8, 9.3 y 10. Precisiones y diferencias:
 - **Módulo desconocido** en la ruta: 404 `NOT_FOUND`.
 - **Cajero activo (D5-A):** la sesión trae el cajero (`SessionIdentity.acting`). Su alcance es solo el local del dispositivo, también si es dueño: `GET /stores` muestra ese local y la auditoría, solo sus entradas. Las rutas de nivel de negocio siguen disponibles según su rol. Si deja de ser válido (membresía, cuenta, acceso o local), toda ruta del negocio responde 403 `CASHIER_SWITCH_REQUIRED`.
 - **Auditoría:** `from` y `to` usan los días de `America/Santiago`; filtros o cursor inválidos dan 400 `VALIDATION_FAILED` (el contrato no tiene `INVALID_DATE`) y no se rechazan fechas futuras. El cursor conserva los microsegundos. Filtrar por un local ajeno a la persona da una página vacía.
-- **Por resolver en T1.10:** (1) con un cajero activo las rutas de otro local responden 404, así que el cambio de cajero en otro local necesita una excepción o cerrar sesión; lo mismo si el cajero desactiva el local del dispositivo; (2) en un negocio suspendido, `POST …/cashier` se rechaza como cualquier escritura: decidir si se exceptúa; (3) no se comprueba que quien abrió la sesión siga siendo miembro mientras hay un cajero activo.
+- **Pendientes que quedaron para T1.10:** resueltos en la sección 8.2.
+
+### 8.2 Implementado en T1.9 y T1.10
+
+Como las secciones 7.4, 7.5, 9.3 y 10. Sin migraciones ni cambios en los contratos de `@app/types`.
+
+**Resoluciones de la sesión principal** a lo que quedó abierto en T1.8:
+
+1. `GET …/cashiers` y `POST …/cashier` siguen funcionando en el local del dispositivo aunque el cajero activo haya dejado de ser válido. Las demás rutas siguen respondiendo 403 `CASHIER_SWITCH_REQUIRED`; otros locales y negocios, 404. Si el local del dispositivo se desactiva, las dos responden 409 `STORE_INACTIVE` (también sin cajero activo) y la salida es cerrar sesión.
+2. En un negocio suspendido el cambio de cajero **sí** se permite: solo cambia la sesión y los intentos del PIN. Fijar y restablecer un PIN siguen cerrados.
+3. Con un cajero activo, cada solicitud de negocio comprueba que quien abrió la sesión siga siendo miembro activo del negocio; si no, 404 `BUSINESS_NOT_FOUND`.
+4. `/auth/me` con cajero activo describe al cajero (reemplaza el 403 de la sección 6.6).
+5. Los límites de PIN fallan cerrados si Valkey no responde.
+
+**Precisiones y diferencias:**
+
+- **Política `cashierSwitch`:** requisito nuevo, solo de esas dos rutas. En ellas, con un cajero activo, quien actúa es quien abrió la sesión, **sin roles** y atado al local del dispositivo. La sesión queda atada a ese local con una condición en el mismo `UPDATE`, así dos cambios simultáneos no la mueven (el que pierde responde 404 `STORE_NOT_FOUND`).
+- **`/auth/me`:** `user` es quien abrió la sesión (así lo define el contrato), con `isPlatformAdmin: false`. `memberships` trae solo el negocio del dispositivo, con la membresía, los roles y el local del cajero. Si el cajero no sirve: `valid: false`, sin roles y `memberships: []`. Si quien abrió la sesión ya no es miembro, tampoco va el nombre del cajero (`''`).
+- **Anular el cajero al desactivar:** no se vacían las columnas `acting_*` (la sesión volvería a los permisos de quien la abrió). Se marca `acting_since = 'epoch'`, en la misma transacción: ese cajero no vuelve a servir sin otro PIN, aunque se reactive la membresía. Su `since` sale como `1970-01-01T00:00:00.000Z`. Perder el acceso al local invalida al cajero solo mientras dure: si se le devuelve, vuelve a servir.
+- **PIN y membresías:** desactivar no borra los PIN; al reactivar a la persona (o al aceptar una invitación nueva) siguen valiendo.
+- **Administrador limitado a locales:** ve a quienes llegan a alguno de sus locales y a todos los dueños (de cada persona, solo los PIN de sus locales). **Solo cambia** a quien no sale de sus locales: a quien además llega a otros, o a todos, lo ve pero responde 403 `FORBIDDEN_ROLE`, porque sus roles valen también allá. A quien no ve, 404 `MEMBER_NOT_FOUND`; darle todos los locales, 403; un local ajeno, 404 `STORE_NOT_FOUND`. Las mismas reglas valen para un dueño limitado, y para el cajero dueño, que queda limitado al local del dispositivo.
+- **Orden de los errores al cambiar un miembro:** `MEMBER_SELF_CHANGE` (aunque no cambie nada), `MEMBER_NOT_FOUND`, `FORBIDDEN_ROLE`, `MEMBER_CHANGED`. Guardar lo mismo no sube la revisión ni registra nada. Un cambio de estado que además cambia roles queda como **una** entrada, `member.deactivated` o `member.reactivated`.
+- **`LAST_OWNER`:** cuenta dueños con membresía **y cuenta** activas, después del cambio y con el negocio bloqueado. Como nadie cambia su propia membresía y el acceso se vuelve a comprobar bajo el bloqueo, dos dueños que se quitan a la vez terminan con un 200 y un 403 o 404; `LAST_OWNER` queda para cuando quien pide deja de poder entrar (su cuenta se desactiva mientras tanto).
+- **Restablecer un PIN:** un administrador no restablece el de un dueño (403). Sin PIN responde 204 sin registrar. Restablecer el propio se permite a quien tiene `members.manage`.
+- **Cambio de cajero:** el quinto fallo ya responde 423 `PIN_LOCKED`. Una membresía inactiva, sin acceso al local o con la cuenta desactivada responde 404 `MEMBER_NOT_FOUND`. Un cambio correcto queda en el log (ids), no en la auditoría. `member_pin.reset` y `member_pin.set` guardan `membershipId` y `storeId` en `after`. El argon2 del intento corre con el negocio bloqueado.
+- **Regla del PIN:** `checkPin()` en `@app/utils`, también para la web. «Seguidos» incluye la vuelta (`7890`, `0987`).
+- **Límites:** `pin` (5 por 15 min por persona) y `cashier` (20 por 15 min por sesión), además del general por IP. `GET …/cashiers` y el restablecimiento usan solo el general y siguen atendiendo sin Valkey: no prueban ningún PIN.
 
 ---
 

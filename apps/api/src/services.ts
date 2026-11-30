@@ -40,7 +40,11 @@ import { InvitationRepository } from './modules/members/invitation.repository';
 import { invitationRoutes } from './modules/members/invitations.controller';
 import { InvitationsService } from './modules/members/invitations.service';
 import { MembershipRepository } from './modules/members/membership.repository';
+import { memberRoutes } from './modules/members/members.controller';
+import { MembersService } from './modules/members/members.service';
 import { MembershipsService } from './modules/members/memberships.service';
+import { PinRepository } from './modules/members/pin.repository';
+import { PinsService } from './modules/members/pins.service';
 import { platformRoutes } from './modules/platform/platform.controller';
 import { createPlatformModule } from './modules/platform/platform.factory';
 import { StoreRepository } from './modules/stores/store.repository';
@@ -89,22 +93,11 @@ export function createServices({
     logger,
   );
   const accounts = new AccountRepository();
-  const memberships = new MembershipsService(
-    tenantDb,
-    new MembershipRepository(),
-  );
+  const membershipRepository = new MembershipRepository();
+  const memberships = new MembershipsService(tenantDb, membershipRepository);
   const sessions = new SessionRepository();
   const oneTimeTokens = new OneTimeTokenRepository();
   const hasher = new PasswordHasher();
-  const auth = new AuthService({
-    db: tenantDb,
-    accounts,
-    sessions,
-    memberships,
-    hasher,
-    accessTokens: new AccessTokens(env.JWT_ACCESS_SECRET),
-    logger,
-  });
 
   const auditRepository = new AuditRepository();
   const audit = new AuditService(auditRepository);
@@ -118,6 +111,37 @@ export function createServices({
     memberships,
     stores: storeRepository,
     accounts,
+  });
+  const auth = new AuthService({
+    db: tenantDb,
+    accounts,
+    sessions,
+    memberships,
+    cashiers: businessAccess,
+    hasher,
+    accessTokens: new AccessTokens(env.JWT_ACCESS_SECRET),
+    logger,
+  });
+  const pinRepository = new PinRepository();
+  const members = new MembersService({
+    db: tenantDb,
+    access: businessAccess,
+    memberships: membershipRepository,
+    pins: pinRepository,
+    stores: storeRepository,
+    sessions,
+    audit,
+  });
+  const pins = new PinsService({
+    db: tenantDb,
+    access: businessAccess,
+    pins: pinRepository,
+    memberships: membershipRepository,
+    accounts,
+    sessions,
+    hasher,
+    audit,
+    logger,
   });
   const businesses = new BusinessesService({
     db: tenantDb,
@@ -185,6 +209,7 @@ export function createServices({
       ...authRoutes(auth),
       ...passwordResetRoutes(passwordReset),
       ...invitationRoutes(invitations, acceptance),
+      ...memberRoutes(members, pins),
       ...platformRoutes(platform),
       ...businessRoutes(businesses),
       ...storeRoutes(stores),

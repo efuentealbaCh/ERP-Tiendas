@@ -3,6 +3,7 @@ import { apiError } from '../../http/api-error';
 import type { TenantDb, Tx } from '../../infra/database/tenant-db';
 import type {
   ActiveOwner,
+  MemberRecord,
   Membership,
   MembershipGrant,
   MembershipRepository,
@@ -30,6 +31,15 @@ export class MembershipsService {
     membershipId: string,
   ): Promise<Membership | null> {
     return this.repository.findActiveById(tx, businessId, membershipId);
+  }
+
+  /** La membresía con ese id, activa o no, en la transacción del negocio. */
+  findRecord(
+    tx: Tx,
+    businessId: string,
+    membershipId: string,
+  ): Promise<MemberRecord | null> {
+    return this.repository.findRecord(tx, businessId, membershipId);
   }
 
   /** Si con ese correo ya hay alguien activo en el negocio. */

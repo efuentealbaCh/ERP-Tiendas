@@ -853,10 +853,10 @@ describe('password change', () => {
 
     expect(reply.status).toBe(403);
     expect(reply.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
-    // Hasta T1.10 no se puede describir al cajero: se cierra en vez de mentir.
+    // La sesión se sigue describiendo, ahora como el cajero.
     await expect(client.me()).resolves.toMatchObject({
-      status: 403,
-      body: { code: 'CASHIER_SWITCH_REQUIRED' },
+      status: 200,
+      body: { acting: { membershipId, valid: true } },
     });
     expect((await client.logout()).status).toBe(204);
   });

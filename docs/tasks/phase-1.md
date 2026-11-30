@@ -99,10 +99,13 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
   - Listo cuando: pasan las pruebas de aislamiento, incluido un local de otro negocio.
   - Hecho: la política `business` ya se registra (`http/routes.ts` y `modules/businesses/business-access.service.ts`), con `GET`/`PATCH` del negocio, `GET`/`POST`/`PATCH` de locales y la lectura de la auditoría con filtros y cursor. Cada escritura bloquea la fila del negocio, repite los controles de acceso y audita en la misma transacción. Sin migraciones. Diferencias y pendientes: [diseño, sección 8.1](../design/phase-1.md#81-implementado-en-t18-y-t111). No se corrió el humo.
   - Para las tareas siguientes: una ruta de negocio declara `business`, toma el acceso con `businessOf(context)` y escribe dentro de `BusinessAccessService.write`; sus repositorios filtran por `business_id`. Las pruebas usan `test/support/business-api.ts`.
-- [ ] **T1.9 Miembros y roles.** El dueño invita, cambia y desactiva empleados, con roles y locales. El administrador no toca a los dueños.
+- [x] **T1.9 Miembros y roles.** El dueño invita, cambia y desactiva empleados, con roles y locales. El administrador no toca a los dueños.
   - Listo cuando: dos cambios simultáneos no pueden dejar el negocio sin dueño y nadie puede asignarse más permisos.
-- [ ] **T1.10 PIN.** Por miembro y local: cambiar de cajero y, desde la fase 4, autorizar descuentos y devoluciones.
+  - Hecho: `GET` y `PATCH` de miembros en `modules/members/`, con el negocio bloqueado. `members.int-spec.ts` prueba el aislamiento por ruta, las reglas del administrador, `MEMBER_SELF_CHANGE` y las carreras entre dos dueños. Sin migraciones. Diferencias: [diseño, sección 8.2](../design/phase-1.md#82-implementado-en-t19-y-t110). No se corrió el humo.
+- [x] **T1.10 PIN.** Por miembro y local: cambiar de cajero y, desde la fase 4, autorizar descuentos y devoluciones.
   - Listo cuando: se bloquea tras 5 intentos y no reemplaza la clave de la cuenta.
+  - Hecho: fijar el PIN propio, restablecer, listar cajeros y cambiar de cajero; `/auth/me` describe al cajero. `cashiers.int-spec.ts` prueba el aislamiento por ruta y el bloqueo con 8 intentos simultáneos. La pantalla llega con `/caja` en la fase 4; autorizar descuentos con PIN, también. Diferencias: [diseño, sección 8.2](../design/phase-1.md#82-implementado-en-t19-y-t110). No se corrió el humo.
+  - Para las tareas siguientes: T1.12 conecta `/equipo` y `/cuenta`. Con `acting`, la web decide con `acting.roles` y `acting.valid`.
 - [x] **T1.11 Módulos.** `MODULE_DISABLED` en las rutas de un módulo apagado.
   - Listo cuando: se prueba con un módulo activado y uno apagado.
   - Hecho: `PUT /businesses/:businessId/modules/:module` (solo el dueño; repetirlo no registra nada) y `MODULE_DISABLED` con `details.module` para las rutas que declaren `module`. Todavía no hay rutas de un módulo: se prueba con rutas que solo existen en `business-policy.int-spec.ts`.

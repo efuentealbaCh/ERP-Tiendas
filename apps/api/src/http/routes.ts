@@ -17,6 +17,7 @@ import { apiError } from './api-error';
 import { assertJsonContent, assertSameOrigin } from './csrf';
 import { normalizeEmail } from './email';
 import {
+  FAIL_CLOSED_LIMITS,
   LIMITS,
   type LimitName,
   type LimitSubject,
@@ -31,6 +32,13 @@ export interface BusinessRequirement {
   readonly store?: true;
   /** Solo la ruta que edita el local: puede escribir aunque esté inactivo. */
   readonly allowInactiveStore?: true;
+  /**
+   * Solo listar cajeros y cambiar de cajero (decisión D5): quien abrió la sesión
+   * o, con un cajero activo (aunque ya no sirva), el local del dispositivo. El
+   * local debe estar activo y se permite con el negocio suspendido, porque no
+   * cambia datos del negocio.
+   */
+  readonly cashierSwitch?: true;
   readonly module?: ModuleKey;
   /** Además exige la cuenta, no un cajero activo. */
   readonly account?: true;
@@ -59,7 +67,7 @@ export interface SessionIdentity {
   readonly name: string;
   readonly email: string;
   readonly isPlatformAdmin: boolean;
-  /** Cajero activo en el dispositivo, o `null` (T1.10 lo fija). */
+  /** Cajero activo en el dispositivo, o `null`. */
   readonly acting: ActingScope | null;
 }
 
@@ -68,6 +76,9 @@ export interface ActingScope {
   readonly businessId: string;
   readonly storeId: string;
   readonly membershipId: string;
+  readonly since: Date;
+  /** Se desactivó su membresía: no vuelve a servir sin otro PIN. */
+  readonly voided: boolean;
 }
 
 /** Lo que una solicitud pide hacer en un negocio. Los ids llegan sin validar. */
@@ -161,6 +172,7 @@ const BUSINESS_REQUIREMENTS: Readonly<
   action: isAction,
   store: (value) => value === true,
   allowInactiveStore: (value) => value === true,
+  cashierSwitch: (value) => value === true,
   module: (value) => (MODULE_KEYS as readonly unknown[]).includes(value),
   account: (value) => value === true,
 };
@@ -184,11 +196,12 @@ function matchesBusinessPath(path: string, policy: object): boolean {
   const underBusiness =
     path === BUSINESS_PATH || path.startsWith(`${BUSINESS_PATH}/`);
   if (!('business' in policy)) return !underBusiness;
-  const { store, allowInactiveStore } = policy.business as BusinessRequirement;
+  const { store, allowInactiveStore, cashierSwitch } =
+    policy.business as BusinessRequirement;
   return (
     underBusiness &&
     /\/:storeId(\/|$)/.test(path) === (store === true) &&
-    (store === true || !allowInactiveStore)
+    (store === true || (!allowInactiveStore && !cashierSwitch))
   );
 }
 
@@ -232,9 +245,9 @@ const CHANGES_STATE: ReadonlySet<Route['method']> = new Set([
 function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
   const { policy, method, path } = route;
   const limit = policy.limit ?? 'default';
-  // Sin contador no se puede frenar a quien prueba claves: las rutas de acceso
-  // se cierran; las demás siguen atendiendo.
-  const failClosed = path.startsWith('/auth/');
+  // Sin contador no se puede frenar a quien prueba claves o PIN: las rutas de
+  // acceso y de PIN se cierran; las demás siguen atendiendo.
+  const failClosed = path.startsWith('/auth/') || FAIL_CLOSED_LIMITS.has(limit);
   const changesState = CHANGES_STATE.has(method);
 
   const throttle = async (
@@ -310,6 +323,7 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
         await throttle(response, 'business', business.businessId);
       }
       await throttle(response, 'user', session.userId);
+      await throttle(response, 'session', session.sessionId);
     }
     next();
   };
