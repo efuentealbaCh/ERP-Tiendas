@@ -61,6 +61,41 @@ pnpm stack:down  # detiene los contenedores y conserva los datos
 - Usa `stack:down` para detenerlo: con `compose.dev.yaml`, las apps quedan en un perfil inactivo y `infra:down` no las detiene.
 - Después de actualizar a esta versión, el próximo `pnpm infra:up` recrea los contenedores en las redes nuevas; los volúmenes y sus datos se conservan. La red anterior (`erp-tiendas_default`) queda sin uso y se puede borrar con `docker network rm erp-tiendas_default`.
 
+## Prueba de humo
+
+Con el stack de producción local arriba (`stack:up` y, con volúmenes nuevos, `stack:init`):
+
+```bash
+pnpm smoke                          # contra https://localhost, con las pruebas de escritura
+pnpm smoke --read-only              # no cambia nada
+pnpm smoke https://erp.example.cl   # otro destino: solo lectura
+SMOKE_DOCKER=required pnpm smoke https://erp.example.cl   # en el VPS
+```
+
+- Comprueba que cada servicio esté sano y `migrate` haya terminado bien; que solo Caddy publique puertos; que los roles de la base no sean superusuarios ni tengan `BYPASSRLS`, que `erp_app` y `erp_platform` no sean dueños de nada y que toda tabla con `business_id` tenga RLS forzada con política; la redirección a HTTPS, la web, `/healthz` y `/api/health`; que S3 rechace pedidos anónimos y que `media.` no entregue el bucket privado.
+- Las pruebas de escritura suben y descargan objetos con URL firmadas (y los borran) y encolan un ping en los workers (y lo eliminan). Nunca crean usuarios ni envían correos. En Valkey quedan las claves propias de la cola `system-ping` (contador, metadatos y eventos). Solo se activan solas si la URL **y** el stack son `localhost`; en otro destino hay que pedirlas con `--allow-writes` y ejecutar en el equipo del stack.
+- Termina con código 1 si algo falla (2 si el uso es incorrecto) y no imprime secretos.
+- Las comprobaciones de contenedores, base y buckets necesitan Docker y el stack en el mismo equipo. En `localhost` son obligatorias. En otro destino aparecen como `skip` si no se pueden hacer: en el VPS usa `SMOKE_DOCKER=required` para que eso sea un fallo. Con otro destino también falla si encuentra un contenedor de Mailpit, y el certificado TLS debe ser válido.
+- Las demás variables están al comienzo de [infra/scripts/smoke.sh](infra/scripts/smoke.sh).
+
+## Respaldos y restauración
+
+```bash
+pnpm backup                    # pg_dump -Fc del stack en marcha, en ./backups
+pnpm restore <archivo>         # lo verifica en un PostgreSQL aislado; no toca la base en uso
+pnpm restore <archivo> --keep  # igual, y lo deja arriba para revisarlo (muestra cómo borrarlo)
+pnpm restore <archivo> --overwrite-live=<proyecto>/<base>   # reemplaza la base en uso
+```
+
+- **Qué se respalda:** solo la base de PostgreSQL. **Los objetos de Garage (fotos, logos y PDF) todavía no tienen respaldo**: si se pierde el volumen, se pierden. Tampoco se respaldan las colas de Valkey ni los roles y sus claves: el primer arranque de PostgreSQL crea los roles con las claves del `.env`, así que **guarda también el `.env`** (cifrado).
+- Un respaldo recibe su nombre final solo si `pg_dump` terminó bien y `pg_restore` pudo leer el archivo completo; si algo falla, el comando termina con error y no deja un archivo que parezca válido. Junto a cada uno queda su `.sha256`. Si el proceso se mata a la fuerza (`kill -9`, corte de energía) puede quedar un archivo oculto `.partial`, que se puede borrar.
+- **Retención**, después de cada respaldo exitoso: el último de cada uno de los 7 días más recientes que tengan respaldo, más el último de cada una de las 4 semanas anteriores a esos días. Solo borra archivos del mismo proyecto de Compose y la misma base. Días y semanas se cuentan en UTC.
+- La carpeta `./backups` está en `.gitignore`; `BACKUP_DIR` la cambia (una carpeta que ya existía conserva sus permisos). En Linux, `./backups` queda en `700` y los archivos en `600`; Windows ignora esos permisos. Contienen los datos de todos los negocios: guarda una copia **cifrada fuera del VPS** (ningún script la hace todavía).
+- Cron en el VPS: `15 3 * * * cd /srv/erp-tiendas && sh infra/scripts/backup.sh >>/var/log/erp-backup.log 2>&1`.
+- Restaurar sin `--overwrite-live` es la forma de **probar un respaldo**: crea un proyecto de Compose temporal con los roles de `infra/postgres/init/`, restaura, comprueba roles, dueños, permisos de la base y RLS, muestra las filas por tabla y lo borra.
+- `--overwrite-live` hace primero esa verificación y exige el nombre exacto del proyecto y la base. Antes hay que detener las apps (`docker compose -f compose.yaml -f compose.prod.yaml stop api workers`, y `pnpm dev` si está corriendo). La base anterior no se borra: queda renombrada como `<base>_before_restore_<fecha>` (ocupa disco hasta que la elimines) y, si la restauración falla, vuelve sola. Si el equipo se apaga a mitad, esa base sigue ahí y hay que renombrarla a mano.
+- En un servidor nuevo: copia el `.env`, levanta solo `postgres` (con el volumen vacío) y usa `--overwrite-live`.
+
 ## Calidad
 
 Comandos disponibles hoy:
@@ -74,7 +109,7 @@ pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar 
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
 
-Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, humo y despliegue) se crean en las tareas que los necesitan.
+Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, datos de demostración y despliegue) se crean en las tareas que los necesitan.
 
 ## Integración continua
 
