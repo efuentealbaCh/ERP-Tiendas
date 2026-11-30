@@ -474,6 +474,18 @@ Una preocupación por archivo; cada tabla con su política y sus permisos en la 
 
 T1.4 y T1.5 corren en paralelo: si T1.5 necesita una columna nueva, va en una migración posterior a 0011 (los números no se reordenan).
 
+**Implementado en T1.3 (0002 a 0010):** como la sección 3. Precisiones, ninguna cambia una decisión:
+
+- `business_modules` lleva además `created_at`, por la convención de la sección 3.1 (su tabla no la listaba); `updated_by_user_id` admite nulo.
+- Las restricciones que la api tendrá que traducir a un código tienen nombre estable: `users_email_key`, `stores_business_id_name_key_key` (`STORE_NAME_TAKEN`), `invitations_open_email_key` (`INVITATION_PENDING`), `memberships_business_id_user_id_key` (`ALREADY_MEMBER`).
+- `apps/api/src/infra/database/access-tables.int-spec.ts` compara los permisos columna por columna y la lista de políticas con la sección 3: una migración que cambie algo de estas tablas actualiza también esa prueba.
+
+**Por resolver en T1.6** (se detectó al implementar; el esquema quedó como está aprobado):
+
+- `invitations.invited_by_user_id` es `NOT NULL`, pero `pnpm business:create <name> <owner-email>` corre sin una persona ingresada. Hay que decidir si el comando identifica a un operador existente (por ejemplo, con una opción) o si una migración posterior admite nulo en las invitaciones de la plataforma.
+- `users.name` es obligatorio y `pnpm platform:create <email>` solo recibe el correo: el comando necesita un nombre provisorio, que la activación reemplaza.
+- `erp_platform` solo ve membresías de dueño, así que al reinvitar no puede saber si el correo ya es miembro con otro rol. La aceptación lo rechaza con `ALREADY_MEMBER` (sección 7.2): en un negocio sin dueño activo, esa persona no podría pasar a dueño por esta vía.
+
 ---
 
 ## 5. `TenantDb` y contextos de base de datos (T1.2)
@@ -826,7 +838,7 @@ Dependencias nuevas que hay que aprobar en su tarea (ninguna se agrega en T1.0):
 
 **Sin verificar** (cada tarea lo comprueba):
 
-- `SELECT … FOR NO KEY UPDATE` sobre `businesses` por `erp_app` con permiso de `UPDATE` solo por columnas (T1.9).
+- ~~`SELECT … FOR NO KEY UPDATE` sobre `businesses` por `erp_app` con permiso de `UPDATE` solo por columnas (T1.9).~~ **Verificado en T1.3:** en el contexto del negocio bloquea la fila (otra transacción con `NOWAIT` falla); con otro negocio o sin contexto no devuelve filas.
 - Cookies `Secure` en `http://localhost` con Safari; que el proxy de Nitro conserve `Origin` y agregue `X-Forwarded-For` (T1.5).
 - `argon2` en la imagen Alpine y su tiempo con 19 MiB en el VPS (T1.5).
 - CSP con TanStack Start (*nonce* en scripts en línea) (T1.12).

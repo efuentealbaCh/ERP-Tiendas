@@ -9,8 +9,10 @@
  * 3. En el contexto del negocio A no se leen, cambian ni insertan filas de B.
  * 4. `erp_app` no tiene `BYPASSRLS` ni es dueño de nada.
  *
- * Mientras no haya tablas de negocio (T1.3), las pruebas 2 y 3 usan `rls_probe`,
- * creada aquí con la política de siempre.
+ * La prueba 1 recorre las tablas reales de las migraciones. Las pruebas 2 y 3
+ * usan `rls_probe`, creada aquí con la política de siempre, para probar el
+ * mecanismo sin depender de ningún modelo; las tablas reales se prueban en
+ * `access-tables.int-spec.ts`.
  */
 import { Pool } from 'pg';
 import { captureLogger } from '../../../test/support/capture-logger';
@@ -121,15 +123,17 @@ describe('1. tenancy guard (as erp_app)', () => {
       ],
       [
         'businesses, which has no business_id',
-        'CREATE TABLE businesses (id uuid PRIMARY KEY)',
-        'public.businesses: row-level security is not enabled, not forced, without a policy',
+        'ALTER TABLE businesses NO FORCE ROW LEVEL SECURITY',
+        'public.businesses: row-level security is not forced',
       ],
     ] as const;
 
     afterEach(async () => {
       await postgres.as('erp_owner', (client) =>
         client.query(
-          'DROP TABLE IF EXISTS t_open, businesses; DROP SCHEMA IF EXISTS other CASCADE',
+          `ALTER TABLE businesses FORCE ROW LEVEL SECURITY;
+           DROP TABLE IF EXISTS t_open;
+           DROP SCHEMA IF EXISTS other CASCADE`,
         ),
       );
     });

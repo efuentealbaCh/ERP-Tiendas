@@ -1,8 +1,8 @@
 /**
  * `infra/scripts/sql/verify-database.sql` (humo y restauración) contra una base
  * creada como en producción: `infra/postgres/init` y las migraciones del
- * repositorio. Mientras no existan las tablas de la fase 1 (T1.3, T1.4), se
- * crean aquí versiones mínimas con los permisos y políticas del diseño.
+ * repositorio. Mientras no exista `audit_log` (T1.4), se crea aquí una versión
+ * mínima con los permisos, políticas y triggers del diseño.
  *
  * Cada caso rompe una regla dentro de una transacción que se deshace, así que
  * los casos no se afectan entre sí.
@@ -20,33 +20,8 @@ const VERIFY_SQL = readFileSync(
 
 const CTX = "nullif(current_setting('app.business_id', true), '')::uuid";
 
-/** Tablas de la fase 1 reducidas a lo que miran las comprobaciones. */
-const PHASE_1_TABLES = `
-  CREATE TABLE users (
-    id uuid PRIMARY KEY, email text NOT NULL,
-    is_platform_admin boolean NOT NULL DEFAULT false,
-    active boolean NOT NULL DEFAULT true);
-  GRANT SELECT, INSERT (id, email), UPDATE (email) ON users TO erp_app;
-  GRANT SELECT, INSERT (id, email, is_platform_admin), UPDATE (is_platform_admin, active)
-    ON users TO erp_platform;
-
-  CREATE TABLE businesses (
-    id uuid PRIMARY KEY, name text NOT NULL,
-    status text NOT NULL DEFAULT 'active');
-  ALTER TABLE businesses ENABLE ROW LEVEL SECURITY;
-  ALTER TABLE businesses FORCE ROW LEVEL SECURITY;
-  CREATE POLICY tenant_isolation ON businesses TO erp_app USING (id = ${CTX});
-  CREATE POLICY platform_all ON businesses TO erp_platform USING (true) WITH CHECK (true);
-  GRANT SELECT, UPDATE (name) ON businesses TO erp_app;
-  GRANT SELECT, INSERT (id, name), UPDATE (status) ON businesses TO erp_platform;
-
-  CREATE TABLE stores (id uuid PRIMARY KEY, business_id uuid NOT NULL);
-  ALTER TABLE stores ENABLE ROW LEVEL SECURITY;
-  ALTER TABLE stores FORCE ROW LEVEL SECURITY;
-  CREATE POLICY tenant_isolation ON stores TO erp_app
-    USING (business_id = ${CTX}) WITH CHECK (business_id = ${CTX});
-  GRANT SELECT, INSERT, UPDATE ON stores TO erp_app;
-
+/** `audit_log` reducida a lo que miran las comprobaciones. */
+const AUDIT_LOG = `
   CREATE TABLE audit_log (id uuid PRIMARY KEY, business_id uuid);
   ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
   ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
@@ -72,7 +47,7 @@ beforeAll(async () => {
     connectionString: postgres.url('erp_owner'),
     logger: captureLogger().logger,
   });
-  await postgres.as('erp_owner', (client) => client.query(PHASE_1_TABLES));
+  await postgres.as('erp_owner', (client) => client.query(AUDIT_LOG));
 });
 
 afterAll(async () => {
@@ -195,9 +170,9 @@ describe.each([
   ],
   [
     'a tenant table without RLS',
-    'CREATE TABLE member_pins (business_id uuid)',
+    'CREATE TABLE future_table (business_id uuid)',
     [
-      'tenant table public.member_pins: row-level security is not enabled, not forced, without a policy',
+      'tenant table public.future_table: row-level security is not enabled, not forced, without a policy',
     ],
   ],
   // 6. Funciones SECURITY DEFINER: la lista permitida está vacía (D1-B).
@@ -272,13 +247,13 @@ describe.each([
   ],
   [
     'INSERT on a future table for erp_platform',
-    `CREATE TABLE member_pins (business_id uuid);
-     ALTER TABLE member_pins ENABLE ROW LEVEL SECURITY;
-     ALTER TABLE member_pins FORCE ROW LEVEL SECURITY;
-     CREATE POLICY tenant_isolation ON member_pins TO erp_app USING (business_id = ${CTX});
-     GRANT INSERT ON member_pins TO erp_platform`,
+    `CREATE TABLE future_table (business_id uuid);
+     ALTER TABLE future_table ENABLE ROW LEVEL SECURITY;
+     ALTER TABLE future_table FORCE ROW LEVEL SECURITY;
+     CREATE POLICY tenant_isolation ON future_table TO erp_app USING (business_id = ${CTX});
+     GRANT INSERT ON future_table TO erp_platform`,
     [
-      'role erp_platform has INSERT on public.member_pins, outside its allow-list',
+      'role erp_platform has INSERT on public.future_table, outside its allow-list',
     ],
   ],
 ] as const)('reports %s', (_case, setup, expected) => {

@@ -33,9 +33,15 @@ afterEach(async () => {
   // Base como recién creada para la prueba siguiente.
   await postgres.as('postgres', async (client) => {
     await client.query('DROP SCHEMA IF EXISTS erp_migrations CASCADE');
-    await client.query(
-      'DROP TABLE IF EXISTS public.widgets, public.gadgets, public.things, public.businesses CASCADE',
-    );
+    // Las de las pruebas y las de las migraciones del repositorio.
+    await client.query(`
+      DO $$
+      DECLARE name text;
+      BEGIN
+        FOR name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+          EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', name);
+        END LOOP;
+      END $$`);
   });
 });
 
@@ -408,6 +414,13 @@ describe('migrations of the repository', () => {
 
     expect(await defaultGrants()).toEqual([]);
     expect(await privilegesOnNewObjects()).toEqual(CLOSED);
+    // Las tablas posteriores a 0001 tampoco heredan los permisos antiguos.
+    expect(
+      await scalar(`SELECT ARRAY[
+        has_table_privilege('erp_app', 'users', 'DELETE'),
+        has_table_privilege('erp_app', 'stores', 'DELETE'),
+        has_any_column_privilege('erp_platform', 'stores', 'SELECT')]`),
+    ).toEqual([false, false, false]);
   });
 });
 
