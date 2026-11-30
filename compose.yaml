@@ -1,11 +1,10 @@
 # Base services. Use it together with compose.dev.yaml (local development) or,
 # from task T0.7, with compose.prod.yaml. No ports are published here.
 #
-# The project name is "erp-tiendas-v2" on purpose: the previous implementation of
-# this ERP used the Compose project "erp-tiendas", and its volumes (PostgreSQL 15
-# data) may still exist on a development machine. A different name keeps this
-# stack from ever attaching to them.
-name: erp-tiendas-v2
+# The previous implementation used this same project name. On a machine that ran
+# it, remove its containers and volumes first (back them up if the data matters):
+# PostgreSQL 18 must start on a new volume.
+name: erp-tiendas
 
 services:
   postgres:

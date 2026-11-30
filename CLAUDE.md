@@ -523,7 +523,7 @@ pnpm stack:down
 DEPLOY_HOST=user@vps sh infra/scripts/deploy.sh <git-sha>   # checkout → pull → up --wait → smoke
 ```
 
-Dev and local-prod stacks share the compose project `erp-tiendas-v2` (`name:` in `compose.yaml`), so they share volumes but must not run at the same time. It is not `erp-tiendas` because the previous implementation used that name, and a machine that ran it may still hold its volumes (PostgreSQL 15 data), which this stack must never attach to; `COMPOSE_PROJECT_NAME` overrides it for throwaway runs. On Windows run `env:init` and `infra:init` from Git Bash (they need `sh`). Mailpit UI in dev: `http://localhost:8025`.
+Dev and local-prod stacks share the compose project `erp-tiendas` (`name:` in `compose.yaml`), so they share volumes but must not run at the same time; `COMPOSE_PROJECT_NAME` overrides it for throwaway runs. The previous implementation used the same name: on a machine that ran it, remove its containers and volumes first. On Windows run `env:init` and `infra:init` from Git Bash (they need `sh`). Mailpit UI in dev: `http://localhost:8025`.
 
 ---
 

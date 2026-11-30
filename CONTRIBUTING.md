@@ -33,7 +33,7 @@ pnpm infra:down # detiene los contenedores y conserva los datos
 La plantilla de interfaz todavía no usa la infraestructura: para verla basta con `pnpm install` y `pnpm dev`.
 
 - Los puertos solo escuchan en `127.0.0.1`: PostgreSQL 5432, Valkey 6379, Garage 3900 (S3) y 3902 (bucket público), Mailpit 1025 (SMTP) y [8025](http://localhost:8025) (correos). Deben estar libres.
-- El proyecto de Compose se llama `erp-tiendas-v2`. No uses `erp-tiendas`: es el de la versión anterior y sus volúmenes pueden seguir en tu equipo.
+- El proyecto de Compose se llama `erp-tiendas`, igual que el de la versión anterior. Si la ejecutaste en tu equipo, respalda lo que necesites y elimina antes sus contenedores y volúmenes.
 - Los volúmenes guardan las claves con las que se crearon. **No borres `.env` si quieres conservar los datos**: con claves nuevas, los volúmenes antiguos dejan de aceptar las conexiones.
 - Los roles de la base se crean solo en el primer arranque (volumen vacío). Si cambias `infra/postgres/init/`, o ese primer arranque falla (PostgreSQL queda `unhealthy`), hay que recrear los volúmenes. Para borrar **todos los datos locales** de este proyecto: `docker compose -f compose.yaml -f compose.dev.yaml down -v`.
 - Para probar desde cero sin tocar tus datos, detén tu entorno (`pnpm infra:down`) y usa otro nombre de proyecto: `export COMPOSE_PROJECT_NAME=erp-prueba` antes de `infra:up` e `infra:init`. Al terminar, `down -v` en esa misma terminal borra solo ese proyecto.
