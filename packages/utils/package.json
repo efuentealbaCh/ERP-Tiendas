@@ -16,7 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json && tsc -p cjs-check/tsconfig.json --noEmit",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
     "check:cjs": "tsc -p cjs-check/tsconfig.json && node cjs-check/dist/consumer.cjs"
   },
   "dependencies": {

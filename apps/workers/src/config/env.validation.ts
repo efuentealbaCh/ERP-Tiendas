@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Variables que los workers usan hoy. Cada procesador que se agregue declara
  * aquí las suyas (SMTP, S3, VAPID…); las demás del entorno se ignoran.
  */
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   VALKEY_URL: z.url({ protocol: /^rediss?$/ }),
   HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(3001),

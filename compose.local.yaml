@@ -7,6 +7,8 @@ services:
       # Fixed here, so a .env made for a real domain cannot make this machine ask
       # Let's Encrypt for its certificates.
       DOMAIN: localhost
+      # No HSTS on localhost: it would also force HTTPS on http://localhost:3100.
+      HSTS_MAX_AGE: '0'
 
   web:
     build:
@@ -29,6 +31,7 @@ services:
   # Publishes no ports: in this stack only Caddy does.
   mailpit:
     image: axllent/mailpit:v1.31.4
+    security_opt: ['no-new-privileges:true']
     networks: [backend]
     restart: unless-stopped
     logging:

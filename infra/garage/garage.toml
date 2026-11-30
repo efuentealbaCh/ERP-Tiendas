@@ -7,7 +7,7 @@ data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"
 replication_factor = 1
 
-rpc_bind_addr = "0.0.0.0:3901"
+rpc_bind_addr = "127.0.0.1:3901"
 # Only the local CLI talks RPC while there is a single node.
 rpc_public_addr = "127.0.0.1:3901"
 
@@ -26,6 +26,7 @@ bind_addr = "0.0.0.0:3902"
 root_domain = ".web.garage.localhost"
 index = "index.html"
 
-# Never published outside the Docker network.
+# Only inside this container: nothing uses it from the network, and /metrics
+# would answer without authentication.
 [admin]
-api_bind_addr = "0.0.0.0:3903"
+api_bind_addr = "127.0.0.1:3903"

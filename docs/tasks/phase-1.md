@@ -18,6 +18,18 @@ Pendiente, sin bloquear el inicio: segundo factor para operador y dueños (antes
 - `erp_app` recibe por defecto lectura y escritura en toda tabla nueva de `public`. La migración de `audit_log` debe quitarle `UPDATE` y `DELETE`, y la tabla de control de migraciones no debe quedar a su alcance.
 - Las funciones que use `erp_platform` necesitan `GRANT EXECUTE` explícito.
 
+## Pendiente de la auditoría de seguridad de la fase 0
+
+Antes de usuarios reales. Cada punto va en la tarea indicada.
+
+- [ ] (T1.2) Quitar de `01-roles.sh` el `GRANT EXECUTE` por defecto sobre funciones a `erp_app`: hoy alcanzaría también a funciones `SECURITY DEFINER` futuras. Dar permisos función por función y fijar `search_path` en las `SECURITY DEFINER`. En un entorno ya creado, requiere una migración o recrear el volumen.
+- [ ] (T1.2) Ampliar `verify-database.sql`: `erp_app` sin `TRUNCATE`, `REFERENCES` ni `TRIGGER`; sin acceso a `erp_migrations`; `audit_log` sin `UPDATE` ni `DELETE`; políticas `TO erp_app` con `nullif`; lista permitida de funciones `SECURITY DEFINER`.
+- [ ] (T1.5) `trust proxy` con un salto, comprobación de `Origin` y límites de solicitudes, incluido `/api/health` (público: consulta dos dependencias y registra un aviso por llamada cuando fallan).
+- [ ] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP.
+- [ ] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local.
+- [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
+- [ ] (Antes del primer despliegue) Auditoría de dependencias en CI y despliegue de imágenes por digest.
+
 ## Tareas
 
 | Tarea | Depende de | Persona |

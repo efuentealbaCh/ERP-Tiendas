@@ -349,6 +349,27 @@ else
 	pass '/api/health answers 200'
 fi
 
+# expect_header <name> <url> <header name> <extended regex the value must match>
+expect_header() {
+	# No -o /dev/null: with MSYS_NO_PATHCONV the Windows curl cannot open it.
+	if ! response=$(request -D - "$2" 2>/dev/null); then
+		flunk "$1" 'the request failed'
+		return
+	fi
+	# Only the header block: it ends at the first empty line.
+	headers=$(printf '%s\n' "$response" | tr -d '\r' | sed '/^$/q')
+	if printf '%s\n' "$headers" | grep -qiE "^$3: *$4\$"; then
+		pass "$1"
+	else
+		flunk "$1" "missing or unexpected $3 header"
+	fi
+}
+
+expect_header 'sends Strict-Transport-Security' "$base_url/ingresar" Strict-Transport-Security 'max-age=[0-9]+'
+expect_header 'sends X-Content-Type-Options' "$base_url/ingresar" X-Content-Type-Options 'nosniff'
+expect_header 'sends Referrer-Policy' "$base_url/ingresar" Referrer-Policy 'strict-origin-when-cross-origin'
+expect_header 'forbids framing' "$base_url/ingresar" X-Frame-Options 'DENY'
+
 # A key that cannot exist: the answers must not depend on any real object.
 probe="smoke-probe-$$-$(date +%s)"
 expect_status 'S3 denies an anonymous request to its root' 403 "$s3_url/"

@@ -33,7 +33,12 @@ export function serializeError(error: unknown): Record<string, unknown> {
 /** Logger JSON a stdout. Los errores se registran en la propiedad `err`. */
 export function createLogger(destination?: DestinationStream): Logger {
   return pino(
-    { base: { service: 'workers' }, serializers: { err: serializeError } },
+    {
+      base: { service: 'workers' },
+      serializers: { err: serializeError },
+      formatters: { level: (label) => ({ level: label }) },
+      timestamp: pino.stdTimeFunctions.isoTime,
+    },
     destination,
   );
 }

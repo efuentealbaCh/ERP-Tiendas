@@ -250,7 +250,7 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 │   ├── docker/               # backend.Dockerfile (api + workers, ARG APP), web.Dockerfile
 │   ├── garage/garage.toml
 │   ├── postgres/init/        # First boot: roles erp_owner / erp_app / erp_platform, default privileges, extensions
-│   └── scripts/              # env-init, garage-init, smoke, deploy, backup
+│   └── scripts/              # env-init, garage-init, smoke, backup, restore (deploy: not written yet), lib, sql/
 ├── .github/workflows/ci.yml  # Tests on every push/PR; images to GHCR from main
 ├── compose.yaml              # Base: all services except Mailpit
 ├── compose.dev.yaml          # Dev overrides: ports on 127.0.0.1, mailpit
@@ -408,6 +408,9 @@ workers ──(@socket.io/redis-emitter)─────────────�
 ```
 {$DOMAIN} {
 	encode zstd gzip
+
+	# Security headers: HSTS (max-age=0 on the local release gate), nosniff,
+	# Referrer-Policy and X-Frame-Options DENY; see infra/caddy/Caddyfile.
 
 	handle /api/* {
 		reverse_proxy api:3000

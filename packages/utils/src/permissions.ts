@@ -1,13 +1,6 @@
-import type { Role } from '@app/types';
+import { ROLES, type Role } from '@app/types';
 
-const ALL: readonly Role[] = [
-  'owner',
-  'manager',
-  'cashier',
-  'stock',
-  'reception',
-  'professional',
-];
+const ALL: readonly Role[] = ROLES;
 const LEADERS: readonly Role[] = ['owner', 'manager'];
 
 /**

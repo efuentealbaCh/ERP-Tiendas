@@ -17,13 +17,17 @@ x-app-security: &app-security
   user: node
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
+  read_only: true
+  tmpfs: [/tmp]
 
 services:
   caddy:
     image: caddy:2.11.7-alpine
+    security_opt: ['no-new-privileges:true']
     environment:
       DOMAIN: ${DOMAIN:?run pnpm env:init}
       S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:?run pnpm env:init}
+      HSTS_MAX_AGE: '31536000'
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       # Certificates and the local authority. Losing them means requesting them
@@ -144,6 +148,7 @@ services:
 
   postgres:
     image: postgres:18.7-alpine
+    security_opt: ['no-new-privileges:true']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?run pnpm env:init}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm env:init}
@@ -175,6 +180,7 @@ services:
 
   valkey:
     image: valkey/valkey:8.1.10-alpine
+    security_opt: ['no-new-privileges:true']
     # BullMQ requires noeviction; AOF keeps queued jobs across restarts.
     command:
       - valkey-server
@@ -202,6 +208,7 @@ services:
   garage:
     # The image holds only the /garage binary (no shell, no curl).
     image: dxflrs/garage:v2.4.1
+    security_opt: ['no-new-privileges:true']
     environment:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?run pnpm env:init}
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?run pnpm env:init}
