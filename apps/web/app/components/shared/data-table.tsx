@@ -30,7 +30,8 @@ export function DataTable<Row extends { id: string }>({
   emptyMessage?: string;
 }) {
   return (
-    <div className="rounded-lg border bg-card">
+    // `min-w-0`: dentro de una grilla, la tabla se desplaza y no la ensancha.
+    <div className="min-w-0 rounded-lg border bg-card">
       <Table>
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>

@@ -1,13 +1,11 @@
-# Web: guía de la plantilla de interfaz
+# Web: guía de la aplicación
 
-Base visual con **datos de ejemplo**. No llama a ninguna api ni guarda nada. Las reglas generales están en el [CLAUDE.md](../../CLAUDE.md) de la raíz.
+Las pantallas de la fase 1 usan la api. Caja, inventario, agenda, clientes e inicio todavía muestran **datos de ejemplo**: exigen ingresar y lo avisan en pantalla. Las reglas generales están en el [CLAUDE.md](../../CLAUDE.md) de la raíz.
 
 ```bash
-pnpm dev          # http://localhost:3100
+pnpm dev          # http://localhost:3100 (la api en :3000; APP_URL debe ser el origen de la web)
 pnpm build && pnpm --filter @app/web start
 ```
-
-La barra amarilla permite ver la interfaz con cada rol y con módulos encendidos o apagados.
 
 ## Estructura
 
@@ -17,8 +15,11 @@ La barra amarilla permite ver la interfaz con cada rol y con módulos encendidos
 | `app/components/ui/` | Componentes de shadcn. Se agregan con su CLI |
 | `app/components/layout/` | Menú de la aplicación y marco sin sesión |
 | `app/components/shared/` | Piezas reutilizables del ERP |
-| `app/lib/` | Lógica sin interfaz, con pruebas de vitest |
-| `app/lib/demo/` | Datos y sesión simulados. **Se borra al conectar la api** |
+| `app/components/{auth,team,settings}/` | Piezas de un área |
+| `app/hooks/` | Datos y estado de interfaz |
+| `app/lib/` | Cliente de la api, sesión, negocio activo y lógica con pruebas de vitest |
+| `app/lib/demo/` | Datos ficticios de las secciones sin conectar. **Ninguna pantalla conectada los importa** |
+| `app/start.ts` | Middleware del servidor: CSP con un nonce por solicitud |
 | `app/styles/globals.css` | Tokens del tema |
 
 `app/routeTree.gen.ts` se genera con `pnpm dev` o `pnpm build`: no se edita, pero sí se sube a git.
@@ -28,26 +29,51 @@ La barra amarilla permite ver la interfaz con cada rol y con módulos encendidos
 | Ruta | Pantalla | Render |
 | ---- | -------- | ------ |
 | `/` | Portada pública | Servidor |
-| `/ingresar`, `/invitacion` | Acceso. No hay registro público | Servidor |
-| `/plataforma` | Operador: crea negocios | Cliente |
-| `/inicio`, `/caja`, `/inventario`, `/agenda`, `/clientes`, `/equipo`, `/auditoria`, `/ajustes` | Aplicación del negocio (`routes/_app/`) | Cliente |
+| `/ingresar`, `/invitacion`, `/recuperar` | Acceso. No hay registro público. Los enlaces de correo llevan `#token=…` | Servidor |
+| `/plataforma` | Operador | Cliente |
+| `/equipo`, `/auditoria`, `/ajustes`, `/cuenta` | Aplicación del negocio (`routes/_app/`), conectada | Cliente |
+| `/inicio`, `/caja`, `/inventario`, `/agenda`, `/clientes` | Igual, con datos de ejemplo | Cliente |
 | `/healthz` | Señal de vida del contenedor | Servidor |
+
+## Sesión y api
+
+- La api se llama **solo** con `api.request()` (`lib/api.ts`). Los errores son `ApiError`: decide por `code` y muestra `message`.
+- Ante `UNAUTHENTICATED` renueva con el candado `erp-refresh` (Web Locks, entre pestañas). No renueva en `login`, `logout`, `refresh`, invitaciones ni recuperación; sí en `/auth/me` y `/auth/password`. Una solicitud que rote el token usa `sessionLock: true`.
+- Solo un 401 de la renovación cierra la sesión: con un 429, un 5xx o sin red la persona sigue dentro.
+- Una pantalla con sesión va bajo `_app/` o envuelta en `RequireSession`. `next` pasa siempre por `safeNext()`.
+- Negocio, local, roles y módulos: `useBusiness()`. Rutas: `businessPath()`. En `localStorage` solo van ids (`lib/selection.ts`). `/cuenta` usa `useOptionalBusiness()` porque el operador no tiene negocio.
+- Con un cajero activo los roles ya son los del cajero. La pantalla para cambiarlo llega con `/caja` (fase 4).
+- Con `readOnly` (negocio suspendido) los botones que escriben van deshabilitados.
 
 ## Crear una pantalla
 
 1. Crea `app/routes/_app/<ruta>.tsx`.
-2. Agrega su entrada en `app/lib/navigation.ts` (ruta, texto, permiso y módulo) y su ícono en `app-shell.tsx`. El menú y los estados «Sin acceso» y «Módulo desactivado» salen de ahí.
-3. Si necesita un permiso nuevo, agrégalo en `packages/utils/src/permissions.ts` con su prueba. **No compares nombres de rol en las pantallas.**
+2. Agrega su entrada en `app/lib/navigation.ts` (ruta, texto, permiso, módulo y `demo` si aún no usa la api) y su ícono en `app-shell.tsx`. El menú y los estados «Sin acceso», «Módulo desactivado» y «Datos de ejemplo» salen de ahí.
+3. Si necesita un permiso nuevo, agrégalo en `packages/utils/src/permissions.ts` con su prueba. **No compares nombres de rol en las pantallas** (las reglas finas del equipo están en `lib/team.ts`).
 4. Usa las piezas compartidas:
 
 | Pieza | Para qué |
 | ----- | -------- |
 | `PageHeader` | Título, bajada y acciones |
-| `DataTable` | Listados. Referencia: `inventario.tsx` |
-| `StatCard` | Indicadores |
-| `StatusBadge` | Estados. Siempre con texto, no solo color |
-| `EmptyState` | Sin datos o sin acceso |
-| `FormField` | Campos con react-hook-form y zod. Referencia: `ingresar.tsx` |
+| `DataTable` | Listados. Referencia: `equipo.tsx` |
+| `ResourceView`, `Loading`, `ErrorState` | Carga, error con reintento y contenido (`useResource`, `usePaged`) |
+| `Notice` | Éxito, aviso y error |
+| `Modal` | Ventanas (`<dialog>` del navegador) |
+| `FormField`, `SelectField`, `TextareaField`, `Checkbox`, `FieldGroup` | Campos |
+| `SubmitButton` | Envío: deshabilitado hasta hidratar y mientras envía |
+| `StatCard`, `StatusBadge`, `EmptyState` | Indicadores, estados con texto y sin datos |
+
+## Formularios
+
+react-hook-form + zod en `lib/validation.ts`, que refleja los DTO de la api. Los errores de la api van a su campo con `applyFormErrors()` (el mapa de códigos está en `lib/form-errors.ts`). Un grupo de casillas con lista de valores usa `useController` (ver `team/access-fields.tsx`): con `register` y una sola casilla el valor no es una lista.
+
+## CSP
+
+Solo en el build de producción (Vite en desarrollo inserta scripts sin nonce). `script-src 'self' 'nonce-…'`, sin `unsafe-inline` ni `unsafe-eval`. Por eso:
+
+- Sin `style={…}`, `<style>` ni librerías que inyecten estilos (el `Dialog` de Radix lo hace).
+- Zod va con `jitless` (se configura en `lib/validation.ts`): los esquemas se declaran ahí.
+- El origen de imágenes públicas sale de `VITE_APP_URL` (`media.<dominio>`), que se fija al compilar.
 
 ## Reglas
 
@@ -58,6 +84,6 @@ La barra amarilla permite ver la interfaz con cada rol y con módulos encendidos
 - Los formularios llevan `method="post"`, para que nada llegue a la URL si se envían antes de cargar la aplicación.
 - Ocultar un botón no protege nada: la api es la que autoriza.
 
-## Pendiente (no incluido en la plantilla)
+## Pendiente
 
-`lib/api.ts`, `AuthProvider`, `lib/safe-next.ts`, el cambio de negocio o local, el PIN de autorización y las pruebas de Playwright. Se construyen en las fases que los necesitan.
+Pruebas de Playwright en el repositorio (T1.13), pruebas de componentes, y el cambio de cajero y el PIN de autorización (fase 4).

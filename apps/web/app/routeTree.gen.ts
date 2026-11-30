@@ -15,11 +15,13 @@ import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as IngresarRouteImport } from './routes/ingresar'
 import { Route as InvitacionRouteImport } from './routes/invitacion'
 import { Route as PlataformaRouteImport } from './routes/plataforma'
+import { Route as RecuperarRouteImport } from './routes/recuperar'
 import { Route as AppAgendaRouteImport } from './routes/_app/agenda'
 import { Route as AppAjustesRouteImport } from './routes/_app/ajustes'
 import { Route as AppAuditoriaRouteImport } from './routes/_app/auditoria'
 import { Route as AppCajaRouteImport } from './routes/_app/caja'
 import { Route as AppClientesRouteImport } from './routes/_app/clientes'
+import { Route as AppCuentaRouteImport } from './routes/_app/cuenta'
 import { Route as AppEquipoRouteImport } from './routes/_app/equipo'
 import { Route as AppInicioRouteImport } from './routes/_app/inicio'
 import { Route as AppInventarioRouteImport } from './routes/_app/inventario'
@@ -53,6 +55,11 @@ const PlataformaRoute = PlataformaRouteImport.update({
   path: '/plataforma',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RecuperarRoute = RecuperarRouteImport.update({
+  id: '/recuperar',
+  path: '/recuperar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAgendaRoute = AppAgendaRouteImport.update({
   id: '/agenda',
   path: '/agenda',
@@ -78,6 +85,11 @@ const AppClientesRoute = AppClientesRouteImport.update({
   path: '/clientes',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCuentaRoute = AppCuentaRouteImport.update({
+  id: '/cuenta',
+  path: '/cuenta',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppEquipoRoute = AppEquipoRouteImport.update({
   id: '/equipo',
   path: '/equipo',
@@ -100,11 +112,13 @@ export interface FileRoutesByFullPath {
   '/ingresar': typeof IngresarRoute
   '/invitacion': typeof InvitacionRoute
   '/plataforma': typeof PlataformaRoute
+  '/recuperar': typeof RecuperarRoute
   '/agenda': typeof AppAgendaRoute
   '/ajustes': typeof AppAjustesRoute
   '/auditoria': typeof AppAuditoriaRoute
   '/caja': typeof AppCajaRoute
   '/clientes': typeof AppClientesRoute
+  '/cuenta': typeof AppCuentaRoute
   '/equipo': typeof AppEquipoRoute
   '/inicio': typeof AppInicioRoute
   '/inventario': typeof AppInventarioRoute
@@ -115,11 +129,13 @@ export interface FileRoutesByTo {
   '/ingresar': typeof IngresarRoute
   '/invitacion': typeof InvitacionRoute
   '/plataforma': typeof PlataformaRoute
+  '/recuperar': typeof RecuperarRoute
   '/agenda': typeof AppAgendaRoute
   '/ajustes': typeof AppAjustesRoute
   '/auditoria': typeof AppAuditoriaRoute
   '/caja': typeof AppCajaRoute
   '/clientes': typeof AppClientesRoute
+  '/cuenta': typeof AppCuentaRoute
   '/equipo': typeof AppEquipoRoute
   '/inicio': typeof AppInicioRoute
   '/inventario': typeof AppInventarioRoute
@@ -132,11 +148,13 @@ export interface FileRoutesById {
   '/ingresar': typeof IngresarRoute
   '/invitacion': typeof InvitacionRoute
   '/plataforma': typeof PlataformaRoute
+  '/recuperar': typeof RecuperarRoute
   '/_app/agenda': typeof AppAgendaRoute
   '/_app/ajustes': typeof AppAjustesRoute
   '/_app/auditoria': typeof AppAuditoriaRoute
   '/_app/caja': typeof AppCajaRoute
   '/_app/clientes': typeof AppClientesRoute
+  '/_app/cuenta': typeof AppCuentaRoute
   '/_app/equipo': typeof AppEquipoRoute
   '/_app/inicio': typeof AppInicioRoute
   '/_app/inventario': typeof AppInventarioRoute
@@ -149,11 +167,13 @@ export interface FileRouteTypes {
     | '/ingresar'
     | '/invitacion'
     | '/plataforma'
+    | '/recuperar'
     | '/agenda'
     | '/ajustes'
     | '/auditoria'
     | '/caja'
     | '/clientes'
+    | '/cuenta'
     | '/equipo'
     | '/inicio'
     | '/inventario'
@@ -164,11 +184,13 @@ export interface FileRouteTypes {
     | '/ingresar'
     | '/invitacion'
     | '/plataforma'
+    | '/recuperar'
     | '/agenda'
     | '/ajustes'
     | '/auditoria'
     | '/caja'
     | '/clientes'
+    | '/cuenta'
     | '/equipo'
     | '/inicio'
     | '/inventario'
@@ -180,11 +202,13 @@ export interface FileRouteTypes {
     | '/ingresar'
     | '/invitacion'
     | '/plataforma'
+    | '/recuperar'
     | '/_app/agenda'
     | '/_app/ajustes'
     | '/_app/auditoria'
     | '/_app/caja'
     | '/_app/clientes'
+    | '/_app/cuenta'
     | '/_app/equipo'
     | '/_app/inicio'
     | '/_app/inventario'
@@ -197,6 +221,7 @@ export interface RootRouteChildren {
   IngresarRoute: typeof IngresarRoute
   InvitacionRoute: typeof InvitacionRoute
   PlataformaRoute: typeof PlataformaRoute
+  RecuperarRoute: typeof RecuperarRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -243,6 +268,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlataformaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/recuperar': {
+      id: '/recuperar'
+      path: '/recuperar'
+      fullPath: '/recuperar'
+      preLoaderRoute: typeof RecuperarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/agenda': {
       id: '/_app/agenda'
       path: '/agenda'
@@ -278,6 +310,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppClientesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/cuenta': {
+      id: '/_app/cuenta'
+      path: '/cuenta'
+      fullPath: '/cuenta'
+      preLoaderRoute: typeof AppCuentaRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/equipo': {
       id: '/_app/equipo'
       path: '/equipo'
@@ -308,6 +347,7 @@ interface AppRouteChildren {
   AppAuditoriaRoute: typeof AppAuditoriaRoute
   AppCajaRoute: typeof AppCajaRoute
   AppClientesRoute: typeof AppClientesRoute
+  AppCuentaRoute: typeof AppCuentaRoute
   AppEquipoRoute: typeof AppEquipoRoute
   AppInicioRoute: typeof AppInicioRoute
   AppInventarioRoute: typeof AppInventarioRoute
@@ -319,6 +359,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAuditoriaRoute: AppAuditoriaRoute,
   AppCajaRoute: AppCajaRoute,
   AppClientesRoute: AppClientesRoute,
+  AppCuentaRoute: AppCuentaRoute,
   AppEquipoRoute: AppEquipoRoute,
   AppInicioRoute: AppInicioRoute,
   AppInventarioRoute: AppInventarioRoute,
@@ -333,16 +374,18 @@ const rootRouteChildren: RootRouteChildren = {
   IngresarRoute: IngresarRoute,
   InvitacionRoute: InvitacionRoute,
   PlataformaRoute: PlataformaRoute,
+  RecuperarRoute: RecuperarRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

@@ -16,20 +16,34 @@ export interface NavItem {
   action: Action;
   /** Módulo que el negocio debe tener activado. */
   module?: ModuleKey;
+  /** Todavía sin conectar: la pantalla avisa que sus datos son de ejemplo. */
+  demo?: true;
 }
 
 /** Para agregar una sección: una entrada aquí y su ruta en `routes/_app/`. */
 export const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/inicio', label: 'Inicio', action: 'dashboard.view' },
-  { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos' },
+  { to: '/inicio', label: 'Inicio', action: 'dashboard.view', demo: true },
+  { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos', demo: true },
   {
     to: '/inventario',
     label: 'Inventario',
     action: 'inventory.view',
     module: 'inventory',
+    demo: true,
   },
-  { to: '/agenda', label: 'Agenda', action: 'agenda.view', module: 'agenda' },
-  { to: '/clientes', label: 'Clientes', action: 'customers.view' },
+  {
+    to: '/agenda',
+    label: 'Agenda',
+    action: 'agenda.view',
+    module: 'agenda',
+    demo: true,
+  },
+  {
+    to: '/clientes',
+    label: 'Clientes',
+    action: 'customers.view',
+    demo: true,
+  },
   { to: '/equipo', label: 'Equipo', action: 'members.manage' },
   { to: '/auditoria', label: 'Auditoría', action: 'audit.view' },
   { to: '/ajustes', label: 'Ajustes', action: 'settings.manage' },

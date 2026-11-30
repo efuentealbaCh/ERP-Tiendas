@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { PRODUCTS } from '@/lib/demo/data';
-import { useDemoSession } from '@/lib/demo/session';
+import { useBusiness } from '@/lib/business';
 
 export const Route = createFileRoute('/_app/caja')({ component: PosPage });
 
@@ -32,7 +32,7 @@ interface Line {
  * en la fase 4 el servidor calcula todos los precios y totales.
  */
 function PosPage() {
-  const { role } = useDemoSession();
+  const { roles } = useBusiness().membership;
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
@@ -188,7 +188,7 @@ function PosPage() {
               </ul>
             )}
 
-            {hasDiscount && !can(role, 'pos.discount.authorize') && (
+            {hasDiscount && !can(roles, 'pos.discount.authorize') && (
               <p className="rounded-md bg-warning-surface p-3 text-sm text-warning">
                 Este descuento necesita el PIN de un dueño o administrador.
               </p>

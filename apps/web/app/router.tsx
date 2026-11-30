@@ -1,11 +1,21 @@
 import { createRouter } from '@tanstack/react-router';
+import {
+  createIsomorphicFn,
+  getGlobalStartContext,
+} from '@tanstack/react-start';
 import { routeTree } from './routeTree.gen';
+
+/** El nonce de la CSP de esta solicitud. El cliente lo lee de la página. */
+const cspNonce = createIsomorphicFn()
+  .server(() => getGlobalStartContext()?.nonce)
+  .client(() => undefined);
 
 export function getRouter() {
   return createRouter({
     routeTree,
     scrollRestoration: true,
     defaultNotFoundComponent: NotFound,
+    ssr: { nonce: cspNonce() },
   });
 }
 

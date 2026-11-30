@@ -25,7 +25,7 @@ Antes de usuarios reales. Cada punto va en la tarea indicada.
 - [x] (T1.2) Quitar de `01-roles.sh` el `GRANT EXECUTE` por defecto sobre funciones a `erp_app`: hoy alcanzaría también a funciones `SECURITY DEFINER` futuras. Dar permisos función por función y fijar `search_path` en las `SECURITY DEFINER`. En un entorno ya creado, requiere una migración o recrear el volumen.
 - [x] (T1.2) Ampliar `verify-database.sql`: `erp_app` sin `TRUNCATE`, `REFERENCES` ni `TRIGGER`; sin acceso a `erp_migrations`; `audit_log` sin `UPDATE` ni `DELETE`; políticas `TO erp_app` con `nullif`; lista permitida de funciones `SECURITY DEFINER`.
 - [x] (T1.5) `trust proxy` con un salto, comprobación de `Origin` y límites de solicitudes, incluido `/api/health` (público: consulta dos dependencias y registra un aviso por llamada cuando fallan).
-- [ ] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP.
+- [x] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP. Resuelto en T1.12 (ingreso real y CSP con nonce).
 - [ ] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local.
 - [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
 - [ ] (Antes del primer despliegue) Auditoría de dependencias en CI y despliegue de imágenes por digest.
@@ -109,8 +109,10 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
 - [x] **T1.11 Módulos.** `MODULE_DISABLED` en las rutas de un módulo apagado.
   - Listo cuando: se prueba con un módulo activado y uno apagado.
   - Hecho: `PUT /businesses/:businessId/modules/:module` (solo el dueño; repetirlo no registra nada) y `MODULE_DISABLED` con `details.module` para las rutas que declaren `module`. Todavía no hay rutas de un módulo: se prueba con rutas que solo existen en `business-policy.int-spec.ts`.
-- [ ] **T1.12 Pantallas.** Conectar la plantilla: `lib/api.ts`, `AuthProvider`, ingreso, invitación, plataforma, equipo, ajustes y auditoría. Se eliminan la sesión y los datos simulados de estas pantallas.
+- [x] **T1.12 Pantallas.** Conectar la plantilla: `lib/api.ts`, `AuthProvider`, ingreso, invitación, plataforma, equipo, ajustes y auditoría. Se eliminan la sesión y los datos simulados de estas pantallas.
   - Listo cuando: ninguna de esas pantallas usa `lib/demo`.
+  - Hecho: sección 12 del diseño en `apps/web` (más `/recuperar` y `/cuenta`); solo inicio, caja, inventario, agenda y clientes usan `lib/demo`, tras el ingreso y marcadas como ejemplo. CSP con un nonce por solicitud en `app/start.ts`, solo en producción: `script-src 'self' 'nonce-…'`, sin `unsafe-inline` ni `unsafe-eval`. Vitest cubre la lógica de `lib/`. Un recorrido temporal con Playwright (Chromium, fuera del repositorio) pasó contra la api y los workers reales y el build de producción, detrás de un proxy local, sin violaciones de CSP. No se corrió el humo, ni con Caddy, ni la imagen Docker de la web, ni en Firefox o Safari.
+  - Para T1.13: el recorrido de Playwright del repositorio sigue pendiente.
 - [ ] **T1.13 Aislamiento y punta a punta.** Flujo completo en Playwright: operador crea el negocio, el dueño acepta, invita a un cajero y el cajero entra.
   - Listo cuando: el flujo pasa y cada ruta de negocio tiene su prueba de aislamiento.
 - [ ] **T1.14 Cierre.** Ampliar el humo (ruta protegida sin sesión: 401; otro origen: 403) y auditoría de seguridad de la fase.

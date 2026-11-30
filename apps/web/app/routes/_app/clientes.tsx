@@ -5,14 +5,14 @@ import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { CUSTOMERS } from '@/lib/demo/data';
-import { useDemoSession } from '@/lib/demo/session';
+import { useBusiness } from '@/lib/business';
 
 export const Route = createFileRoute('/_app/clientes')({
   component: CustomersPage,
 });
 
 function CustomersPage() {
-  const { role } = useDemoSession();
+  const { roles } = useBusiness().membership;
 
   return (
     <>
@@ -20,7 +20,7 @@ function CustomersPage() {
         title="Clientes"
         description="Cuenta corriente y límite de fiado."
         actions={
-          can(role, 'customers.credit.manage') && (
+          can(roles, 'customers.credit.manage') && (
             <Button disabled>Cambiar límite</Button>
           )
         }

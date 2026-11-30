@@ -1,23 +1,8 @@
 /*
- * DATOS DE EJEMPLO, ficticios, solo para la plantilla de interfaz.
- * Cada fase reemplaza su parte por llamadas a la api y borra lo que sobre.
+ * DATOS DE EJEMPLO, ficticios, solo para las secciones de fases futuras (caja,
+ * inventario, agenda, clientes e inicio). Las pantallas conectadas a la api no
+ * pueden importar este archivo. Cada fase reemplaza su parte y la borra.
  */
-import type { Role } from '@app/types';
-
-export const DEMO_BUSINESS = {
-  name: 'Comercial de ejemplo',
-  store: 'Local Centro',
-};
-
-export const ROLE_LABELS: Record<Role, string> = {
-  owner: 'Dueño',
-  manager: 'Administrador',
-  cashier: 'Cajero',
-  stock: 'Bodega',
-  reception: 'Recepción',
-  professional: 'Profesional',
-};
-
 export const PRODUCTS = [
   {
     id: 'p1',
@@ -99,66 +84,5 @@ export const CUSTOMERS = [
     phone: '+56 9 0000 0003',
     creditLimit: 30000,
     balance: 28900,
-  },
-];
-
-export const MEMBERS: {
-  id: string;
-  name: string;
-  email: string;
-  roles: Role[];
-  stores: string;
-  pending: boolean;
-}[] = [
-  {
-    id: 'm1',
-    name: 'Persona Dueña',
-    email: 'duena@example.com',
-    roles: ['owner'],
-    stores: 'Todos',
-    pending: false,
-  },
-  {
-    id: 'm2',
-    name: 'Persona Cajera',
-    email: 'caja@example.com',
-    roles: ['cashier'],
-    stores: 'Local Centro',
-    pending: false,
-  },
-  {
-    id: 'm3',
-    name: 'Invitación enviada',
-    email: 'bodega@example.com',
-    roles: ['stock'],
-    stores: 'Local Centro',
-    pending: true,
-  },
-];
-
-export const AUDIT_ENTRIES = [
-  {
-    id: 'e1',
-    at: '30-11 11:42',
-    actor: 'Persona Cajera',
-    authorizedBy: 'Persona Dueña',
-    action: 'Descuento en venta',
-    detail: 'Descuento de $500',
-  },
-  {
-    id: 'e2',
-    at: '30-11 10:05',
-    actor: 'Persona Dueña',
-    authorizedBy: null,
-    action: 'Límite de fiado',
-    detail: 'De $30.000 a $50.000',
-  },
-  {
-    id: 'e3',
-    at: '30-11 09:12',
-    actor: 'Persona Cajera',
-    authorizedBy: null,
-    action: 'Seña recibida',
-    detail: '$30.000 en efectivo',
   },
 ];

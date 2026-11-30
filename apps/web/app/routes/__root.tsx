@@ -5,6 +5,7 @@ import {
   Outlet,
   Scripts,
 } from '@tanstack/react-router';
+import { AuthProvider } from '@/lib/auth';
 import appCss from '@/styles/globals.css?url';
 
 export const Route = createRootRoute({
@@ -26,7 +27,9 @@ function RootDocument() {
         <HeadContent />
       </head>
       <body>
-        <Outlet />
+        <AuthProvider>
+          <Outlet />
+        </AuthProvider>
         <Scripts />
       </body>
     </html>

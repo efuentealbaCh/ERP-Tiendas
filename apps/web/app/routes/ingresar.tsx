@@ -1,22 +1,61 @@
+import type { LoginResponse } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { AuthLayout } from '@/components/layout/auth-layout';
 import { FormField } from '@/components/shared/form-field';
-import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/shared/notice';
+import { SubmitButton } from '@/components/shared/submit-button';
+import { api } from '@/lib/api';
+import { applyFormErrors } from '@/lib/apply-form-errors';
+import { useAuth } from '@/lib/auth';
+import { DEFAULT_NEXT, safeNext } from '@/lib/safe-next';
 import { loginSchema } from '@/lib/validation';
 
-export const Route = createFileRoute('/ingresar')({ component: LoginPage });
+export const Route = createFileRoute('/ingresar')({
+  validateSearch: (search: Record<string, unknown>): { next?: string } =>
+    typeof search.next === 'string' ? { next: search.next } : {},
+  component: LoginPage,
+});
 
 function LoginPage() {
-  const navigate = useNavigate();
+  const router = useRouter();
+  const { signIn } = useAuth();
+  const { next } = Route.useSearch();
+  const [failure, setFailure] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
-    formState: { errors },
-  } = useForm<z.infer<typeof loginSchema>>({
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<
+    z.input<typeof loginSchema>,
+    unknown,
+    z.output<typeof loginSchema>
+  >({
     resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
+
+  const submit = handleSubmit(async (values) => {
+    setFailure(null);
+    try {
+      const me = await api.request<LoginResponse>('/auth/login', {
+        method: 'POST',
+        body: values,
+      });
+      signIn(me);
+      // El operador sin negocios va a su área.
+      const home =
+        me.user.isPlatformAdmin && me.memberships.length === 0
+          ? '/plataforma'
+          : DEFAULT_NEXT;
+      router.history.push(safeNext(next, home));
+    } catch (error) {
+      setFailure(applyFormErrors(setError, error, ['email', 'password']));
+    }
   });
 
   return (
@@ -24,31 +63,32 @@ function LoginPage() {
       title="Ingresar"
       description="Las cuentas se crean solo por invitación."
     >
-      {/* Plantilla: no se autentica ni se envía nada. Se conecta en T1.9. */}
-      <form
-        noValidate
-        method="post"
-        className="grid gap-4"
-        onSubmit={handleSubmit(() => navigate({ to: '/inicio' }))}
-      >
+      <form noValidate method="post" className="grid gap-4" onSubmit={submit}>
         <FormField
           label="Correo"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
           error={errors.email?.message}
           {...register('email')}
         />
         <FormField
-          label="Contraseña"
+          label="Clave"
           type="password"
           autoComplete="current-password"
           error={errors.password?.message}
           {...register('password')}
         />
-        <Button type="submit">Entrar</Button>
-        <p className="text-center text-xs text-muted-foreground">
-          Plantilla: cualquier dato con formato válido entra a la vista de
-          ejemplo.
+        {failure && <Notice tone="error">{failure}</Notice>}
+        <SubmitButton pending={isSubmitting} pendingLabel="Entrando…" size="lg">
+          Entrar
+        </SubmitButton>
+        <p className="text-center text-sm">
+          <Link
+            to="/recuperar"
+            className="inline-block rounded-sm py-1 text-primary underline underline-offset-4"
+          >
+            ¿Olvidaste tu clave?
+          </Link>
         </p>
       </form>
     </AuthLayout>

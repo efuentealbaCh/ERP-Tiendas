@@ -21,7 +21,11 @@ export function AuthLayout({
       <Card className="w-full max-w-sm">
         <CardHeader>
           <h1 className="text-xl font-semibold">{title}</h1>
-          <CardDescription>{description}</CardDescription>
+          {description && (
+            <CardDescription className="break-words">
+              {description}
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="grid gap-4">{children}</CardContent>
       </Card>
