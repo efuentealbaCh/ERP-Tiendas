@@ -33,11 +33,11 @@ El proyecto adopta el stack de Munch-Mate:
 
 ## Estado actual
 
-El proyecto partió desde cero sobre el stack objetivo. Hoy existen el monorepo, los paquetes compartidos y una **plantilla de interfaz con datos de ejemplo**; todavía no hay api, base de datos ni inicio de sesión real. Lo que falta está en la [fase 0](docs/tasks/phase-0.md). La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
+El proyecto partió desde cero sobre el stack objetivo. Hoy existen el monorepo, los paquetes compartidos, la infraestructura local con Docker, una api y unos workers mínimos (solo comprobaciones de salud) y una **plantilla de interfaz con datos de ejemplo**; todavía no hay tablas de negocio ni inicio de sesión real. Lo que falta está en la [fase 0](docs/tasks/phase-0.md). La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
 
 ```bash
 pnpm install
-pnpm dev   # http://localhost:3100
+pnpm dev   # plantilla en http://localhost:3100; la api y los workers requieren la infraestructura (ver CONTRIBUTING.md)
 ```
 
 ## Forma de trabajo
