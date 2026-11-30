@@ -12,7 +12,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | T0.2 Paquetes compartidos | En revisión | T0.1 |  |
 | T0.3 Infraestructura local | En revisión | T0.1 | — |
 | T0.4 API mínima | Pendiente | T0.2, T0.3 |  |
-| T0.5 Workers mínimos | Pendiente | T0.2, T0.3 |  |
+| T0.5 Workers mínimos | En revisión | T0.2, T0.3 |  |
 | T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
 | T0.7 Stack de producción local | Pendiente | T0.4, T0.5 |  |
 | T0.8 CI | Parcial | T0.7 |  |
@@ -39,6 +39,10 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
   - Listo cuando: salud responde 200 con PostgreSQL y Valkey arriba, falla si cae alguno (Testcontainers) y la api no recibe la credencial de `erp_owner`.
 - [ ] **T0.5 Workers mínimos.** BullMQ, salud en el puerto 3001 y un trabajo de ida y vuelta.
   - Listo cuando: una prueba encola el trabajo y se procesa; el apagado no se queda colgado con Valkey caído.
+  - Hecho en `apps/workers`: el trabajo es un ping sin efectos en la cola `system-ping` (contrato en `@app/types`). `GET /health` responde 503 si Valkey no contesta, usa su propia conexión y tiene límite de tiempo. Solo se exigen `NODE_ENV`, `VALKEY_URL` y `HEALTH_PORT` (3001 por defecto). `pnpm dev` los arranca leyendo el `.env` de la raíz; sin infraestructura quedan no sanos y se conectan cuando Valkey aparece.
+  - Apagado: con Valkey disponible espera hasta 25 s a los trabajos en curso; sin él, 2 s. Después corta las conexiones, porque `worker.close()` de BullMQ no resuelve con Valkey caído. Un trabajo cortado se vuelve a entregar, así que **todo procesador debe ser idempotente**.
+  - `pnpm test:int` (Testcontainers, requiere Docker) corre los `test:int` de cada paquete; todavía no está en CI (T0.8). Las pruebas de `SIGTERM` sobre el proceso se saltan en Windows.
+  - Pendiente para T0.7: en `compose.yaml`, `stop_grace_period` de al menos 30 s (Docker mata el proceso a los 10 s por defecto), arrancar con `node dist/main.js` (sin `pnpm` de por medio, para que reciba la señal) y usar `GET /health` como healthcheck.
 - [ ] **T0.6 Web mínima y plantilla.** TanStack Start, Tailwind v4, shadcn/ui, `/healthz` y la [plantilla de interfaz](../../apps/web/AGENTS.md).
 - [ ] **T0.7 Stack de producción local.** Dockerfiles, `compose.prod.yaml`, `compose.local.yaml`, Caddy y el servicio `migrate` del que depende la api.
   - Listo cuando: `pnpm stack:up` deja todos los servicios sanos y solo Caddy publica puertos.
