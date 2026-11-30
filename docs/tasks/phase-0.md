@@ -11,7 +11,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | T0.1 Monorepo base | En revisión | — | — |
 | T0.2 Paquetes compartidos | En revisión | T0.1 |  |
 | T0.3 Infraestructura local | En revisión | T0.1 | — |
-| T0.4 API mínima | Pendiente | T0.2, T0.3 |  |
+| T0.4 API mínima | En revisión | T0.2, T0.3 | — |
 | T0.5 Workers mínimos | En revisión | T0.2, T0.3 |  |
 | T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
 | T0.7 Stack de producción local | Pendiente | T0.4, T0.5 |  |
@@ -37,6 +37,8 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
   - El proyecto de Compose es `erp-tiendas`. Los roles se crean en `infra/postgres/init/`, solo con el volumen de datos vacío. Verificado a mano en Windows; todavía no hay pruebas automáticas ni se ha probado el stack en un servidor Linux o `arm64`.
 - [ ] **T0.4 API mínima.** Effect + Express, validación del entorno, logs con pino, paso `pnpm db:migrate` separado (como `erp_owner`), `GET /api/health`, apagado con `SIGTERM`.
   - Listo cuando: salud responde 200 con PostgreSQL y Valkey arriba, falla si cae alguno (Testcontainers) y la api no recibe la credencial de `erp_owner`.
+  - Hecho: `apps/api` (CommonJS que carga Effect 4, ESM). `createApi()` adquiere PostgreSQL, Valkey y el servidor HTTP en una capa y los libera en orden inverso, con plazo para cada uno. Salud responde 503 `SERVICE_UNAVAILABLE` sin detalles. La api exige que `DATABASE_URL` use `erp_app` y en local solo carga sus variables desde `.env`. Las migraciones se registran en el esquema `erp_migrations`, sin acceso para `erp_app` ni `erp_platform`, y el paso se niega a correr con otro rol. Todavía no hay ninguna migración. `pnpm test:int` prueba salud con cada dependencia detenida o congelada, migraciones (repetidas y simultáneas), permisos y apagado.
+  - Para las tareas siguientes: la api solo pide las variables que usa; cada tarea agrega las suyas en `env.validation.ts` (T1.2: `DATABASE_URL_PLATFORM` y su pool; sesiones: `APP_URL` y `JWT_ACCESS_SECRET`). `http/routes.ts` rechaza toda ruta que no sea pública hasta que exista el control de acceso. No hay límite de solicitudes, `trust proxy` ni log de accesos. Los errores se registran como `logger.error({ err }, 'texto')`: el serializador solo deja tipo, mensaje, código y traza. T0.7: el servicio `migrate` ejecuta `node dist/infra/database/migrate.js` y es el único que recibe `DATABASE_URL_MIGRATIONS`; la api arranca con `node dist/main.js` y termina con `SIGTERM` en menos de 10 s. T0.8: falta `pnpm test:int` en CI.
 - [ ] **T0.5 Workers mínimos.** BullMQ, salud en el puerto 3001 y un trabajo de ida y vuelta.
   - Listo cuando: una prueba encola el trabajo y se procesa; el apagado no se queda colgado con Valkey caído.
   - Hecho en `apps/workers`: el trabajo es un ping sin efectos en la cola `system-ping` (contrato en `@app/types`). `GET /health` responde 503 si Valkey no contesta, usa su propia conexión y tiene límite de tiempo. Solo se exigen `NODE_ENV`, `VALKEY_URL` y `HEALTH_PORT` (3001 por defecto). `pnpm dev` los arranca leyendo el `.env` de la raíz; sin infraestructura quedan no sanos y se conectan cuando Valkey aparece.

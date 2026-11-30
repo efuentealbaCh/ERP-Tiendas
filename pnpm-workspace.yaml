@@ -9,7 +9,8 @@ allowBuilds:
   esbuild: false
   # De BullMQ: usa los binarios precompilados y, sin ellos, funciona en JavaScript.
   msgpackr-extract: false
-  # De Testcontainers (solo pruebas): módulos nativos opcionales y un aviso.
+  # Dependencias de testcontainers (solo pruebas). ssh2 y cpu-features compilan
+  # una aceleración nativa opcional de SSH y protobufjs solo comprueba versiones.
   cpu-features: false
   protobufjs: false
   ssh2: false

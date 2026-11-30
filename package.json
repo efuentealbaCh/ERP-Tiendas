@@ -7,11 +7,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm build:packages && pnpm --parallel --filter \"./packages/*\" --filter @app/web --filter @app/workers run dev",
+    "dev": "pnpm build:packages && pnpm --parallel --filter \"./packages/*\" --filter @app/web --filter @app/api --filter @app/workers run dev",
     "env:init": "sh infra/scripts/env-init.sh",
     "infra:up": "docker compose -f compose.yaml -f compose.dev.yaml up -d --wait",
     "infra:init": "sh infra/scripts/garage-init.sh",
     "infra:down": "docker compose -f compose.yaml -f compose.dev.yaml down",
+    "db:migrate": "pnpm --filter \"@app/api...\" run build && pnpm --filter @app/api run db:migrate",
     "build": "pnpm -r run build",
     "build:packages": "pnpm --filter \"./packages/*\" run build",
     "typecheck": "pnpm build:packages && pnpm -r run typecheck",
@@ -19,7 +20,7 @@
     "format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
     "test": "pnpm build:packages && pnpm -r run test && pnpm --filter @app/utils run check:cjs",
-    "test:int": "pnpm build:packages && pnpm -r run test:int"
+    "test:int": "pnpm build:packages && pnpm -r --workspace-concurrency=1 --if-present run test:int"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -25,4 +25,13 @@ export const PAYMENT_METHODS = [
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/** Cuerpo de toda respuesta de error de la api. El cliente decide por `code`. */
+export interface ApiErrorBody {
+  statusCode: number;
+  code: string;
+  /** Mensaje en español para mostrar a la persona. */
+  message: string;
+  details?: unknown;
+}
+
 export * from './jobs.js';
