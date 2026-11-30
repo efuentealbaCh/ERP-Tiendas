@@ -1,0 +1,17 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { VALKEY_IMAGE } from './images';
+
+describe('integration test images', () => {
+  const compose = readFileSync(
+    path.resolve(__dirname, '../../../../compose.yaml'),
+    'utf8',
+  );
+
+  it.each([VALKEY_IMAGE])('compose.yaml pins %s too', (image) => {
+    const pinned = [...compose.matchAll(/^\s+image:\s*(\S+)/gm)].map(
+      (match) => match[1],
+    );
+    expect(pinned).toContain(image);
+  });
+});

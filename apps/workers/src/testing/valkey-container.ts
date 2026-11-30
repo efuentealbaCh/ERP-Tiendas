@@ -1,7 +1,6 @@
 import { GenericContainer, Wait } from 'testcontainers';
+import { VALKEY_IMAGE } from './images';
 
-/** La misma imagen que `compose.yaml`: se actualizan juntas. */
-export const VALKEY_IMAGE = 'valkey/valkey:8.1.10-alpine';
 const PASSWORD = 'integration-test-only';
 
 export interface TestValkey {
