@@ -16,7 +16,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
 | T0.7 Stack de producción local | En revisión | T0.4, T0.5 | — |
 | T0.8 CI | Parcial | T0.7 |  |
-| T0.9 Humo y respaldo | Pendiente | T0.7 |  |
+| T0.9 Humo y respaldo | En revisión | T0.7 |  |
 
 ## Orden y trabajo en paralelo
 
@@ -55,5 +55,9 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
   - Listo cuando: el flujo completo pasa en GitHub.
 - [ ] **T0.9 Prueba de humo y respaldo.** `pnpm smoke` e `infra/scripts/backup.sh`.
   - Listo cuando: el humo pasa contra `https://localhost` y se restaura un respaldo en una base aislada.
+  - Hecho: `pnpm smoke`, `pnpm backup` y `pnpm restore` (`infra/scripts/`; uso en [CONTRIBUTING.md](../../CONTRIBUTING.md)). El humo es de solo lectura fuera de `localhost` salvo `--allow-writes`. Humo y restauración comparten las comprobaciones de la base (`infra/scripts/sql/verify-database.sql`): roles, dueños, permisos y RLS de toda tabla con `business_id`. Restaurar es seguro por defecto (PostgreSQL aislado); reemplazar la base en uso exige `--overwrite-live=<proyecto>/<base>` y conserva la anterior.
+  - Verificado a mano en Windows (Docker Desktop) con un proyecto desechable. El humo pasa (31 comprobaciones) y falla al detener los workers, Garage, Caddy o Valkey, al pausar los workers o su cola, al dar `BYPASSRLS`, `SUPERUSER` o `erp_owner` a un rol de las apps, al crear una tabla de negocio sin RLS, al publicar el puerto de PostgreSQL y al abrir el bucket privado. Como todavía no hay migraciones, el respaldo se probó con tablas de prueba (RLS forzada, política, tabla de solo inserción, permisos de `erp_platform` y una función `SECURITY DEFINER`): datos, dueños, permisos, políticas y secuencias llegaron iguales, tanto a la base aislada como al reemplazar la base en uso, y las dos vueltas atrás probadas dejaron la base como estaba. `pg_restore` rechazó el archivo truncado en cada punto probado y un `pg_dump` interrumpido no dejó archivo. En un contenedor Debian se probaron la sintaxis con `dash`, los permisos `700`/`600` y la retención, con un `docker` simulado.
+  - Pendiente: los objetos de Garage **no se respaldan**; no hay copia cifrada fuera del VPS ni cron instalado; los scripts no se han ejecutado contra Docker en Linux, en `arm64`, en el VPS ni contra un dominio real (del modo remoto solo se probaron las rutas de fallo y de omisión). El humo todavía no corre en CI. En el VPS hay que ejecutarlo con `SMOKE_DOCKER=required` (para el futuro script de despliegue).
+  - Para las tareas siguientes: cada fase amplía el humo con sus flujos. Una tabla con `business_id` sin RLS forzada y política hace fallar el humo y la verificación de respaldos. La prueba de humo todavía no lee correos: Mailpit del stack local sigue sin publicar puertos.
 
 **Fase terminada** cuando todas las tareas están integradas y pasan las pruebas y el humo.
