@@ -423,9 +423,16 @@ workers ──(@socket.io/redis-emitter)─────────────�
 s3.{$DOMAIN} {
 	reverse_proxy garage:3900
 }
+
+media.{$DOMAIN} {
+	reverse_proxy garage:3902 {
+		header_up Host {$S3_MEDIA_BUCKET}.web.garage.localhost
+	}
+}
 ```
 
 - Same origin for web and api, so no CORS and cookies work without extra configuration.
+- `media.<domain>` serves only the public bucket: Garage's website endpoint picks the bucket from the `Host` header, which Caddy sets. There is no access log, because presigned URLs carry their signature in the query string.
 - With `DOMAIN=localhost` Caddy issues a local certificate — this is how the production stack is tested on the dev machine.
 - The `caddy_data` volume must be persistent, or certificates will be re-requested and hit Let's Encrypt rate limits.
 
@@ -437,8 +444,11 @@ s3.{$DOMAIN} {
 
 - Multi-stage Dockerfiles in `infra/docker/` (one shared by api and workers via `ARG APP`, one for web), base `node:24-alpine` pinned to an exact patch version. Dependencies from `pnpm fetch`; the runtime image gets `pnpm deploy --prod` output only.
 - The web image uses Nitro's standalone `.output`. Pass `VITE_APP_URL` as a build argument.
-- Containers run as a non-root user (`USER node`).
-- Every service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`.
+- App containers run as a non-root user (`USER node`) with every Linux capability dropped; third-party images keep their default user.
+- Every long-running service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`. The one-off `migrate` has none: the api waits for `service_completed_successfully`.
+- No `env_file`: `compose.yaml` lists the variables of each service, so a new app variable must be added there too.
+- Two networks: `edge` (Caddy, web, api, Garage) and `backend` (api, workers, migrate, data services). The web cannot reach PostgreSQL or Valkey.
+- `migrate` uses the api image without building it: run `build` or `pull` before `up`.
 - Pin exact versions for third-party images (no `latest`).
 
 ### Compose files
@@ -446,22 +456,22 @@ s3.{$DOMAIN} {
 | File                | Purpose                                                                    |
 | ------------------- | -------------------------------------------------------------------------- |
 | `compose.yaml`      | All services except Mailpit, networks, volumes, healthchecks               |
-| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1` |
+| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`; puts Caddy and the apps in an inactive profile, so only the infrastructure starts |
 | `compose.prod.yaml` | `restart: unless-stopped`, registry image tags, log rotation, only Caddy publishes ports |
-| `compose.local.yaml`| Local release gate: Mailpit for outgoing email (never on the VPS)          |
+| `compose.local.yaml`| Local release gate: fixes `DOMAIN=localhost`; Mailpit (no published ports) for outgoing email (never on the VPS) |
 
 ### Production rules
 
 - **Only Caddy publishes ports.** Docker-published ports bypass UFW.
 - Log rotation on every service: `logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }`.
-- Named volumes for `postgres_data`, `valkey_data`, `garage_data`, `garage_meta`, `caddy_data`.
-- Images are built in CI and pushed to a registry; the VPS only pulls.
+- Named volumes for `postgres_data`, `valkey_data`, `garage_data`, `garage_meta`, `caddy_data`, `caddy_config`.
+- Images are built in CI and pushed to a registry; the VPS only pulls (`pull`, then `up -d --wait --no-build`), naming them with `IMAGE_PREFIX` and `IMAGE_TAG`. The web image is built for one domain (`VITE_APP_URL`).
 
 ---
 
 ## Environment variables
 
-All variables are documented in `.env.example`. Real values live in `.env` on the server (`chmod 600`) and are versioned encrypted with SOPS + age. Each app validates its own variables with Zod at startup — that file is the source of truth. Values that differ between host and containers (`APP_URL`, `DATABASE_URL`, `VALKEY_URL`) are built in `compose.yaml` for containers. Quote any `.env` value containing spaces, `<`, `>` or `&`.
+All variables are documented in `.env.example`. The lists below are the target: each app receives a variable once its code validates it and `compose.yaml` passes it. Real values live in `.env` on the server (`chmod 600`) and are versioned encrypted with SOPS + age. Each app validates its own variables with Zod at startup — that file is the source of truth. Values that differ between host and containers (`APP_URL`, `DATABASE_URL`, `VALKEY_URL`) are built in `compose.yaml` for containers. Quote any `.env` value containing spaces, `<`, `>` or `&`.
 
 ```
 # api
@@ -483,6 +493,7 @@ VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (optional, web push)
 VITE_APP_URL (build time), API_INTERNAL_URL (http://api:3000)
 
 # infra
+IMAGE_PREFIX, IMAGE_TAG (VPS only: registry images of compose.prod.yaml),
 DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_APP_PASSWORD, ERP_PLATFORM_PASSWORD, VALKEY_PASSWORD, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_CAPACITY (optional, layout capacity, default 10GB)
 ```
 

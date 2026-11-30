@@ -44,6 +44,25 @@ La plantilla de interfaz todavía no usa la infraestructura: para verla basta co
 - Los roles de la base se crean solo en el primer arranque (volumen vacío). Si cambias `infra/postgres/init/`, o ese primer arranque falla (PostgreSQL queda `unhealthy`), hay que recrear los volúmenes. Para borrar **todos los datos locales** de este proyecto: `docker compose -f compose.yaml -f compose.dev.yaml down -v`.
 - Para probar desde cero sin tocar tus datos, detén tu entorno (`pnpm infra:down`) y usa otro nombre de proyecto: `export COMPOSE_PROJECT_NAME=erp-prueba` antes de `infra:up` e `infra:init`. Al terminar, `down -v` en esa misma terminal borra solo ese proyecto.
 
+## Stack de producción local
+
+Levanta en Docker lo mismo que irá al VPS (imágenes reales, Caddy y HTTPS) en https://localhost. Usa el mismo proyecto y los mismos volúmenes que el entorno de desarrollo, así que **no pueden correr a la vez**. Los puertos 80 y 443 deben estar libres.
+
+```bash
+pnpm infra:down  # si el entorno de desarrollo está arriba
+pnpm stack:up    # construye las imágenes, migra y espera a que todo esté sano
+pnpm stack:init  # Garage: layout, clave y buckets (solo hace falta con volúmenes nuevos)
+pnpm stack:down  # detiene los contenedores y conserva los datos
+```
+
+- `compose.local.yaml` fija `DOMAIN=localhost` y agrega Mailpit sin puertos publicados: solo Caddy los publica. Nunca se usa en el VPS.
+- El certificado lo emite la autoridad local de Caddy, así que el navegador mostrará una advertencia (con `curl`, usa `curl -4 -k https://localhost/api/health`).
+- Los contenedores no leen el `.env` completo: `compose.yaml` entrega a cada uno solo sus variables y arma las URL internas. Las claves van dentro de esas URL, así que deben ser seguras para una URL (las de `env:init` lo son).
+- Usa `stack:down` para detenerlo: con `compose.dev.yaml`, las apps quedan en un perfil inactivo y `infra:down` no las detiene.
+- Después de actualizar a esta versión, el próximo `pnpm infra:up` recrea los contenedores en las redes nuevas; los volúmenes y sus datos se conservan. La red anterior (`erp-tiendas_default`) queda sin uso y se puede borrar con `docker network rm erp-tiendas_default`.
+
+## Calidad
+
 Comandos disponibles hoy:
 
 ```bash
@@ -55,7 +74,7 @@ pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar 
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
 
-Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, stack de producción local y humo) se crean en las tareas que los necesitan.
+Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, humo y despliegue) se crean en las tareas que los necesitan.
 
 ## Ramas y pull requests
 

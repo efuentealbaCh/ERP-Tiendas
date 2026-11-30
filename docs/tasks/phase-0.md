@@ -14,7 +14,7 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 | T0.4 API mínima | En revisión | T0.2, T0.3 | — |
 | T0.5 Workers mínimos | En revisión | T0.2, T0.3 |  |
 | T0.6 Web mínima y plantilla | En revisión | T0.1 | — |
-| T0.7 Stack de producción local | Pendiente | T0.4, T0.5 |  |
+| T0.7 Stack de producción local | En revisión | T0.4, T0.5 | — |
 | T0.8 CI | Parcial | T0.7 |  |
 | T0.9 Humo y respaldo | Pendiente | T0.7 |  |
 
@@ -48,6 +48,9 @@ Cada tarea es un pull request pequeño. Las versiones fijadas en `CLAUDE.md` y l
 - [ ] **T0.6 Web mínima y plantilla.** TanStack Start, Tailwind v4, shadcn/ui, `/healthz` y la [plantilla de interfaz](../../apps/web/AGENTS.md).
 - [ ] **T0.7 Stack de producción local.** Dockerfiles, `compose.prod.yaml`, `compose.local.yaml`, Caddy y el servicio `migrate` del que depende la api.
   - Listo cuando: `pnpm stack:up` deja todos los servicios sanos y solo Caddy publica puertos.
+  - Hecho: `infra/docker/backend.Dockerfile` (api, `migrate` y workers) y `web.Dockerfile` sobre `node:24.22.3-alpine`; `.dockerignore` por lista de permitidos; `infra/caddy/Caddyfile` (app, `s3.` y `media.`); `compose.prod.yaml`, `compose.local.yaml` y los scripts `stack:up`, `stack:init` y `stack:down`. Cada contenedor recibe solo sus variables (sin `env_file`) y solo `migrate` recibe la credencial de `erp_owner`. La web queda en una red sin acceso a PostgreSQL ni a Valkey. Las apps corren como `node`, sin capacidades de Linux; las imágenes de terceros conservan su usuario por defecto. `compose.dev.yaml` deja las apps y Caddy en un perfil que nadie activa, así que `pnpm infra:up` sigue levantando solo la infraestructura.
+  - Verificado a mano en Windows (Docker Desktop) con un proyecto desechable: stack sano desde cero, solo Caddy publica 80 y 443, redirección a HTTPS, salud, `media.` y `s3.`, migración antes de la api (y api sin arrancar si la migración falla), apagado con código 0 (también los workers sin Valkey) y `pnpm infra:up` sin apps. Las imágenes `arm64` se construyeron y se probaron con emulación: la api y los workers cargan sus módulos y `/healthz` de la web responde; el stack completo no se ha probado en `arm64`, en un servidor Linux ni con un dominio real y Let's Encrypt.
+  - Para las tareas siguientes: una variable nueva de una app se agrega también en `compose.yaml` (no llega sola desde `.env`). `migrate` no construye su imagen: antes de `up` hay que correr `build` (`stack:up` lo hace) o `pull`. Mailpit del stack local no publica puertos: si la prueba de humo necesita leer correos (T0.9 o fase 1), habrá que decidir cómo exponerlo. T0.8: las imágenes se llaman `${IMAGE_PREFIX}/{api,workers,web}:${IMAGE_TAG}` y la web se construye con `--build-arg VITE_APP_URL`, así que la imagen publicada sirve para un solo dominio. T0.9: en el equipo local el certificado es de la autoridad propia de Caddy (`curl -4 -k`).
 - [ ] **T0.8 CI.** Hecho: lint, formato, tipos, pruebas y compilación en cada pull request. Falta: pruebas de integración e imágenes `amd64` y `arm64` desde `main`.
   - Listo cuando: el flujo completo pasa en GitHub.
 - [ ] **T0.9 Prueba de humo y respaldo.** `pnpm smoke` e `infra/scripts/backup.sh`.
