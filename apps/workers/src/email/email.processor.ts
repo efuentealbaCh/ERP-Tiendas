@@ -5,14 +5,20 @@
  * destinatario, el enlace ni lo que respondió el servidor: quedan en el log y en
  * Valkey.
  */
-import { EMAIL_JOBS, ROLES, type EmailJobPayloads } from '@app/types';
+import {
+  EMAIL_ADDRESS_PATTERN,
+  EMAIL_JOBS,
+  ROLES,
+  type EmailJobPayloads,
+} from '@app/types';
 import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import type { Mailer } from './mailer';
 import { renderEmail, type RenderedEmail } from './templates';
 
 const base = {
-  to: z.email(),
+  // La api ya validó la dirección: aquí rige la misma regla compartida.
+  to: z.string().max(254).regex(EMAIL_ADDRESS_PATTERN),
   link: z.url({ protocol: /^https?$/ }),
   expiresAt: z.iso.datetime(),
 };

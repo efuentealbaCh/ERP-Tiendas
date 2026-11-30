@@ -1,5 +1,6 @@
+import { EMAIL_ADDRESS_PATTERN } from '@app/types';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsString, Matches, MaxLength } from 'class-validator';
 import { MAX_EMAIL_LENGTH, normalizeEmail } from './email';
 
 const INVALID = { message: 'No es un correo válido.' };
@@ -14,6 +15,7 @@ export function EmailField(): PropertyDecorator {
     IsString({ message: 'Es obligatorio y debe ser texto.' }),
     MaxLength(MAX_EMAIL_LENGTH, INVALID),
     IsEmail({}, INVALID),
+    Matches(EMAIL_ADDRESS_PATTERN, INVALID),
   ];
   return (target, property) => {
     for (const decorate of decorators) decorate(target, property as string);

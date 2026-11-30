@@ -211,11 +211,13 @@ export class SessionRepository {
     tx: Tx,
     businessId: string,
     membershipId: string,
+    storeId: string | null = null,
   ): Promise<void> {
     await tx.query(
       `UPDATE sessions SET acting_since = 'epoch'
-       WHERE acting_business_id = $1 AND acting_membership_id = $2`,
-      [businessId, membershipId],
+       WHERE acting_business_id = $1 AND acting_membership_id = $2
+         AND ($3::uuid IS NULL OR acting_store_id = $3)`,
+      [businessId, membershipId, storeId],
     );
   }
 

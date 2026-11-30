@@ -829,6 +829,84 @@ describe('a cashier that stopped being valid', () => {
   });
 });
 
+describe('a PIN that changes while its cashier is in', () => {
+  it.each<
+    [string, (setup: Awaited<ReturnType<typeof register>>) => Promise<unknown>]
+  >([
+    [
+      'its owner sets another one',
+      async ({ business, maria }) => {
+        const own = await api.signIn(maria);
+        return own.put(ownPin(business, business.storeId), {
+          pin: '4913',
+          currentPassword: PASSWORD,
+        });
+      },
+    ],
+    [
+      'someone resets it',
+      async ({ business, maria }) => {
+        // Desde otra sesión: la de la dueña es la propia caja.
+        const socia = await api.createMember(business.id, ['owner']);
+        const owner = await api.signIn(socia);
+        return owner.delete(
+          pinOf(business, business.storeId, maria.membershipId),
+        );
+      },
+    ],
+  ])('closes that cashier when %s', async (_case, change) => {
+    const setup = await register();
+    const { business, device, enter } = setup;
+    await enter();
+
+    expect(await change(setup)).toMatchObject({ status: 204 });
+
+    const reply = await device.get(root(business));
+    expect(reply.body).toMatchObject({ code: 'CASHIER_SWITCH_REQUIRED' });
+  });
+
+  it('keeps a cashier of another store', async () => {
+    const { business, north, maria, device, enter } = await register();
+    await enter();
+    const socia = await api.createMember(business.id, ['owner']);
+    const owner = await api.signIn(socia);
+
+    expect(
+      await owner.delete(pinOf(business, north, maria.membershipId)),
+    ).toMatchObject({ status: 204 });
+
+    expect((await device.get(root(business))).status).toBe(200);
+  });
+});
+
+describe('who opened the session without access to the store', () => {
+  it('cannot list nor enter as a cashier there', async () => {
+    const business = await api.createBusiness();
+    const { id, storeId } = business;
+    const north = await api.createStore(id, 'Sucursal Norte');
+    const opener = await api.createMember(id, ['cashier'], [storeId], 'Olga');
+    const maria = await api.createMember(id, ['cashier'], [], 'María');
+    await api.createPin(id, storeId, maria.membershipId, PIN);
+    const device = await api.signIn(opener);
+    const body = { membershipId: maria.membershipId, pin: PIN };
+    expect((await device.post(cashier(business, storeId), body)).status).toBe(
+      200,
+    );
+
+    await api.sql('UPDATE memberships SET store_ids = $2 WHERE id = $1', [
+      opener.membershipId,
+      [north],
+    ]);
+
+    for (const reply of [
+      await device.get(cashiers(business, storeId)),
+      await device.post(cashier(business, storeId), body),
+    ]) {
+      expect(reply.body).toMatchObject({ code: 'STORE_NOT_FOUND' });
+    }
+  });
+});
+
 describe('GET /auth/me with an active cashier', () => {
   it('describes the cashier and nothing else of the account', async () => {
     const { business, maria, device, enter } = await register();

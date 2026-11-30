@@ -63,7 +63,7 @@ export interface PinsDependencies {
   readonly pins: PinRepository;
   readonly memberships: Pick<MembershipRepository, 'findRecord'>;
   readonly accounts: Pick<AccountRepository, 'findById'>;
-  readonly sessions: Pick<SessionRepository, 'setCashier'>;
+  readonly sessions: Pick<SessionRepository, 'setCashier' | 'voidCashier'>;
   readonly hasher: PasswordHasher;
   readonly audit: Pick<AuditService, 'record'>;
   readonly logger: Logger;
@@ -83,7 +83,7 @@ export class PinsService {
     { pin, currentPassword }: SetPinRequest,
     requestId: string,
   ): Promise<void> {
-    const { db, access, pins, accounts, hasher, audit } = this.deps;
+    const { db, access, pins, accounts, hasher, audit, sessions } = this.deps;
     const account = await db.runGlobal((tx) =>
       accounts.findById(tx, actor.userId),
     );
@@ -106,6 +106,13 @@ export class PinsService {
       if (latest?.passwordHash !== stored) throw currentPasswordInvalid();
       const key = this.keyOf(current, current.membershipId);
       await pins.save(tx, key, pinHash);
+      // Quien esté dentro con el PIN anterior tiene que ingresar con el nuevo.
+      await sessions.voidCashier(
+        tx,
+        key.businessId,
+        key.membershipId,
+        key.storeId,
+      );
       await audit.record(tx, {
         businessId: key.businessId,
         storeId: key.storeId,
@@ -131,13 +138,19 @@ export class PinsService {
     membershipId: string,
     requestId: string,
   ): Promise<void> {
-    const { access, pins, audit } = this.deps;
+    const { access, pins, audit, sessions } = this.deps;
     await access.write(actor, async (tx, current) => {
       const member = await this.requireMember(tx, current, membershipId);
       if (!canSee(current, member)) throw memberNotFound();
       assertAssignable(current, member.roles);
       const key = this.keyOf(current, member.membershipId);
       if (!(await pins.delete(tx, key))) return;
+      await sessions.voidCashier(
+        tx,
+        key.businessId,
+        key.membershipId,
+        key.storeId,
+      );
       await audit.record(tx, {
         businessId: key.businessId,
         storeId: key.storeId,

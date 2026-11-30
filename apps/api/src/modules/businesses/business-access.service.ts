@@ -275,6 +275,8 @@ export class BusinessAccessService {
     const own = { ...opener, actorName: session.name };
     if (!acting) return own;
     if (requirement.cashierSwitch) {
+      // Una lista vacía significa todos los locales: no se puede devolver `[]`.
+      if (!reaches(opener.storeIds, acting.storeId)) throw storeNotFound();
       return { ...own, roles: [], storeIds: [acting.storeId] };
     }
     const cashier = await this.resolveCashier(tx, acting);

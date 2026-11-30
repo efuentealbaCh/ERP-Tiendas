@@ -30,6 +30,27 @@ Antes de usuarios reales. Cada punto va en la tarea indicada.
 - [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
 - [ ] (Antes del primer despliegue) Auditoría de dependencias en CI y despliegue de imágenes por digest.
 
+## Hallazgos abiertos de las revisiones (2026-11-30)
+
+Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos graves. Lo corregido está en el historial. Quedan:
+
+**Por decidir (cambian una regla aprobada):**
+
+- [ ] Con un cajero activo se puede invitar (también dueños), cambiar miembros y editar el negocio, sus locales y módulos. Así, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia, aunque el PIN «no reemplaza la clave». Propuesta: exigir la cuenta (`account: true`) en esas rutas.
+- [ ] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes.
+- [ ] El límite de ingreso por correo es global y cuenta también los ingresos correctos: quien conozca un correo puede impedir que su dueño entre. Propuesta: contar los fallos por correo e IP, con un tope global más alto.
+- [ ] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`).
+- [ ] Operador que invita como dueño a quien ya es miembro con otro rol: la invitación no se puede aceptar.
+
+**Para más adelante:**
+
+- [ ] `write` no vuelve a leer la sesión: una revocación o cambio de cajero entre la autorización y la escritura no se nota (ventana de milisegundos).
+- [ ] Si encolar falla al recuperar la clave, el enlace anterior ya quedó invalidado.
+- [ ] Un miembro puede bloquear a propósito los PIN del local; falta un límite por persona o un aviso al dueño.
+- [ ] Los nombres del negocio y de quien invita aparecen en correos del dominio de la plataforma (riesgo de suplantación de texto).
+- [ ] Los trabajos de correo fallidos conservan en Valkey, sin plazo, el destinatario y el enlace.
+- [ ] En desarrollo, la api escucha en todas las interfaces y acepta el `X-Forwarded-For` del cliente.
+
 ## Tareas
 
 | Tarea | Depende de | Persona |

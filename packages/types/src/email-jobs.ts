@@ -12,6 +12,14 @@ import type { Role } from './index.js';
  */
 export const EMAIL_QUEUE = 'email';
 
+/**
+ * Una sola dirección, sin separadores que SMTP lea como lista o nombre. La
+ * aplican la api al recibirla y los workers antes de enviar: si no coinciden, un
+ * correo quedaría «en cola» y nunca saldría.
+ */
+export const EMAIL_ADDRESS_PATTERN =
+  /^[^\s\p{Cc}@,;:<>()[\]"\\]+@[^\s\p{Cc}@,;:<>()[\]"\\]+$/u;
+
 export const EMAIL_JOBS = {
   invitation: 'invitation',
   passwordReset: 'password-reset',

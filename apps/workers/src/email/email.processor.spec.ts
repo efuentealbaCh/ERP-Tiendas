@@ -113,3 +113,30 @@ describe('email processor', () => {
     expect(error.message).toBe('SMTP delivery failed (unknown)');
   });
 });
+
+describe('recipients the api accepts', () => {
+  it.each(['ñandu@example.cl', 'x@ñandú.cl', 'a!b@example.com'])(
+    'sends to %s',
+    async (to) => {
+      const sent: string[] = [];
+      const process = createEmailProcessor({
+        send: async (message) => {
+          sent.push(message.to);
+        },
+      });
+
+      await process({
+        id: 'email-password_reset-1',
+        name: 'password-reset',
+        data: {
+          to,
+          name: 'Persona',
+          link: 'https://example.cl/recuperar#token=x',
+          expiresAt: '2026-12-01T10:00:00.000Z',
+        },
+      });
+
+      expect(sent).toEqual([to]);
+    },
+  );
+});
