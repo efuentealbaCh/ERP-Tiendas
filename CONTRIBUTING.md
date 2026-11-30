@@ -70,11 +70,27 @@ pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
 pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar en marcha
 ```
 
-`pnpm test` no usa Docker. `pnpm test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; todavía no corre en CI (T0.8). En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
+`pnpm test` no usa Docker. `pnpm test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; en CI las corre el trabajo `integration`. En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
 
 Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, humo y despliegue) se crean en las tareas que los necesitan.
+
+## Integración continua
+
+El flujo está en [.github/workflows/ci.yml](.github/workflows/ci.yml).
+
+| Cuándo | Qué hace |
+| ------ | -------- |
+| Pull requests y push a `develop` | Calidad, pruebas de integración y construcción de las imágenes `amd64` y `arm64`, sin publicarlas |
+| Push a `main` | Calidad, pruebas de integración y publicación de las imágenes en GHCR |
+
+**Configuración del repositorio (la hace su dueño, una vez):** en *Settings → Secrets and variables → Actions → Variables*, crear la variable `VITE_APP_URL` con la dirección pública de la app: `https://<dominio>`, sin ruta ni barra final. Queda dentro de la imagen de la web, así que no es un secreto y cambiar de dominio exige publicar otra imagen. Sin ella, el trabajo `publish-config` falla en `main` y no se publica ninguna imagen. No hace falta crear secretos: se usa `GITHUB_TOKEN`.
+
+- Las imágenes quedan como `ghcr.io/<dueño>/<repositorio>/<app>:<SHA completo del commit>`, en minúsculas y sin etiqueta `latest`. En el VPS, `IMAGE_PREFIX` es la parte anterior a `/<app>` e `IMAGE_TAG` es el SHA. Si los paquetes son privados, el VPS necesitará `docker login ghcr.io` con un token de solo lectura (`read:packages`).
+- Si la publicación falla a medias, puede que un commit solo tenga algunas de sus imágenes: antes de desplegarlo, el flujo debe estar completo en verde.
+- Las acciones van fijadas al SHA de su versión, y las imágenes de QEMU y BuildKit, por versión y digest. Al actualizarlas, comprueba el SHA en el repositorio oficial con `git ls-remote`.
+- Al subir una imagen de `compose.yaml`, cambia también `images.ts` en las pruebas de la api y de los workers; `pnpm test` falla si difieren.
 
 ## Ramas y pull requests
 
