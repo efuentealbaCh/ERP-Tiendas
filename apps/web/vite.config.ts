@@ -12,7 +12,16 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     tanstackStart({ srcDirectory: 'app' }),
-    nitro(),
+    nitro({
+      // Solo en desarrollo: `/api` va a la api, para que compartan origen como
+      // con Caddy en producción. El `server.proxy` de Vite no sirve aquí: la web
+      // responde antes. `127.0.0.1` porque `localhost` puede resolver a `::1`.
+      devProxy: {
+        '/api/**': {
+          target: process.env.API_INTERNAL_URL || 'http://127.0.0.1:3000',
+        },
+      },
+    }),
     viteReact(),
   ],
 });
