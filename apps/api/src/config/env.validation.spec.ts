@@ -7,6 +7,8 @@ import {
 const valid = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://erp_app:app-secret@localhost:5432/erp',
+  DATABASE_URL_PLATFORM:
+    'postgresql://erp_platform:platform-secret@localhost:5432/erp',
   VALKEY_URL: 'redis://:valkey-secret@localhost:6379',
 };
 
@@ -48,6 +50,7 @@ describe('parseApiEnv', () => {
     expect(Object.keys(env).sort()).toEqual([
       'API_PORT',
       'DATABASE_URL',
+      'DATABASE_URL_PLATFORM',
       'LOG_LEVEL',
       'NODE_ENV',
       'VALKEY_URL',
@@ -58,6 +61,7 @@ describe('parseApiEnv', () => {
     const message = errorMessage(() => parseApiEnv({}));
     expect(message).toContain('NODE_ENV');
     expect(message).toContain('DATABASE_URL: es obligatoria');
+    expect(message).toContain('DATABASE_URL_PLATFORM: es obligatoria');
     expect(message).toContain('VALKEY_URL: es obligatoria');
     expect(message).not.toContain('DATABASE_URL_MIGRATIONS');
   });
@@ -75,6 +79,24 @@ describe('parseApiEnv', () => {
     expect(message).toContain('DATABASE_URL');
     expect(message).not.toContain('s3cret');
   });
+
+  it.each([
+    ['the application role', 'postgresql://erp_app:s3cret@localhost/erp'],
+    ['the owner', 'postgresql://erp_owner:s3cret@localhost/erp'],
+    ['the superuser', 'postgresql://postgres:s3cret@localhost/erp'],
+    ['a user override', 'postgresql://erp_platform:s3cret@h/erp?user=x'],
+  ])(
+    'rejects DATABASE_URL_PLATFORM with %s without printing it',
+    (_case, url) => {
+      const message = errorMessage(() =>
+        parseApiEnv({ ...valid, DATABASE_URL_PLATFORM: url }),
+      );
+      expect(message).toContain(
+        'DATABASE_URL_PLATFORM: debe ser una URL postgresql:// con el usuario erp_platform',
+      );
+      expect(message).not.toContain('s3cret');
+    },
+  );
 
   it.each([
     ['NODE_ENV', 'staging-s3cret'],

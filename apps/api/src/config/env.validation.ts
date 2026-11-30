@@ -72,6 +72,8 @@ export const apiEnvSchema = z.object({
   LOG_LEVEL: logLevel,
   API_PORT: emptyAsMissing(port.default(3000)),
   DATABASE_URL: postgresUrl('erp_app'),
+  /** Pool aparte, solo para el módulo del operador (`PlatformDb`). */
+  DATABASE_URL_PLATFORM: postgresUrl('erp_platform'),
   VALKEY_URL: valkeyUrl,
 });
 

@@ -22,8 +22,8 @@
 
 Antes de usuarios reales. Cada punto va en la tarea indicada.
 
-- [ ] (T1.2) Quitar de `01-roles.sh` el `GRANT EXECUTE` por defecto sobre funciones a `erp_app`: hoy alcanzaría también a funciones `SECURITY DEFINER` futuras. Dar permisos función por función y fijar `search_path` en las `SECURITY DEFINER`. En un entorno ya creado, requiere una migración o recrear el volumen.
-- [ ] (T1.2) Ampliar `verify-database.sql`: `erp_app` sin `TRUNCATE`, `REFERENCES` ni `TRIGGER`; sin acceso a `erp_migrations`; `audit_log` sin `UPDATE` ni `DELETE`; políticas `TO erp_app` con `nullif`; lista permitida de funciones `SECURITY DEFINER`.
+- [x] (T1.2) Quitar de `01-roles.sh` el `GRANT EXECUTE` por defecto sobre funciones a `erp_app`: hoy alcanzaría también a funciones `SECURITY DEFINER` futuras. Dar permisos función por función y fijar `search_path` en las `SECURITY DEFINER`. En un entorno ya creado, requiere una migración o recrear el volumen.
+- [x] (T1.2) Ampliar `verify-database.sql`: `erp_app` sin `TRUNCATE`, `REFERENCES` ni `TRIGGER`; sin acceso a `erp_migrations`; `audit_log` sin `UPDATE` ni `DELETE`; políticas `TO erp_app` con `nullif`; lista permitida de funciones `SECURITY DEFINER`.
 - [ ] (T1.5) `trust proxy` con un salto, comprobación de `Origin` y límites de solicitudes, incluido `/api/health` (público: consulta dos dependencias y registra un aviso por llamada cuando fallan).
 - [ ] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP.
 - [ ] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local.
@@ -74,8 +74,10 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
   - Listo cuando: una persona los aprueba antes de empezar T1.2.
 - [x] **T1.1 Reglas compartidas.** `normalizeRut`, `formatRut`, `normalizePhone`, `formatPhone`, `cleanLine`, `cleanText`, `nameKey`, `isNameTaken`. `can()` ya existe: se amplía si hace falta. Reglas aprobadas: la ñ se distingue de la n, solo teléfonos chilenos y la limpieza puede separar emojis compuestos. Pendiente antes de usarlas con datos reales: rechazar nombres que se ven vacíos (braille en blanco, uso privado, tilde suelta) y recalcular `name_key` al cambiar la versión mayor de Node.
   - Listo cuando: están en `@app/utils` con cobertura completa.
-- [ ] **T1.2 Base del aislamiento.** `TenantDb.run`, permisos de los tres roles de base de datos y las pruebas generales de RLS.
+- [x] **T1.2 Base del aislamiento.** `TenantDb.run`, permisos de los tres roles de base de datos y las pruebas generales de RLS.
   - Listo cuando: las cuatro pruebas de `CLAUDE.md` corren en CI como `erp_app` contra PostgreSQL real, y fallan si una tabla con `business_id` queda sin política.
+  - Hecho: `01-roles.sh` ya no da permisos por defecto a `erp_app` (D2) y la migración `0001_restrict_default_privileges.sql` deja igual las bases ya creadas, sin recrear volúmenes (probado con un volumen del script anterior). `TenantDb` (`run`, `runAsUser`, `runGlobal`) y `PlatformDb` en `infra/database/tenant-db.ts`; la api exige `DATABASE_URL_PLATFORM` y abre un pool de 3 conexiones como `erp_platform`. El migrador deshace toda migración que deje una tabla con `business_id` (o `businesses`) sin RLS activada, forzada y con política. `verify-database.sql` suma las comprobaciones de la sección 2.6 del diseño (con las diferencias anotadas allí). Pruebas: `tenancy.int-spec.ts` (las cuatro de `CLAUDE.md`, como `erp_app`, con una tabla de prueba), `migrator.int-spec.ts` y `test/verify-database.int-spec.ts`, que rompe cada regla y espera su línea.
+  - Para las tareas siguientes: cada migración concede sus permisos (por columna cuando importa) y ninguna función recibe `EXECUTE` sin pasar por la lista de `verify-database.sql`. Los repositorios reciben el `Tx` de `TenantDb`; nada se encola dentro de la transacción. El humo no se pudo correr en T1.2 (el stack local estaba en uso); un stack local creado antes de T1.2 marca los permisos por defecto en el humo hasta que corre `migrate`.
 - [ ] **T1.3 Tablas.** Las de la fase 1 de `docs/PRODUCT.md` (salvo `audit_log`), con sus políticas, incluida la lectura previa al contexto y la función de invitaciones.
   - Listo cuando: aplica sobre una base vacía y las restricciones y políticas se prueban.
 - [ ] **T1.4 Auditoría.** Tabla de solo inserción, `AuditService.record` y la lista de campos permitidos por entidad.

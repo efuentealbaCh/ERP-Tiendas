@@ -34,7 +34,7 @@ afterEach(async () => {
   await postgres.as('postgres', async (client) => {
     await client.query('DROP SCHEMA IF EXISTS erp_migrations CASCADE');
     await client.query(
-      'DROP TABLE IF EXISTS public.widgets, public.gadgets CASCADE',
+      'DROP TABLE IF EXISTS public.widgets, public.gadgets, public.things, public.businesses CASCADE',
     );
   });
 });
@@ -94,17 +94,16 @@ describe('runMigrations', () => {
     expect(await ownerOf('public', 'widgets')).toBe('erp_owner');
     expect(await ownerOf('public', 'gadgets')).toBe('erp_owner');
     expect(await scalar('SELECT count(*)::int FROM gadgets')).toBe(1);
-    // Los permisos por defecto de infra/postgres/init, como en producción.
-    expect(
-      await scalar(
-        "SELECT has_table_privilege('erp_app', 'widgets', 'SELECT, INSERT, UPDATE, DELETE')",
-      ),
-    ).toBe(true);
-    expect(
-      await scalar(
-        "SELECT has_table_privilege('erp_platform', 'widgets', 'SELECT')",
-      ),
-    ).toBe(false);
+    // Las tablas nacen cerradas (diseño de la fase 1, D2): cada migración
+    // concede lo justo.
+    for (const role of ['erp_app', 'erp_platform']) {
+      expect(
+        await scalar(
+          `SELECT has_any_column_privilege('${role}', 'widgets', 'SELECT, INSERT, UPDATE, REFERENCES')
+               OR has_table_privilege('${role}', 'widgets', 'DELETE, TRUNCATE, TRIGGER, MAINTAIN')`,
+        ),
+      ).toBe(false);
+    }
   });
 
   it('applies only the new migrations later', async () => {
@@ -166,6 +165,91 @@ describe('runMigrations', () => {
     expect(await recorded()).toBeNull();
   });
 
+  describe('row-level security check before COMMIT', () => {
+    const TENANT_TABLE =
+      'CREATE TABLE things (id int PRIMARY KEY, business_id uuid NOT NULL);';
+    const ENABLE = 'ALTER TABLE things ENABLE ROW LEVEL SECURITY;';
+    const FORCE = 'ALTER TABLE things FORCE ROW LEVEL SECURITY;';
+    const POLICY = `CREATE POLICY tenant_isolation ON things TO erp_app
+      USING (business_id = nullif(current_setting('app.business_id', true), '')::uuid)
+      WITH CHECK (business_id = nullif(current_setting('app.business_id', true), '')::uuid);`;
+
+    it.each([
+      [
+        'without ENABLE',
+        'things',
+        [TENANT_TABLE, FORCE, POLICY],
+        'not enabled',
+      ],
+      ['without FORCE', 'things', [TENANT_TABLE, ENABLE, POLICY], 'not forced'],
+      [
+        'without a policy',
+        'things',
+        [TENANT_TABLE, ENABLE, FORCE],
+        'without a policy',
+      ],
+      [
+        'without anything (businesses)',
+        'businesses',
+        ['CREATE TABLE businesses (id uuid PRIMARY KEY);'],
+        'not enabled, not forced, without a policy',
+      ],
+    ])(
+      'rolls back a migration that leaves a table %s',
+      async (_case, table, sql, problem) => {
+        write('0001_things.sql', sql.join('\n'));
+
+        await expect(migrate()).rejects.toThrow(
+          `Migration "0001_things.sql" failed: it leaves tables without row-level security: public.${table}: row-level security is ${problem}`,
+        );
+        expect(await tableExists(table)).toBe(false);
+        expect(await recorded()).toBeNull();
+      },
+    );
+
+    it('rolls back a later migration that removes FORCE', async () => {
+      write(
+        '0001_things.sql',
+        [TENANT_TABLE, ENABLE, FORCE, POLICY].join('\n'),
+      );
+      write(
+        '0002_unforce.sql',
+        'ALTER TABLE things NO FORCE ROW LEVEL SECURITY;',
+      );
+
+      await expect(migrate()).rejects.toThrow(
+        'Migration "0002_unforce.sql" failed: it leaves tables without row-level security: public.things: row-level security is not forced',
+      );
+      expect(await recorded()).toEqual(['0001_things.sql']);
+      expect(
+        await scalar(
+          "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'things'::regclass",
+        ),
+      ).toBe(true);
+    });
+
+    it('accepts a backfill that lifts FORCE and restores it', async () => {
+      write(
+        '0001_things.sql',
+        [TENANT_TABLE, ENABLE, FORCE, POLICY].join('\n'),
+      );
+      write(
+        '0002_backfill.sql',
+        [
+          'ALTER TABLE things NO FORCE ROW LEVEL SECURITY;',
+          "INSERT INTO things VALUES (1, '0193f1a2-0000-7000-8000-00000000000a');",
+          FORCE,
+        ].join('\n'),
+      );
+
+      await expect(migrate()).resolves.toEqual([
+        '0001_things.sql',
+        '0002_backfill.sql',
+      ]);
+      expect(await scalar('SELECT count(*)::int FROM things')).toBe(1);
+    });
+  });
+
   it('does not wait forever for another runner', async () => {
     await postgres.as('erp_owner', async (other) => {
       await other.query(
@@ -180,7 +264,11 @@ describe('runMigrations', () => {
   });
 
   it('does not wait forever for a table lock', async () => {
-    write('0001_widgets.sql', CREATE_WIDGETS);
+    // Sin permisos por defecto: la migración concede lo que erp_app usa.
+    write(
+      '0001_widgets.sql',
+      `${CREATE_WIDGETS}\nGRANT SELECT ON widgets TO erp_app;`,
+    );
     await migrate();
     write('0002_alter.sql', 'ALTER TABLE widgets ADD COLUMN name text;');
 
@@ -250,6 +338,78 @@ describe.each(['erp_app', 'erp_platform'] as const)(
     });
   },
 );
+
+describe('migrations of the repository', () => {
+  /** Privilegios por defecto para PUBLIC o los roles de las apps. */
+  const defaultGrants = () =>
+    scalar(`
+      SELECT coalesce(array_agg(format('%s %s %s', d.defaclobjtype, a.privilege_type,
+                                       pg_get_userbyid(a.grantee)) ORDER BY 1), '{}')
+      FROM pg_default_acl d, aclexplode(d.defaclacl) a
+      WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('erp_app', 'erp_platform')`);
+
+  /**
+   * Lo que reciben los roles de las apps cuando `erp_owner` crea una tabla (con
+   * su secuencia) y una función.
+   */
+  const privilegesOnNewObjects = async () => {
+    await postgres.as('erp_owner', (client) =>
+      client.query(`
+        CREATE TABLE widgets (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+        CREATE FUNCTION public.widgets_probe() RETURNS int LANGUAGE sql AS 'SELECT 1';`),
+    );
+    try {
+      return await scalar(`
+        SELECT ARRAY[
+          has_any_column_privilege('erp_app', 'widgets', 'SELECT, INSERT, UPDATE'),
+          has_table_privilege('erp_app', 'widgets', 'DELETE'),
+          has_sequence_privilege('erp_app', pg_get_serial_sequence('widgets', 'id'), 'USAGE, SELECT, UPDATE'),
+          has_function_privilege('erp_app', 'public.widgets_probe()', 'EXECUTE'),
+          has_function_privilege('erp_platform', 'public.widgets_probe()', 'EXECUTE')]`);
+    } finally {
+      await postgres.as('erp_owner', (client) =>
+        client.query('DROP FUNCTION public.widgets_probe()'),
+      );
+    }
+  };
+  const CLOSED = [false, false, false, false, false];
+
+  const migrateRepository = () =>
+    runMigrations({
+      connectionString: postgres.url('erp_owner'),
+      logger: captureLogger().logger,
+    });
+
+  it('leave new objects closed on a new database', async () => {
+    await expect(migrateRepository()).resolves.toContain(
+      '0001_restrict_default_privileges.sql',
+    );
+
+    expect(await defaultGrants()).toEqual([]);
+    expect(await privilegesOnNewObjects()).toEqual(CLOSED);
+  });
+
+  it('close a database created by the phase 0 first-boot script', async () => {
+    // Lo que el 01-roles.sh de la fase 0 dejaba en pg_default_acl.
+    await postgres.as('erp_owner', (client) =>
+      client.query(`
+        ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+        ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
+          GRANT USAGE, SELECT ON SEQUENCES TO erp_app;
+        ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
+          GRANT EXECUTE ON FUNCTIONS TO erp_app;`),
+    );
+    expect(await defaultGrants()).toHaveLength(7);
+
+    await expect(migrateRepository()).resolves.toContain(
+      '0001_restrict_default_privileges.sql',
+    );
+
+    expect(await defaultGrants()).toEqual([]);
+    expect(await privilegesOnNewObjects()).toEqual(CLOSED);
+  });
+});
 
 describe('migration step (dist/infra/database/migrate.js)', () => {
   const run = async (url: string) => {

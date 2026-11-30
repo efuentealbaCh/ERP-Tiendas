@@ -39,6 +39,7 @@ async function startApi(urls: { database?: string; valkey?: string } = {}) {
   const api = await createApi({
     env: {
       DATABASE_URL: urls.database ?? postgres.url('erp_app'),
+      DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: urls.valkey ?? valkey.url(),
     },
     logger: log.logger,

@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Client } from 'pg';
 import type { Logger } from '../logger/logger';
+import { findTablesWithoutRls } from './rls-guard';
 
 export const MIGRATIONS_DIRECTORY = path.join(__dirname, 'migrations');
 
@@ -10,9 +11,9 @@ const MIGRATION_NAME = /^(\d{4})_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$/;
 const REQUIRED_ROLE = 'erp_owner';
 
 /**
- * El registro de migraciones vive en un esquema propio. En `public`, `erp_app`
- * recibe por defecto lectura y escritura sobre toda tabla nueva de `erp_owner`;
- * en este esquema nadie más tiene permisos, ni siquiera `USAGE`.
+ * El registro de migraciones vive en un esquema propio, donde nadie más tiene
+ * permisos, ni siquiera `USAGE`: ningún `GRANT` de una migración en `public`
+ * puede alcanzarlo por error.
  */
 const BOOKKEEPING_SCHEMA = 'erp_migrations';
 const BOOKKEEPING_TABLE = `${BOOKKEEPING_SCHEMA}.applied_migrations`;
@@ -134,7 +135,9 @@ export interface RunMigrationsOptions {
  * Aplica las migraciones pendientes como `erp_owner`, cada una en su propia
  * transacción junto con su registro. Un bloqueo de sesión permite ejecutarla en
  * varios procesos a la vez: pasan de a uno y cada migración se aplica una vez.
- * Si una falla, se deshace entera y las anteriores quedan aplicadas.
+ * Si una falla, se deshace entera y las anteriores quedan aplicadas. Antes de
+ * cada `COMMIT` comprueba que ninguna tabla de un negocio quede sin seguridad
+ * por filas activada, forzada y con política; si no, la deshace.
  *
  * @returns Los nombres aplicados en esta ejecución.
  * @throws {MigrationError} Si el rol no es `erp_owner`, si se rompe la regla de
@@ -242,6 +245,14 @@ async function applyMigration(
     if ((await currentTransactionId(client)) !== transaction) {
       throw new MigrationError(
         'it ends the transaction; remove BEGIN, COMMIT and ROLLBACK (part of it may have been saved)',
+      );
+    }
+    // Red para los rellenos que quitan FORCE y deben volver a ponerlo, y para
+    // tablas nuevas sin su política: nada de eso llega a confirmarse.
+    const openTables = await findTablesWithoutRls(client);
+    if (openTables.length > 0) {
+      throw new MigrationError(
+        `it leaves tables without row-level security: ${openTables.join('; ')}`,
       );
     }
     await client.query(

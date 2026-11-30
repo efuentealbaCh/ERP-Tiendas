@@ -30,13 +30,14 @@ afterAll(async () => {
   await Promise.all([postgres?.container.stop(), valkey?.container.stop()]);
 });
 
-/** Arranca la api **sin** `DATABASE_URL_MIGRATIONS` ni claves de otros roles. */
+/** Arranca la api **sin** `DATABASE_URL_MIGRATIONS`: la credencial de `erp_owner`. */
 async function startMain(valkeyUrl = valkey.url()) {
   const port = await freePort();
   const child = runNode('dist/main.js', {
     NODE_ENV: 'production',
     API_PORT: String(port),
     DATABASE_URL: postgres.url('erp_app'),
+    DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
     VALKEY_URL: valkeyUrl,
   });
   processes.push(child);
@@ -124,6 +125,7 @@ describe('api process', () => {
     const child = runNode('dist/main.js', {
       NODE_ENV: 'production',
       DATABASE_URL: postgres.url('erp_owner'),
+      DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: valkey.url(),
     });
     processes.push(child);

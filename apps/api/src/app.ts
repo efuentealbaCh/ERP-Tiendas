@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Pool } from 'pg';
 import { Context, Effect, Layer, ManagedRuntime } from 'effect';
 import type { ApiEnv } from './config/env.validation';
 import { createExpressApp } from './http/express-app';
@@ -8,6 +9,7 @@ import {
   closePostgresPool,
   createPostgresPool,
 } from './infra/database/postgres';
+import { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import type { Logger } from './infra/logger/logger';
 import { closeValkeyClient, createValkeyClient } from './infra/valkey/valkey';
 import { createRoutes } from './services';
@@ -31,7 +33,10 @@ export const DEFAULT_TIMEOUTS: ApiTimeouts = {
 };
 
 export interface ApiOptions {
-  readonly env: Pick<ApiEnv, 'DATABASE_URL' | 'VALKEY_URL'>;
+  readonly env: Pick<
+    ApiEnv,
+    'DATABASE_URL' | 'DATABASE_URL_PLATFORM' | 'VALKEY_URL'
+  >;
   readonly logger: Logger;
   readonly timeouts?: Partial<ApiTimeouts>;
 }
@@ -40,6 +45,24 @@ export interface Api {
   listen(port: number, host?: string): Promise<AddressInfo>;
   /** Libera todos los recursos. Llamarlo otra vez devuelve la misma espera. */
   close(): Promise<void>;
+}
+
+/** El módulo del operador hace pocas consultas: no necesita más conexiones. */
+const PLATFORM_POOL_MAX = 3;
+
+/**
+ * Cierra ambos pools a la vez; si alguno no termina a tiempo, informa el primer
+ * error después de esperar al otro.
+ */
+async function closePostgresPools(
+  pools: Record<'app' | 'platform', Pool>,
+  timeoutMs: number,
+): Promise<void> {
+  const results = await Promise.allSettled(
+    Object.values(pools).map((pool) => closePostgresPool(pool, timeoutMs)),
+  );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 class ApiServer extends Context.Service<ApiServer, Server>()('ApiServer') {}
@@ -72,10 +95,18 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
   return Layer.effect(
     ApiServer,
     Effect.gen(function* () {
+      // Los dos pools se cierran juntos y en paralelo, con el mismo plazo: así
+      // el apagado sigue cabiendo en `SHUTDOWN_DEADLINE_MS`.
       const postgres = yield* resource(
         'postgres',
-        () => createPostgresPool(env.DATABASE_URL, logger),
-        (pool) => closePostgresPool(pool, limits.postgresCloseMs),
+        () => ({
+          app: createPostgresPool(env.DATABASE_URL, logger),
+          platform: createPostgresPool(env.DATABASE_URL_PLATFORM, logger, {
+            applicationName: 'erp-api-platform',
+            max: PLATFORM_POOL_MAX,
+          }),
+        }),
+        (pools) => closePostgresPools(pools, limits.postgresCloseMs),
       );
       const valkey = yield* resource(
         'valkey',
@@ -86,7 +117,9 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
         'http',
         () => {
           const routes = createRoutes({
-            postgres,
+            postgres: postgres.app,
+            tenantDb: new TenantDb(postgres.app),
+            platformDb: new PlatformDb(postgres.platform),
             valkey,
             logger,
             healthTimeoutMs: limits.healthMs,

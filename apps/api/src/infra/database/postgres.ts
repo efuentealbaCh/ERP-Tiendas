@@ -5,18 +5,26 @@ import { withDeadline } from '../with-deadline';
 const CONNECT_TIMEOUT_MS = 5_000;
 const STATEMENT_TIMEOUT_MS = 30_000;
 
+export interface PostgresPoolOptions {
+  /** Nombre visible en `pg_stat_activity`. */
+  readonly applicationName?: string;
+  readonly max?: number;
+}
+
 /**
- * Pool de la api (rol `erp_app`). No conecta al crearse: la api arranca aunque
+ * Pool de PostgreSQL: el de la api (rol `erp_app`) o el de la plataforma
+ * (`erp_platform`, más chico). No conecta al crearse: la api arranca aunque
  * PostgreSQL no responda todavía y `/api/health` lo refleja.
  */
 export function createPostgresPool(
   connectionString: string,
   logger: Logger,
+  { applicationName = 'erp-api', max = 10 }: PostgresPoolOptions = {},
 ): Pool {
   const pool = new Pool({
     connectionString,
-    application_name: 'erp-api',
-    max: 10,
+    application_name: applicationName,
+    max,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     // El servidor corta la sentencia; si no responde, la corta el cliente.
     statement_timeout: STATEMENT_TIMEOUT_MS,
@@ -24,7 +32,10 @@ export function createPostgresPool(
   });
   // Sin este manejador, perder una conexión inactiva derriba el proceso.
   pool.on('error', (err) => {
-    logger.warn({ err }, 'Idle PostgreSQL connection lost');
+    logger.warn(
+      { err, pool: applicationName },
+      'Idle PostgreSQL connection lost',
+    );
   });
   return pool;
 }

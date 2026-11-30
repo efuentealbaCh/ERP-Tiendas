@@ -3,9 +3,14 @@
 # data directory is empty, as the PostgreSQL superuser.
 #
 #   erp_owner     owns the schema and runs the migrations
-#   erp_app       api and workers: DML on the tables erp_owner creates
-#   erp_platform  platform module: no access to any table until a migration
-#                 grants it explicitly
+#   erp_app       api and workers
+#   erp_platform  platform module
+#
+# Neither application role gets anything by default on what erp_owner creates:
+# every migration grants what each role needs, column by column when it matters.
+# Forgetting a grant then fails loudly in the tests instead of leaving a table
+# open (phase 1 design, D2). Migration 0001 applies the same rule to databases
+# created by the earlier version of this script.
 #
 # The whole setup is one transaction, so it applies completely or not at all; the
 # healthcheck in compose.yaml relies on that. Everything runs in a subshell because
@@ -51,21 +56,11 @@
 		-- Exclusion constraint on appointments: equality on resource_id plus range overlap.
 		CREATE EXTENSION IF NOT EXISTS btree_gist;
 
-		-- What erp_app gets on everything erp_owner creates in public. No TRUNCATE
-		-- (it ignores row-level security), REFERENCES or TRIGGER. A migration that
-		-- needs less must REVOKE it itself: audit_log keeps only SELECT and INSERT.
-		ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
-		  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
-		ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
-		  GRANT USAGE, SELECT ON SEQUENCES TO erp_app;
-
 		-- PostgreSQL lets every role execute new functions, which is unsafe for
-		-- SECURITY DEFINER ones. This revoke only works without IN SCHEMA.
+		-- SECURITY DEFINER ones. This revoke only works without IN SCHEMA. It is
+		-- the only entry pg_default_acl must hold: no default grants at all for
+		-- erp_app or erp_platform (tables, sequences and functions alike).
 		ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner
 		  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-		ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
-		  GRANT EXECUTE ON FUNCTIONS TO erp_app;
-
-		-- Nothing by default for erp_platform: migrations grant it table by table.
 	SQL
 )

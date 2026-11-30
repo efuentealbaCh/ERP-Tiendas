@@ -141,6 +141,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public REVOKE SELECT, INSE
 ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public REVOKE USAGE, SELECT ON SEQUENCES FROM erp_app;              -- D2
 ```
 
+**Implementado en T1.2:** la migración usa `REVOKE ALL … FROM erp_app, erp_platform` sobre tablas, secuencias y funciones. Es un superconjunto de lo anterior: el `01-roles.sh` de la fase 0 nunca dio nada a `erp_platform`, pero así la migración no depende de qué privilegios exactos hubo y deja `pg_default_acl` como lo exige la comprobación 8 de la sección 2.6. Probado con un volumen creado por el `01-roles.sh` anterior (proyecto Compose desechable) y en una prueba de integración que reproduce esos privilegios.
+
 - Con D1-A, `erp_owner` no puede crear roles: la migración de invitaciones empieza con un bloque que falla con un mensaje claro si `erp_lookup` no existe («recrea el volumen o ejecuta el SQL de la sección 2.2 como superusuario»). En desarrollo, lo simple es `pnpm infra:down` + borrar el volumen a mano. Con D1-B no hay nada que hacer.
 
 ### 2.4 `FORCE ROW LEVEL SECURITY` y `erp_owner`
@@ -202,6 +204,19 @@ Se agregan estas comprobaciones (una línea por problema, como hoy):
 8. `pg_default_acl` sin permisos a `erp_app` ni `erp_platform` (D2).
 9. `erp_app` no puede insertar ni actualizar `users.is_platform_admin`, ni actualizar `businesses.status`.
 10. `erp_platform` sin ningún permiso sobre `stores`, `member_pins`, `business_modules` ni tablas futuras; `SELECT` solo donde la sección 3 lo indica.
+
+**Implementado en T1.2, con estas diferencias** (cada una probada en `apps/api/test/verify-database.int-spec.ts`):
+
+- 1 también exige que no tengan `MAINTAIN` (privilegio de PostgreSQL 17+ que permite `VACUUM`, `REINDEX`, `LOCK TABLE`…), y `REFERENCES` cuenta también por columna.
+- 2 exige además que no tengan `CREATE` en ningún esquema: las apps no crean objetos.
+- 3: lo de `erp_platform` sobre `audit_log` lo cubre la lista permitida de la 10 (solo `INSERT`), para no repetir líneas. Los triggers se comprueban por evento (`BEFORE UPDATE`, `DELETE`, `TRUNCATE`, activados); que la función de verdad rechace el cambio lo prueba T1.4.
+- 4 se aplica a toda política de nuestros esquemas, no solo a las de tablas de negocio, y también rechaza políticas para `erp_owner` (sección 2.4: el dueño no debe ver datos).
+- 6: la lista permitida está vacía (D1-B), así que hoy basta con el nombre. Si algún día se agrega una función, su entrada debe comprobar también dueño y `search_path`.
+- 7 abarca todos nuestros esquemas y también los `GRANT EXECUTE` a `erp_app` y `erp_platform` (regla de la sección 2.5: en la fase 1 no necesitan ninguno). Las funciones de extensiones (`btree_gist`) quedan fuera.
+- 8 rechaza también permisos por defecto para `PUBLIC` y que falte la revocación global de `EXECUTE` de `01-roles.sh`.
+- 9 agrega `UPDATE` de `users.active` (sección 3.2: solo lo cambia la plataforma). Las comprobaciones de tablas o columnas que todavía no existen no informan nada hasta que T1.3 las cree.
+- 10 rechaza `DELETE` de `erp_platform` en toda tabla (la sección 3 no le da ninguno).
+- La regla de RLS de las tablas de negocio está también en `apps/api/src/infra/database/rls-guard.ts`, que usan el migrador y las pruebas como `erp_app`. Son dos copias de la misma consulta: si cambia una, cambia la otra.
 
 ---
 
@@ -482,6 +497,7 @@ class PlatformDb { run<T>(fn: (tx: Tx) => Promise<T>): Promise<T> }   // pool er
 - Tras la transacción, la conexión vuelve al pool con la variable en `''`, no en `NULL` **[Verificado]**: por eso las políticas usan `nullif`. Sin contexto, todas las tablas de negocio devuelven 0 filas **[Verificado]**.
 - Los repositorios reciben `(tx, businessId, …)` y además filtran por `business_id` **[Decidido]**. Encolar trabajos se hace **después** del `COMMIT`.
 - Variables nuevas de la api: `DATABASE_URL_PLATFORM` (T1.2; validada con el usuario `erp_platform`), `APP_URL` y `JWT_ACCESS_SECRET` (T1.5). También van en `compose.yaml`.
+- **Implementado en T1.2:** los dos pools se crean y se cierran juntos (en paralelo, con el mismo plazo) como un solo recurso `postgres` de la api: con un plazo más en serie, el apagado ya no cabría en `SHUTDOWN_DEADLINE_MS` (9 s). `/api/health` no consulta el pool de `erp_platform`. `Tx.query` deja de servir cuando termina la transacción (evita usarla fuera de su contexto), y `TenantDb.run` con un id que no es UUID falla antes de pedir una conexión (`InvalidContextIdError`).
 
 Las cuatro pruebas de `CLAUDE.md` (T1.2) corren como `erp_app` contra PostgreSQL real; como todavía no hay tablas de negocio, usan una tabla de prueba creada por la prueba, más la iteración sobre `pg_class` que también cubre `businesses`.
 
