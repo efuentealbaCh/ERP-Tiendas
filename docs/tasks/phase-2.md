@@ -1,6 +1,36 @@
 # Fase 2: catálogo
 
-**Estado: pendiente.**
+**Estado: en diseño.** T2.0 está escrita como propuesta y **falta aprobarla**. No hay código ni migraciones de la fase 2.
+
+## Punto de partida (pausa del 2026-12-01)
+
+Para retomar, empieza aquí.
+
+**Hecho:** el borrador del diseño, [docs/design/phase-2.md](../design/phase-2.md), con las revisiones de datos, seguridad y pantallas. El SQL de sus tablas se probó en un PostgreSQL 18.7 desechable (118 de 118 resultados esperados). No se probó con Jest ni desde la api, y sharp con Garage tampoco se ha probado. Lo demás sin verificar está en su sección 16.
+
+**Integrar el borrador en `develop` no lo aprueba.** T2.0 queda sin marcar.
+
+**Pasos, en orden:**
+
+1. **Decidir D1 a D22** (sección 0 del diseño). Del D1 al D11 son de producto; del D12 al D22, técnicas. D4 y D18 son las que más condicionan la api, y D18 cambia la regla «solo JSON» del diseño de la fase 1.
+2. **Decidir las cuatro correcciones de la fase 1** («Antes de la fase 2» en el diseño). Se recomienda hacerlas antes del catálogo, cada una en su rama. La más importante: hoy, quien conozca el PIN de un dueño puede crear otra cuenta de dueño.
+
+   | Rama | Cambio |
+   | ---- | ------ |
+   | `fix/account-required-management` | Gestionar el negocio, el equipo y los locales exige la cuenta. Cambia el efecto de la regla D5 de la fase 1 |
+   | `fix/host-prefix-cookie` | Cookie de acceso con prefijo `__Host-`. Cierra las sesiones abiertas |
+   | `fix/origin-before-rate-limit` | Comprobar `Origin` antes de sumar al contador por IP |
+   | `chore/dependency-audit-ci` | Auditoría de dependencias en CI |
+
+3. **Registrar la aprobación**, en un PR `docs/`: marcar el estado del diseño, actualizar `CLAUDE.md` y `docs/PRODUCT.md`, aplicar en este archivo los cambios de plan de la sección 13.1 del diseño, anotar en [later.md](later.md) `names:rekey` y el barrido de fotos huérfanas, y marcar T2.0.
+4. **Empezar la ola 2:** T2.1 (reglas compartidas), T2.2 (tablas) y T2.5a (base de las fotos), en paralelo.
+
+**Cambios de plan propuestos, aún sin aplicar a las tablas de abajo** (sección 13.1 del diseño):
+
+- `parseScaleBarcode()` sale de T2.1 hasta tener una etiqueta real y el modelo de balanza (D8).
+- T2.5 se divide: T2.5a (Garage, sharp y variables), que no depende de las tablas, y T2.5b (rutas de la foto), después de T2.3 y T2.5a. T2.6 depende de T2.5b para la foto.
+
+Los casos de prueba de cada tarea están en la sección 13.2 del diseño, y los requisitos de seguridad, en la 15.
 
 **Resultado:** el negocio carga sus categorías, productos y servicios, con códigos de barras, precios por local y fotos, y los encuentra en la web.
 
