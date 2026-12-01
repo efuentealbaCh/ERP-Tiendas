@@ -1,6 +1,11 @@
 # Local development: the infrastructure runs in Docker and the apps on the host.
 # Every port is bound to 127.0.0.1, never to all interfaces.
 #
+# Docker publishes no port of a container that is only on internal networks, and
+# `backend` is internal: the services published here that are only on it also
+# join `host_access` (Garage is already on `edge`). That network exists only with
+# this file.
+#
 # The application services of compose.yaml get the `stack` profile, which nothing
 # activates here, so `up` with this file starts only the infrastructure.
 services:
@@ -20,10 +25,12 @@ services:
     profiles: [stack]
 
   postgres:
+    networks: [host_access]
     ports:
       - '127.0.0.1:5432:5432'
 
   valkey:
+    networks: [host_access]
     ports:
       - '127.0.0.1:6379:6379'
 
@@ -36,7 +43,7 @@ services:
   # run in production.
   mailpit:
     image: axllent/mailpit:v1.31.4
-    networks: [backend]
+    networks: [backend, host_access]
     ports:
       - '127.0.0.1:1025:1025' # SMTP
       - '127.0.0.1:8025:8025' # web UI
@@ -46,3 +53,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+networks:
+  host_access:

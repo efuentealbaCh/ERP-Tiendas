@@ -32,7 +32,7 @@ The product definition, data model and roadmap detail live in `docs/PRODUCT.md`;
 
 ### Platform operator and onboarding
 
-- **There is no public sign-up.** Only the **platform operator** (`users.is_platform_admin`, not a membership role) creates a business: from `/plataforma` or with `pnpm business:create <name> <owner-email>`. The business starts with one invitation for its first owner. The first operator is created with `pnpm platform:create <email>`.
+- **There is no public sign-up.** Only the **platform operator** (`users.is_platform_admin`, not a membership role) creates a business: from `/plataforma` or with `pnpm business:create <name> <owner-email> [--operator <email>]`. The business starts with one invitation for its first owner. The first operator is created with `pnpm platform:create <email>`.
 - A new business starts **without stores and with no module on**: the owner creates the first store and picks modules in a welcome screen, so the operator never writes business data. **Only the owner** creates, edits and deactivates stores.
 - **The owner manages their own team** from the back office: invites employees, gives them roles and stores, changes them and deactivates them. The operator does not manage a business's employees.
 - Invitations are the only way an account is born: random, single-use, stored hashed, expire in 24 h and carry the business, roles and stores. Accepting one sets the password and verifies the email. An existing account that accepts an invitation only gains the membership. A pending invitation can be resent (new token, the old one stops working) or revoked.
@@ -332,12 +332,12 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 - **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/styles/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
 - **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
-- **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on auth endpoints. Show the api's `message` to users; branch on `code`.
+- **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on `/auth/login`, `/auth/logout`, `/auth/refresh`, invitation or password-reset routes (`/auth/me` and `/auth/password` do refresh). Show the api's `message` to users; branch on `code`.
 - **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
 - Forms: react-hook-form + zod schemas in `lib/validation.ts` that mirror the api DTOs.
 - No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
 - Tests: **vitest** for pure logic in `lib/`; **Playwright** (`pnpm test:web`) for user flows against the local prod stack.
-- The current screens are a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
+- The Phase 1 screens (sign-in, invitation, password recovery, platform, team, account, settings, audit) use the api. Home, POS, inventory, agenda and customers are still a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
 
 ---
 
@@ -453,7 +453,7 @@ media.{$DOMAIN} {
 - App containers run as a non-root user (`USER node`) with every Linux capability dropped; third-party images keep their default user.
 - Every long-running service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`. The one-off `migrate` has none: the api waits for `service_completed_successfully`.
 - No `env_file`: `compose.yaml` lists the variables of each service, so a new app variable must be added there too.
-- Two networks: `edge` (Caddy, web, api, Garage) and `backend` (api, workers, migrate, data services). The web cannot reach PostgreSQL or Valkey.
+- Networks: `edge` (Caddy, web, api, Garage); `backend`, **internal** (api, workers, migrate, data services); and `egress` (workers only, for SMTP). The web cannot reach PostgreSQL or Valkey. The PostgreSQL superuser connects only through the Unix socket (`infra/postgres/pg_hba.conf`). When the networks change, run `down` (without `-v`) before `up`.
 - `migrate` uses the api image without building it: run `build` or `pull` before `up`.
 - Pin exact versions for third-party images (no `latest`).
 
@@ -462,9 +462,9 @@ media.{$DOMAIN} {
 | File                | Purpose                                                                    |
 | ------------------- | -------------------------------------------------------------------------- |
 | `compose.yaml`      | All services except Mailpit, networks, volumes, healthchecks               |
-| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1`; puts Caddy and the apps in an inactive profile, so only the infrastructure starts |
+| `compose.dev.yaml`  | Adds Mailpit; publishes PostgreSQL, Valkey, Garage and Mailpit ports on `127.0.0.1` (through the `host_access` network, because `backend` is internal); puts Caddy and the apps in an inactive profile, so only the infrastructure starts |
 | `compose.prod.yaml` | `restart: unless-stopped`, registry image tags, log rotation, only Caddy publishes ports |
-| `compose.local.yaml`| Local release gate: fixes `DOMAIN=localhost`; Mailpit (no published ports) for outgoing email (never on the VPS) |
+| `compose.local.yaml`| Local release gate: fixes `DOMAIN=localhost`; Mailpit for outgoing email, publishing only its API on `127.0.0.1:8025` through the `local_ui` network (never on the VPS) |
 
 ### Production rules
 
@@ -517,7 +517,7 @@ pnpm infra:up            # postgres, valkey, garage, mailpit
 pnpm infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
 pnpm db:migrate          # apply SQL migrations as erp_owner
 pnpm platform:create <email>              # first platform operator
-pnpm business:create <name> <owner-email> # new business + owner invitation
+pnpm business:create <name> <owner-email> [--operator <email>] # new business + owner invitation (--operator: required with several active operators)
 pnpm dev                 # web (:3100), api (:3000) and workers in watch mode
 pnpm infra:down          # keeps volumes
 

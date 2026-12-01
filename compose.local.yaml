@@ -41,8 +41,10 @@ services:
   mailpit:
     image: axllent/mailpit:v1.31.4
     security_opt: ['no-new-privileges:true']
-    # `backend` is not internal, so the port can be published from it.
-    networks: [backend]
+    # The workers reach it on `backend`. That network is internal, and Docker
+    # publishes no port of a container that is only on internal networks:
+    # `local_ui` is for that.
+    networks: [backend, local_ui]
     ports:
       - '127.0.0.1:8025:8025'
     restart: unless-stopped
@@ -57,3 +59,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+networks:
+  local_ui:

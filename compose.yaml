@@ -139,8 +139,8 @@ services:
       NODE_ENV: production
       VALKEY_URL: redis://:${VALKEY_PASSWORD:?run pnpm env:init}@valkey:6379
       HEALTH_PORT: '3001'
-      # Outgoing email (invitations, password reset). `backend` is not internal,
-      # so the SMTP server is reachable. The local gate points them to Mailpit.
+      # Outgoing email (invitations, password reset). A real SMTP server is
+      # reached through `egress`. The local gate points these to Mailpit.
       SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env}
       SMTP_PORT: ${SMTP_PORT:?set SMTP_PORT in .env}
       SMTP_SECURE: ${SMTP_SECURE:-false}
@@ -148,7 +148,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
-    networks: [backend]
+    networks: [backend, egress]
     depends_on:
       valkey:
         condition: service_healthy
@@ -164,6 +164,8 @@ services:
   postgres:
     image: postgres:18.7-alpine
     security_opt: ['no-new-privileges:true']
+    # The superuser gets in only through the Unix socket (see that file).
+    command: [postgres, -c, hba_file=/etc/postgresql/pg_hba.conf]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?run pnpm env:init}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm env:init}
@@ -178,14 +180,18 @@ services:
       # the volume goes on the parent directory, not on .../data.
       - postgres_data:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
-      # Over TCP, because the temporary server of the first boot only listens on
-      # the Unix socket. It also requires the three roles: if the first-boot
-      # script fails, later boots skip it and the database must not look healthy.
+      # First, that it answers over TCP (without logging in), because the
+      # temporary server of the first boot only listens on the Unix socket. Then,
+      # through the socket (the superuser cannot use TCP), that the three roles
+      # exist: if the first-boot script fails, later boots skip it and the
+      # database must not look healthy.
       test:
         - CMD-SHELL
         - >-
-          psql -qtAX -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c
+          pg_isready -q -h 127.0.0.1 -U erp_app -d "$$POSTGRES_DB" &&
+          psql -qtAX -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c
           "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_owner', 'erp_app', 'erp_platform')"
           | grep -qx 3
       interval: 5s
@@ -245,8 +251,12 @@ services:
 networks:
   # What Caddy can reach.
   edge:
-  # Data services. Not `internal`: the workers send email through SMTP.
+  # Data services. `internal`: it has no route out, so a service that is only
+  # here (PostgreSQL, Valkey, migrate) cannot reach the internet.
   backend:
+    internal: true
+  # The way out for the workers, to send email through SMTP. Only they join it.
+  egress:
 
 volumes:
   caddy_data:

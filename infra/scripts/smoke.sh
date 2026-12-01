@@ -1,7 +1,8 @@
 #!/bin/sh
 # Smoke test of the production stack: `pnpm stack:up && pnpm stack:init && pnpm smoke`.
 # It runs every check, prints one line per result and exits 1 if any of them
-# failed (2 on wrong usage). It never prints secrets or response bodies.
+# failed (2 on wrong usage). It never prints secrets, client addresses or
+# response bodies.
 #
 # Usage: pnpm smoke [base-url] [--read-only | --allow-writes]
 #   base-url        default: $SMOKE_BASE_URL, else https://localhost
@@ -11,10 +12,11 @@
 # Writes (a test object in each bucket and a ping job, all removed afterwards; no
 # users and no email, ever) are on by default only when both the URL and the
 # running stack are `localhost`. Any other target is read-only unless
-# --allow-writes is given.
+# --allow-writes is given. The access checks run in both modes: they only move
+# the request limit counters, as any request does.
 #
-# The container, database, port and bucket checks need Docker and the stack on
-# this machine (SMOKE_DOCKER):
+# The container, database, port, network, bucket and client-address checks need
+# Docker and the stack on this machine (SMOKE_DOCKER):
 #   auto (default)  required for localhost; otherwise they run if the stack here
 #                   serves the host of base-url, and are reported as skipped if not
 #   required        fail when they cannot run (use it on the VPS)
@@ -298,6 +300,157 @@ check_database() {
 	fi
 }
 
+# service_id <service>: its container in this project, if there is one.
+service_id() {
+	docker ps -a -q --filter "label=com.docker.compose.project=$project" \
+		--filter "label=com.docker.compose.service=$1" | head -n 1
+}
+
+# The addresses of a container, one per line.
+service_ips() {
+	id=$(service_id "$1")
+	[ -n "$id" ] || return 0
+	docker inspect "$id" --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' |
+		tr -d '\r' | sed '/^$/d'
+}
+
+check_networks() {
+	backend=${project}_backend
+	internal=$(docker network inspect "$backend" --format '{{.Internal}}' 2>/dev/null | tr -d '\r') || internal=
+	if [ "$internal" = true ]; then
+		pass 'the backend network is internal'
+	else
+		flunk 'the backend network is internal' "network $backend: internal=${internal:-not found}"
+	fi
+
+	# One line per container: service and the names of its networks.
+	# shellcheck disable=SC2086
+	memberships=$([ -z "$containers" ] ||
+		docker inspect $containers --format '{{index .Config.Labels "com.docker.compose.service"}} {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' |
+		tr -d '\r')
+
+	wrong=$(printf '%s\n' "$memberships" | awk -v egress="${project}_egress" '
+		NF {
+			joined = 0
+			for (i = 2; i <= NF; i++) if ($i == egress) joined = 1
+			if (joined != ($1 == "workers")) printf "%s ", $1
+		}')
+	if [ -z "$wrong" ] && printf '%s\n' "$memberships" | grep -q '^workers '; then
+		pass 'only the workers use the egress network'
+	else
+		flunk 'only the workers use the egress network' "wrong membership: ${wrong:-there is no workers container}"
+	fi
+
+	wrong=$(printf '%s\n' "$memberships" | awk -v backend="$backend" '
+		($1 == "postgres" || $1 == "valkey" || $1 == "migrate") && (NF != 2 || $2 != backend) { printf "%s ", $1 }')
+	if [ -z "$wrong" ]; then
+		pass 'postgres, valkey and migrate are only on the backend network'
+	else
+		flunk 'postgres, valkey and migrate are only on the backend network' "also elsewhere: $wrong"
+	fi
+
+	# Behaviour, without depending on the internet: no default route means no way
+	# out. The workers are the positive control.
+	name='postgres and valkey have no route out; the workers do'
+	routes() {
+		docker compose -f compose.yaml exec -T "$1" cat /proc/net/route </dev/null 2>/dev/null |
+			tr -d '\r'
+	}
+	wrong=
+	for service in postgres valkey workers; do
+		table=$(routes "$service") || table=
+		if [ -z "$table" ]; then
+			wrong="$wrong$service (cannot read its routes) "
+			continue
+		fi
+		has_default=false
+		printf '%s\n' "$table" | awk '$2 == "00000000" { found = 1 } END { exit !found }' &&
+			has_default=true
+		expected=false
+		[ "$service" != workers ] || expected=true
+		[ "$has_default" = "$expected" ] || wrong="$wrong$service (default route: $has_default) "
+	done
+	if [ -z "$wrong" ]; then
+		pass "$name"
+	else
+		flunk "$name" "$wrong"
+	fi
+
+	# By name and by address: not resolving a name alone would prove little.
+	name='the web cannot reach PostgreSQL or Valkey'
+	blocked='postgres:5432 valkey:6379'
+	for ip in $(service_ips postgres); do blocked="$blocked $ip:5432"; done
+	for ip in $(service_ips valkey); do blocked="$blocked $ip:6379"; done
+	if output=$(docker compose -f compose.yaml exec -T -e "BLOCKED=$blocked" web \
+		node -e "$(cat infra/scripts/smoke/tcp-isolation.js)" </dev/null 2>&1); then
+		pass "$name"
+	else
+		flunk "$name" "$(printf '%s' "$output" | tail -n 1)"
+	fi
+}
+
+# The right password over TCP, on loopback and on the network address: the
+# rejection must come from pg_hba.conf, not from anything else. The password
+# never leaves the container.
+check_superuser_access() {
+	name='the PostgreSQL superuser is rejected over TCP (Unix socket only)'
+	if report=$(postgres_sh 'for address in 127.0.0.1 "$(hostname -i | cut -d " " -f 1)"; do
+			if answer=$(PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=5 psql --no-psqlrc -w -qtAX \
+				-h "$address" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT 1" 2>&1); then
+				echo "it logged in through $address"
+			else
+				case $answer in
+				*"pg_hba.conf rejects connection"*) ;;
+				*) echo "through $address it failed for another reason" ;;
+				esac
+			fi
+		done' </dev/null 2>&1); then
+		if [ -z "$report" ]; then
+			pass "$name"
+		else
+			flunk "$name" "$(printf '%s' "$report" | tr -d '\r' | tr '\n' ';')"
+		fi
+	else
+		flunk "$name" 'the check could not run in the postgres container'
+	fi
+}
+
+# A client sends an X-Forwarded-For of its own (an address reserved for
+# documentation). The request limit counters show which address the api counted:
+# Caddy must have replaced the header. One request to a route with the default
+# limit (300 per minute and address), so repeated runs never reach it. The keys
+# hold client addresses: they are never printed.
+check_client_address() {
+	name='a client X-Forwarded-For does not change the address that is counted'
+	spoofed=203.0.113.$(($$ % 253 + 1))
+	fetch -H "X-Forwarded-For: $spoofed" "$base_url/api/auth/me"
+	if [ "$status" != 401 ]; then
+		flunk "$name" "expected HTTP 401, $(got)"
+		return
+	fi
+	if ! keys=$(docker compose -f compose.yaml exec -T valkey sh -c \
+		'REDISCLI_AUTH="$VALKEY_PASSWORD" exec valkey-cli --scan --pattern "$1"' \
+		sh 'throttle:default:GET /auth/me:ip:*' </dev/null 2>/dev/null); then
+		flunk "$name" 'could not read the counters in Valkey'
+		return
+	fi
+	counted=$(printf '%s\n' "$keys" | tr -d '\r' | sed -n 's/^throttle:default:GET \/auth\/me:ip://p')
+	if [ -z "$counted" ]; then
+		flunk "$name" 'the request left no counter in Valkey, so nothing was proved'
+	elif printf '%s\n' "$counted" | grep -qF "$spoofed"; then
+		flunk "$name" 'the api counted the address sent by the client'
+	else
+		# Counting the proxy instead would put every client under one limit.
+		for ip in $(service_ips caddy); do
+			if printf '%s\n' "$counted" | grep -qxE "(::ffff:)?$(printf '%s' "$ip" | sed 's/\./\\./g')"; then
+				flunk "$name" 'the api counted the address of the proxy'
+				return
+			fi
+		done
+		pass "$name"
+	fi
+}
+
 # Website access is what makes a Garage bucket readable without a signature.
 check_bucket_access() {
 	for pair in "$private_bucket:false" "$media_bucket:true"; do
@@ -322,10 +475,12 @@ if [ "$stack_here" = true ]; then
 	check_containers
 	check_database
 	check_bucket_access
+	check_networks
+	check_superuser_access
 elif [ "$docker_required" = true ]; then
-	flunk 'container, port, database and bucket checks' "$stack_reason"
+	flunk 'container, port, network, database and bucket checks' "$stack_reason"
 else
-	skip 'container, port, database and bucket checks' "$stack_reason"
+	skip 'container, port, network, database and bucket checks' "$stack_reason"
 fi
 
 # --- HTTP through Caddy ---------------------------------------------------------
@@ -384,6 +539,98 @@ expect_header 'sends Strict-Transport-Security' "$base_url/ingresar" Strict-Tran
 expect_header 'sends X-Content-Type-Options' "$base_url/ingresar" X-Content-Type-Options 'nosniff'
 expect_header 'sends Referrer-Policy' "$base_url/ingresar" Referrer-Policy 'strict-origin-when-cross-origin'
 expect_header 'forbids framing' "$base_url/ingresar" X-Frame-Options 'DENY'
+
+# --- Access (phase 1) -------------------------------------------------------------
+# No account, no session and no email: safe on the VPS. Nothing here uses the
+# login or the emailed-link routes, whose limits are low.
+
+# expect_api_error <name> <status> <code> <curl arguments...>
+expect_api_error() {
+	name=$1
+	expected=$2
+	code=$3
+	shift 3
+	fetch "$@"
+	if [ "$status" != "$expected" ]; then
+		flunk "$name" "expected HTTP $expected, $(got)"
+		return
+	fi
+	case $body in
+	*"\"code\":\"$code\""*) pass "$name" ;;
+	*) flunk "$name" "HTTP $status without the code $code" ;;
+	esac
+}
+
+# Well-formed ids that belong to nothing.
+nobody=00000000-0000-7000-8000-000000000000
+expect_api_error 'the session route answers 401 without a session' 401 UNAUTHENTICATED \
+	"$base_url/api/auth/me"
+expect_api_error 'a business route answers 401 without a session' 401 UNAUTHENTICATED \
+	"$base_url/api/businesses/$nobody"
+expect_api_error 'a platform route answers 401 without a session' 401 UNAUTHENTICATED \
+	"$base_url/api/platform/businesses"
+
+# Signing out without a session changes nothing, so it also serves as the
+# positive control: the same request is accepted with the origin of the app.
+expect_api_error 'a POST from another origin answers 403' 403 ORIGIN_NOT_ALLOWED \
+	-X POST -H 'Origin: https://attacker.example' "$base_url/api/auth/logout"
+expect_status 'the same POST from the origin of the app answers 204' 204 \
+	-X POST -H "Origin: $base_url" "$base_url/api/auth/logout"
+
+if [ "$stack_here" = true ]; then
+	check_client_address
+elif [ "$docker_required" = true ]; then
+	flunk 'a client X-Forwarded-For does not change the address that is counted' "$stack_reason"
+else
+	skip 'a client X-Forwarded-For does not change the address that is counted' "$stack_reason"
+fi
+
+# The pages carry a CSP with a nonce of their own on every request: no inline or
+# evaluated script gets in without it, and the page's scripts carry it.
+check_csp() {
+	name='the web sends a CSP with a nonce per request'
+	previous=
+	for attempt in 1 2; do
+		if ! response=$(request -D - "$base_url/ingresar" 2>/dev/null); then
+			flunk "$name" "request $attempt failed"
+			return
+		fi
+		response=$(printf '%s\n' "$response" | tr -d '\r')
+		policy=$(printf '%s\n' "$response" | sed '/^$/q' |
+			sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: *//p')
+		if [ -z "$policy" ]; then
+			flunk "$name" 'there is no Content-Security-Policy header'
+			return
+		fi
+		# One directive per line.
+		directives=$(printf '%s\n' "$policy" | tr ';' '\n' | sed 's/^ *//; s/ *$//')
+		for directive in "default-src 'self'" "frame-ancestors 'none'" "object-src 'none'" "base-uri 'self'"; do
+			if ! printf '%s\n' "$directives" | grep -qxF "$directive"; then
+				flunk "$name" "missing: $directive"
+				return
+			fi
+		done
+		nonce=$(printf '%s\n' "$directives" |
+			sed -n "s/^script-src 'self' 'nonce-\([A-Za-z0-9+\/=_-]\{16,\}\)'\$/\1/p")
+		if [ -z "$nonce" ]; then
+			flunk "$name" "script-src is not exactly 'self' plus one nonce"
+			return
+		fi
+		if ! printf '%s\n' "$response" | sed '1,/^$/d' | grep -qF "nonce=\"$nonce\""; then
+			flunk "$name" 'the scripts of the page do not carry the nonce'
+			return
+		fi
+		if [ "$nonce" = "$previous" ]; then
+			flunk "$name" 'two requests got the same nonce'
+			return
+		fi
+		previous=$nonce
+	done
+	pass "$name"
+}
+check_csp
+
+# --- Storage ----------------------------------------------------------------------
 
 # A key that cannot exist: the answers must not depend on any real object.
 probe="smoke-probe-$$-$(date +%s)"

@@ -8,6 +8,10 @@
 # git commit) in the environment or in .env. The defaults name the images that
 # `pnpm stack:up` builds on this machine.
 #
+# When an update changes the networks of compose.yaml, stop the stack before
+# starting it: `... down` (never with -v, which deletes the data) and then `up`.
+# An `up` over the running stack can leave containers without their DNS name.
+#
 # The first platform operator and a new business are created inside the running
 # api container (it already has the variables those commands need):
 #   docker compose -f compose.yaml -f compose.prod.yaml exec api \

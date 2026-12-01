@@ -33,12 +33,15 @@ El proyecto adopta el stack de Munch-Mate:
 
 ## Estado actual
 
-El proyecto partió desde cero sobre el stack objetivo. Hoy existen el monorepo, los paquetes compartidos, la infraestructura local con Docker, una api y unos workers mínimos (solo comprobaciones de salud), el stack de producción local, el CI, la prueba de humo, el respaldo de la base de datos y una **plantilla de interfaz con datos de ejemplo**; todavía no hay tablas de negocio ni inicio de sesión real. La [fase 0](docs/tasks/phase-0.md) está terminada; sigue la [fase 1](docs/tasks/phase-1.md). La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
+El proyecto partió desde cero sobre el stack objetivo. La [fase 0](docs/tasks/phase-0.md) está terminada y la [fase 1](docs/tasks/phase-1.md) (acceso, negocios, locales y miembros) está en cierre. Inicio, caja, inventario, agenda y clientes siguen siendo una **plantilla con datos de ejemplo**. La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
 
 ```bash
 pnpm install
-pnpm dev   # plantilla en http://localhost:3100; la api y los workers requieren la infraestructura (ver CONTRIBUTING.md)
+pnpm dev   # web en http://localhost:3100; el ingreso requiere la infraestructura (ver CONTRIBUTING.md)
 ```
+
+- Un `.env` creado antes de T1.7 necesita además `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM` (ver [Preparar el equipo](CONTRIBUTING.md#preparar-el-equipo)).
+- No hay registro público: el primer operador y los negocios se crean por comando, en el equipo o en Docker, con `--operator` (ver [Primer operador y primer negocio](CONTRIBUTING.md#primer-operador-y-primer-negocio)).
 
 ## Forma de trabajo
 
