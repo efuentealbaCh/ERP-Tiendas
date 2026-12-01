@@ -1,0 +1,42 @@
+# Sin fecha y antes del despliegue
+
+## Antes del primer despliegue con usuarios reales
+
+No pertenece a ninguna fase, pero **bloquea la publicación**. No hace falta esperar a la fase 8.
+
+| Pendiente | Detalle | Persona |
+| --------- | ------- | ------- |
+| Hallazgos de seguridad de la fase 1 | [phase-1.md](phase-1.md#hallazgos-abiertos-de-las-revisiones-2026-11-30). El primero de «Por decidir» es de severidad media |  |
+| Respaldos fuera del VPS | Cifrados y autenticados. `pg_restore` corre como superusuario: restaurar solo copias de confianza. Probar una restauración |  |
+| Respaldo de Garage | Las fotos (desde T2.5) y los PDF (desde T4.9) no se respaldan |  |
+| Dependencias e imágenes | Auditoría de dependencias en CI y despliegue por digest |  |
+| `infra/scripts/deploy.sh` | No está escrito |  |
+| `pnpm test:e2e` | `CLAUDE.md` lo pide en la lista previa al despliegue y no existe: crear el comando o corregir la lista |  |
+| Secretos | Versionarlos cifrados con SOPS + age |  |
+| Publicación de imágenes | Variable `VITE_APP_URL` en GitHub; la publicación solo corre en `main` y nunca se ha probado |  |
+| Entorno real | VPS Linux, `arm64` con el stack completo, dominio con certificado, DNS de `s3.` y `media.` |  |
+| Correo real | Proveedor SMTP con autenticación y TLS |  |
+| Navegadores y accesibilidad | Safari, Firefox y lector de pantalla sin probar |  |
+| Lista de claves comunes | La actual es propia y corta; elegir una fuente más amplia |  |
+| Datos personales | Revisión legal (Ley 21.719) y política de retención; la de la auditoría es la decisión abierta 11 |  |
+
+La lista completa de comprobaciones es «Pre-deploy checklist» en [CLAUDE.md](../../CLAUDE.md).
+
+## Funciones sin fecha
+
+No se diseñan ni se crean tablas hasta que se decidan. El número es el de «Open decisions» en `CLAUDE.md`.
+
+| Función | Estado |
+| ------- | ------ |
+| Boleta y factura electrónica SII (1) | Sin decidir: integración propia o proveedor |
+| Caja sin conexión (2) | Sin decidir |
+| Impuestos adicionales (3) y reglas de alcohol (4) | Sin decidir; importan para botillerías |
+| Planes y cobro del SaaS (5) | Sin decidir |
+| Pasarela de pago en línea (6) | Fuera de alcance por ahora |
+| App de caja de escritorio (7) | Sin decidir |
+| Segundo factor de autenticación (8) | Aplazado; no se implementa hasta que se pida |
+| Promociones | Fase posterior |
+| Alertas de vencimiento, stock por lote y consumo por vencimiento | Fase posterior; la fecha se guarda desde la fase 5 |
+| Órdenes de compra a proveedores | Fase posterior |
+| WhatsApp y SMS | Sin proveedor |
+| Observabilidad (Grafana, Loki, Prometheus) y escalado | Cuando haga falta («Future scaling reference») |

@@ -6,7 +6,7 @@ Lee en este orden:
 
 1. [CLAUDE.md](CLAUDE.md): stack y reglas de negocio.
 2. [docs/PRODUCT.md](docs/PRODUCT.md): alcance y modelo de datos.
-3. [ROADMAP.md](ROADMAP.md) y el archivo de la fase en `docs/tasks/`: qué hay que hacer.
+3. [ROADMAP.md](ROADMAP.md), [docs/tasks](docs/tasks/README.md) y el archivo de la fase: qué hay que hacer.
 4. [apps/web/AGENTS.md](apps/web/AGENTS.md): si vas a tocar pantallas.
 
 ## Tomar una tarea
