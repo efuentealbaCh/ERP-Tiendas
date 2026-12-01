@@ -7,14 +7,16 @@ Una tarea se marca hecha cuando tiene pruebas, su pantalla conectada (si corresp
 | Fase | Alcance | Tareas | Estado |
 | ---- | ------- | ------ | ------ |
 | 0 | Monorepo, Docker Compose, CI, salud, prueba de humo | [phase-0.md](docs/tasks/phase-0.md) | **Terminada** |
-| 1 | Acceso, operador de plataforma, invitaciones, locales, miembros y roles, módulos, **RLS** y **auditoría** | [phase-1.md](docs/tasks/phase-1.md) | **Siguiente** |
-| 2 | Catálogo: productos, servicios, categorías, códigos de barras, fotos | Por escribir | Pendiente |
-| 3 | Inventario: stock por local, movimientos, conteos, mermas, alertas | Por escribir | Pendiente |
-| 4 | Caja: turnos, ventas, pagos, **descuentos**, anulaciones, devoluciones, arqueo y **fiado** | Por escribir | Pendiente |
-| 5 | Compras con **fecha de vencimiento por línea**, costo promedio y traslados | Por escribir | Pendiente |
-| 6 | Agenda, **trabajos de varias sesiones**, **señas**, cobro por caja y recordatorios | Por escribir | Pendiente |
-| 7 | Reserva en línea, historial de clientes, reportes y CSV | Por escribir | Pendiente |
-| 8 | Clases grupales, membresías y consumo de insumos | Por escribir | Pendiente |
-| Después | SII, caja sin conexión, promociones, alertas y stock por lote, planes y cobro | Por escribir | Sin fecha |
+| 1 | Acceso, operador de plataforma, invitaciones, locales, miembros y roles, módulos, **RLS** y **auditoría** | [phase-1.md](docs/tasks/phase-1.md) | **Terminada**, con hallazgos abiertos |
+| 2 | Catálogo: productos, servicios, categorías, códigos de barras, fotos | [phase-2.md](docs/tasks/phase-2.md) | **Siguiente** |
+| 3 | Inventario: stock por local, movimientos, conteos, mermas, alertas | [phase-3.md](docs/tasks/phase-3.md) | Pendiente |
+| 4 | Caja: turnos, ventas, pagos, **descuentos**, anulaciones, devoluciones, arqueo y **fiado** | [phase-4.md](docs/tasks/phase-4.md) | Pendiente |
+| 5 | Compras con **fecha de vencimiento por línea**, costo promedio y traslados | [phase-5.md](docs/tasks/phase-5.md) | Pendiente |
+| 6 | Agenda, **trabajos de varias sesiones**, **señas**, cobro por caja y recordatorios | [phase-6.md](docs/tasks/phase-6.md) | Pendiente |
+| 7 | Reserva en línea, historial de clientes, reportes y CSV | [phase-7.md](docs/tasks/phase-7.md) | Pendiente |
+| 8 | Clases grupales, membresías y consumo de insumos | [phase-8.md](docs/tasks/phase-8.md) | Pendiente |
+| Después | SII, caja sin conexión, promociones, alertas y stock por lote, planes y cobro | [later.md](docs/tasks/later.md) | Sin fecha |
 
-Las tareas de cada fase se escriben al terminar la anterior.
+Las tareas de todas las fases están escritas en [docs/tasks](docs/tasks/README.md), con la forma de trabajo y los criterios comunes. Las fases pendientes son un punto de partida: su tarea de diseño las confirma o corrige antes de programar.
+
+Antes de publicar para usuarios reales está la lista de [antes del primer despliegue](docs/tasks/later.md).
