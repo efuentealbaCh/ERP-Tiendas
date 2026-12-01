@@ -33,11 +33,18 @@ services:
       mailpit:
         condition: service_healthy
 
-  # Publishes no ports: in this stack only Caddy does.
+  # Its web UI and API are published on this machine only (127.0.0.1), so that
+  # `pnpm test:web` can read the invitation and password links. It holds every
+  # email of the stack: never bind it to another address, and never move this to
+  # compose.yaml or compose.prod.yaml. SMTP is not published. Besides Caddy, it
+  # is the only published port, and `pnpm smoke` rejects any other binding.
   mailpit:
     image: axllent/mailpit:v1.31.4
     security_opt: ['no-new-privileges:true']
+    # `backend` is not internal, so the port can be published from it.
     networks: [backend]
+    ports:
+      - '127.0.0.1:8025:8025'
     restart: unless-stopped
     logging:
       driver: json-file

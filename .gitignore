@@ -42,5 +42,9 @@ coverage/
 .nitro/
 .tanstack/
 
+# Playwright output: traces keep passwords and emailed links of the run
+test-results/
+playwright-report/
+
 # database dumps made by `pnpm backup`: every business's data
 /backups/

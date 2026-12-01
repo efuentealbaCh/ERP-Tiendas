@@ -15,6 +15,7 @@
     "stack:up": "docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml build && docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml up -d --wait --no-build",
     "stack:init": "sh infra/scripts/garage-init.sh",
     "stack:down": "docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml down",
+    "test:web": "pnpm --filter @app/web run test:web",
     "smoke": "sh infra/scripts/smoke.sh",
     "backup": "sh infra/scripts/backup.sh",
     "restore": "sh infra/scripts/restore.sh",

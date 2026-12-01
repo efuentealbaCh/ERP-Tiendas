@@ -56,7 +56,7 @@ pnpm stack:init  # Garage: layout, clave y buckets (solo hace falta con volúmen
 pnpm stack:down  # detiene los contenedores y conserva los datos
 ```
 
-- `compose.local.yaml` fija `DOMAIN=localhost` y agrega Mailpit sin puertos publicados: solo Caddy los publica. Nunca se usa en el VPS.
+- `compose.local.yaml` fija `DOMAIN=localhost` y agrega Mailpit, que atrapa todos los correos. Además de Caddy, solo él publica un puerto: su interfaz y API en [127.0.0.1:8025](http://127.0.0.1:8025), alcanzable solo desde tu equipo (el SMTP no se publica). Nunca se usa en el VPS.
 - El certificado lo emite la autoridad local de Caddy, así que el navegador mostrará una advertencia (con `curl`, usa `curl -4 -k https://localhost/api/health`).
 - Los contenedores no leen el `.env` completo: `compose.yaml` entrega a cada uno solo sus variables y arma las URL internas. Las claves van dentro de esas URL, así que deben ser seguras para una URL (las de `env:init` lo son).
 - Usa `stack:down` para detenerlo: con `compose.dev.yaml`, las apps quedan en un perfil inactivo y `infra:down` no las detiene.
@@ -73,11 +73,27 @@ pnpm smoke https://erp.example.cl   # otro destino: solo lectura
 SMOKE_DOCKER=required pnpm smoke https://erp.example.cl   # en el VPS
 ```
 
-- Comprueba que cada servicio esté sano y `migrate` haya terminado bien; que solo Caddy publique puertos; que los roles de la base no sean superusuarios ni tengan `BYPASSRLS`, que `erp_app` y `erp_platform` no sean dueños de nada y que toda tabla con `business_id` tenga RLS forzada con política; la redirección a HTTPS, la web, `/healthz` y `/api/health`; que S3 rechace pedidos anónimos y que `media.` no entregue el bucket privado.
+- Comprueba que cada servicio esté sano y `migrate` haya terminado bien; que solo Caddy publique puertos (en `localhost` se admite además Mailpit, solo en `127.0.0.1:8025`); que los roles de la base no sean superusuarios ni tengan `BYPASSRLS`, que `erp_app` y `erp_platform` no sean dueños de nada y que toda tabla con `business_id` tenga RLS forzada con política; la redirección a HTTPS, la web, `/healthz` y `/api/health`; que S3 rechace pedidos anónimos y que `media.` no entregue el bucket privado.
 - Las pruebas de escritura suben y descargan objetos con URL firmadas (y los borran) y encolan un ping en los workers (y lo eliminan). Nunca crean usuarios ni envían correos. En Valkey quedan las claves propias de la cola `system-ping` (contador, metadatos y eventos). Solo se activan solas si la URL **y** el stack son `localhost`; en otro destino hay que pedirlas con `--allow-writes` y ejecutar en el equipo del stack.
 - Termina con código 1 si algo falla (2 si el uso es incorrecto) y no imprime secretos.
 - Las comprobaciones de contenedores, base y buckets necesitan Docker y el stack en el mismo equipo. En `localhost` son obligatorias. En otro destino aparecen como `skip` si no se pueden hacer: en el VPS usa `SMOKE_DOCKER=required` para que eso sea un fallo. Con otro destino también falla si encuentra un contenedor de Mailpit, y el certificado TLS debe ser válido.
 - Las demás variables están al comienzo de [infra/scripts/smoke.sh](infra/scripts/smoke.sh).
+
+## Pruebas de punta a punta
+
+Con el stack de producción local arriba, recorren la app en Chromium con Playwright:
+
+```bash
+pnpm --filter @app/web exec playwright install chromium  # la primera vez
+pnpm test:web
+```
+
+- Están en `apps/web/e2e/` (`*.e2e.ts`): el alta completa (operador → negocio → dueño → local y módulos → cajero) y las rutas protegidas sin sesión. Fallan también si una pantalla rompe la CSP o lanza un error sin capturar.
+- Solo corren contra `https://localhost`, porque crean cuentas y negocios.
+- Crean el operador con el comando de la imagen de la api y leen los enlaces en la API de Mailpit (`http://127.0.0.1:8025/api/v1`).
+- Se pueden repetir: usan correos, negocio y claves nuevos en cada ejecución y **no borran nada**, así que cada una deja un operador, un negocio y dos cuentas en la base local. Con varios operadores, `pnpm business:create` pide `--operator <email>`.
+- Pasan por los límites de solicitudes de la api (por IP, entre otros 20 usos de enlaces cada 15 minutos): muchas ejecuciones seguidas responden «Hiciste demasiados intentos». Hay que esperar.
+- Si fallan, la traza queda en `apps/web/test-results/` (fuera de git). Guarda claves y enlaces de esa ejecución: no la compartas.
 
 ## Respaldos y restauración
 
@@ -110,7 +126,7 @@ pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar 
 
 La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
 
-Los demás comandos de `CLAUDE.md` (operador y negocios, pruebas de punta a punta, datos de demostración y despliegue) se crean en las tareas que los necesitan.
+Los demás comandos de `CLAUDE.md` (datos de demostración y despliegue) se crean en las tareas que los necesitan.
 
 ## Integración continua
 
@@ -118,13 +134,14 @@ El flujo está en [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 | Cuándo | Qué hace |
 | ------ | -------- |
-| Pull requests y push a `develop` | Calidad, pruebas de integración y construcción de las imágenes `amd64` y `arm64`, sin publicarlas |
-| Push a `main` | Calidad, pruebas de integración y publicación de las imágenes en GHCR |
+| Pull requests y push a `develop` | Calidad, pruebas de integración, de punta a punta y construcción de las imágenes `amd64` y `arm64`, sin publicarlas |
+| Push a `main` | Calidad, pruebas de integración y de punta a punta y, si pasan, publicación de las imágenes en GHCR |
 
 **Configuración del repositorio (la hace su dueño, una vez):** en *Settings → Secrets and variables → Actions → Variables*, crear la variable `VITE_APP_URL` con la dirección pública de la app: `https://<dominio>`, sin ruta ni barra final. Queda dentro de la imagen de la web, así que no es un secreto y cambiar de dominio exige publicar otra imagen. Sin ella, el trabajo `publish-config` falla en `main` y no se publica ninguna imagen. No hace falta crear secretos: se usa `GITHUB_TOKEN`.
 
 - Las imágenes quedan como `ghcr.io/<dueño>/<repositorio>/<app>:<SHA completo del commit>`, en minúsculas y sin etiqueta `latest`. En el VPS, `IMAGE_PREFIX` es la parte anterior a `/<app>` e `IMAGE_TAG` es el SHA. Si los paquetes son privados, el VPS necesitará `docker login ghcr.io` con un token de solo lectura (`read:packages`).
 - Si la publicación falla a medias, puede que un commit solo tenga algunas de sus imágenes: antes de desplegarlo, el flujo debe estar completo en verde.
+- El trabajo `e2e` genera su propio `.env`, levanta el stack de producción local (imágenes `amd64`) y corre `pnpm test:web`. No usa secretos del repositorio ni sube las trazas.
 - Las acciones van fijadas al SHA de su versión, y las imágenes de QEMU y BuildKit, por versión y digest. Al actualizarlas, comprueba el SHA en el repositorio oficial con `git ls-remote`.
 - Al subir una imagen de `compose.yaml`, cambia también `images.ts` en las pruebas de la api y de los workers; `pnpm test` falla si difieren.
 

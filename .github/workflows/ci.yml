@@ -59,6 +59,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:int
 
+  # Recorrido de punta a punta contra el stack de producción local: imágenes
+  # reales (solo amd64), Caddy y volúmenes nuevos, con un `.env` de secretos
+  # aleatorios que muere con el runner. No usa secretos del repositorio.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm env:init
+      - run: pnpm stack:up
+      - run: pnpm stack:init
+      - run: pnpm --filter @app/web exec playwright install --with-deps chromium
+      - run: pnpm test:web
+      # Las trazas de Playwright guardan claves y enlaces: no se suben. Para
+      # diagnosticar bastan la salida de la prueba y estos registros, que no
+      # llevan claves, tokens ni datos personales.
+      - if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml ps -a
+          docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml logs --no-color --tail 200 caddy web api workers migrate
+
   # Pull requests (y `develop`): solo comprueba que las imágenes se construyen.
   # No inicia sesión en ningún registro ni publica.
   images:
@@ -139,7 +168,7 @@ jobs:
   publish:
     name: publish (${{ matrix.app }})
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [quality, integration, publish-config]
+    needs: [quality, integration, e2e, publish-config]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

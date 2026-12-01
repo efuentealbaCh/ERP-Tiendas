@@ -16,6 +16,8 @@
 **/.output
 **/.nitro
 **/.tanstack
+**/test-results
+**/playwright-report
 **/*.log
 **/.env
 **/.env.*

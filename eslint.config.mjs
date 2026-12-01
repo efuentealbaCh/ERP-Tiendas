@@ -12,6 +12,8 @@ export default tseslint.config(
       '**/.nitro/**',
       '**/.tanstack/**',
       '**/routeTree.gen.ts',
+      '**/test-results/**',
+      '**/playwright-report/**',
     ],
   },
   js.configs.recommended,

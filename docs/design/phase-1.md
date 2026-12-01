@@ -859,7 +859,7 @@ Lectura: el dueño ve todo el negocio, incluidas las acciones de la plataforma s
 - `jobId` determinista: `email-invitation-<invitationId>-<sentCount>`, `email-<purpose>-<oneTimeTokenId>`. Reintentos: 5, exponencial desde 10 s.
 - Repetir un trabajo es seguro: a lo más llega el mismo correo dos veces, con el mismo enlace (SMTP no permite garantizar un único envío).
 - Workers: `nodemailer`, plantillas HTML con versión de texto en `apps/workers/src/email/templates/`, en español, con escape de todo dato. Variables nuevas: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (también en `compose.yaml`). Los workers no necesitan PostgreSQL en esta fase.
-- Para leer correos en la prueba de punta a punta (T1.13) hay que decidir cómo exponer Mailpit en el stack local (pendiente desde T0.7).
+- **Decidido en T1.13** (cierra lo pendiente desde T0.7): la prueba de punta a punta lee los correos en la API de Mailpit. `compose.local.yaml` publica solo ese puerto y solo en `127.0.0.1:8025`; el SMTP no se publica, y `compose.yaml` y `compose.prod.yaml` no nombran a Mailpit (lo comprueba `apps/api/test/compose-mailpit.spec.ts`). `pnpm smoke` admite en `localhost` ese puerto y ningún otro además de los de Caddy; contra otro destino sigue fallando si hay un Mailpit.
 
 ---
 

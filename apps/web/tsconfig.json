@@ -6,5 +6,11 @@
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./app/*"] }
   },
-  "include": ["app", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "app",
+    "e2e",
+    "playwright.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

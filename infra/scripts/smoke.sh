@@ -253,8 +253,12 @@ check_containers() {
 		fi
 	fi
 
-	exposed=$(printf '%s\n' "$table" | awk '
-		NF && $1 != "caddy" && ($5 == "host" || $6 == "true" || $7 != "") {
+	# Only on localhost, Mailpit may publish its API, and only on 127.0.0.1
+	# (`pnpm test:web` reads the emails there). It is checked on its own below.
+	local_mailpit=
+	[ "$host" != localhost ] || local_mailpit=mailpit
+	exposed=$(printf '%s\n' "$table" | awk -v local_mailpit="$local_mailpit" '
+		NF && $1 != "caddy" && ($5 == "host" || $6 == "true" || ($7 != "" && $1 != local_mailpit)) {
 			printf "%s (%s) ", $1, ($5 == "host" ? "host network" : ($6 == "true" ? "publishes all ports" : $7))
 		}')
 	caddy_ports=$(printf '%s\n' "$table" | awk '$1 == "caddy" { print $7 }' | tr ',' '\n' |
@@ -266,6 +270,17 @@ check_containers() {
 	else
 		pass 'only caddy publishes ports (80 and 443)'
 	fi
+
+	[ -n "$local_mailpit" ] || return 0
+	mailpit_id=$(docker ps -a -q --filter "label=com.docker.compose.project=$project" \
+		--filter 'label=com.docker.compose.service=mailpit' | head -n 1)
+	[ -n "$mailpit_id" ] || return 0 # Already reported as a missing service.
+	bindings=$(docker inspect "$mailpit_id" --format '{{range $port, $list := .HostConfig.PortBindings}}{{range $list}}{{.HostIp}}:{{.HostPort}}->{{$port}} {{end}}{{end}}' |
+		tr -d '\r')
+	case $bindings in
+	'' | '127.0.0.1:8025->8025/tcp ') pass 'Mailpit is only reachable from this machine' ;;
+	*) flunk 'Mailpit is only reachable from this machine' "it publishes: $bindings" ;;
+	esac
 }
 
 check_database() {

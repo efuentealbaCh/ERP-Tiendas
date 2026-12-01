@@ -75,6 +75,10 @@ Solo en el build de producción (Vite en desarrollo inserta scripts sin nonce). 
 - Zod va con `jitless` (se configura en `lib/validation.ts`): los esquemas se declaran ahí.
 - El origen de imágenes públicas sale de `VITE_APP_URL` (`media.<dominio>`), que se fija al compilar.
 
+## Pruebas de punta a punta
+
+`e2e/*.e2e.ts`, con `pnpm test:web` contra el stack de producción local ([cómo correrlas](../../CONTRIBUTING.md#pruebas-de-punta-a-punta)). Importa `test` de `e2e/support/test.ts`: falla si una pantalla rompe la CSP o lanza un error.
+
 ## Reglas
 
 - Textos en español de Chile. Código en inglés.
@@ -86,4 +90,4 @@ Solo en el build de producción (Vite en desarrollo inserta scripts sin nonce). 
 
 ## Pendiente
 
-Pruebas de Playwright en el repositorio (T1.13), pruebas de componentes, y el cambio de cajero y el PIN de autorización (fase 4).
+Pruebas de componentes, y el cambio de cajero y el PIN de autorización (fase 4).
