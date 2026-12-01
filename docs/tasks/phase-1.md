@@ -50,6 +50,12 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 - [ ] Los nombres del negocio y de quien invita aparecen en correos del dominio de la plataforma (riesgo de suplantación de texto).
 - [ ] Los trabajos de correo fallidos conservan en Valkey, sin plazo, el destinatario y el enlace.
 - [ ] En desarrollo, la api escucha en todas las interfaces y acepta el `X-Forwarded-For` del cliente.
+- [ ] El token de invitación o recuperación queda en la barra y en el historial hasta usarse: quitarlo de la URL al leerlo (`use-link-token.ts`).
+- [ ] En el stack local, el Mailpit de `127.0.0.1:8025` no pide clave ni valida `Host`, y Caddy publica 80 y 443 en toda la red local.
+- [ ] `pg_hba.conf` deja a los tres roles de la aplicación conectarse a cualquier base: fijar el nombre.
+- [ ] Dos vulnerabilidades moderadas en dependencias de desarrollo (`glob`); `pnpm audit --prod` no reporta ninguna.
+
+La auditoría final de seguridad (T1.14) no encontró hallazgos críticos ni altos. El primero de la lista «Por decidir» es de severidad media y conviene resolverlo antes de tener usuarios reales.
 
 ## Tareas
 
@@ -137,9 +143,9 @@ Como referencia para sesiones, CSRF y sus pruebas está el código anterior (com
 - [x] **T1.13 Aislamiento y punta a punta.** Flujo completo en Playwright: operador crea el negocio, el dueño acepta, invita a un cajero y el cajero entra.
   - Listo cuando: el flujo pasa y cada ruta de negocio tiene su prueba de aislamiento.
   - Hecho: `pnpm test:web` (`apps/web/e2e/`) pasa contra el stack de producción local, dos veces sobre la misma base. `test/isolation-coverage.spec.ts` (sin Docker) falla si una ruta `business` no tiene caso en `test/support/business-route-cases.ts` o usa un parámetro no declarado, y `test/isolation.int-spec.ts` ejecuta las 17. Los ids que viajan en el cuerpo no se descubren solos: se declaran en el caso (`foreignInBody`). Mailpit: [diseño, sección 11](../design/phase-1.md#11-correos-por-la-cola-t17). CI suma el trabajo `e2e`, requisito para publicar; todavía no se ha ejecutado en GitHub.
-- [ ] **T1.14 Cierre.** Ampliar el humo (ruta protegida sin sesión: 401; otro origen: 403) y auditoría de seguridad de la fase.
+- [x] **T1.14 Cierre.** Ampliar el humo (ruta protegida sin sesión: 401; otro origen: 403) y auditoría de seguridad de la fase.
   - Listo cuando: no quedan hallazgos graves abiertos.
-  - **Falta la auditoría de seguridad final: la tarea sigue abierta.**
+  - Auditoría de seguridad final hecha: sin hallazgos críticos ni altos abiertos. Lo pendiente está en «Hallazgos abiertos».
   - Hecha la infraestructura (2026-11-30). El humo suma las rutas protegidas sin sesión (401), el `POST` de otro origen (403, con control positivo), un `X-Forwarded-For` del cliente a través de Caddy (comprobado en los contadores de Valkey: Caddy lo reemplaza, lo que cierra el «Sin verificar» de la sección 6.6 del diseño), la CSP con nonce, las redes y el rechazo del superusuario por TCP. `pnpm smoke` dio 49 de 49 en el volumen local existente y en uno nuevo (proyecto desechable, donde también se probaron `infra:up`, respaldo, restauración y `--overwrite-live`).
   - Al actualizar un stack en marcha a estas redes hay que hacer `down` (sin `-v`) antes de `up`: con Compose 2.39.4, `up` solo dejó contenedores sin su nombre DNS.
   - Sin probar: el VPS, Linux, arm64, un servidor SMTP real por la red `egress` y CI en GitHub.
