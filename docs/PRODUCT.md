@@ -30,6 +30,7 @@ No hay registro público.
 | 2026-11-30 | El **segundo factor de autenticación** se omite por ahora: no forma parte de la fase 1 |
 | 2026-11-30 | Se aprueba el [diseño de la fase 1](design/phase-1.md), decisiones D1 a D8: invitación con el negocio en el enlace; tablas cerradas por defecto; contraseña de 15 caracteres; sesión de 7 días sin uso y 30 como máximo; con PIN la caja usa solo los permisos del cajero; PIN de 4 a 6 dígitos con bloqueo tras 5 fallos; el negocio nace vacío; solo el dueño administra locales |
 | 2026-11-30 | La ñ se distingue de la n; por ahora solo teléfonos chilenos |
+| 2026-12-03 | **Gestionar el negocio exige la cuenta**: con un cajero activo (PIN), también si es el dueño, el equipo, las invitaciones, el negocio, los locales y los módulos solo se consultan |
 
 ## Alcance rescatado del diseño anterior
 
