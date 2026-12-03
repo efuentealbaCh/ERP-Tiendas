@@ -298,7 +298,7 @@ Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add
 
 Web and api share the same origin (Caddy routes `/api/*`), so the session lives in cookies the browser JS never sees.
 
-- **Access token**: short-lived JWT (15 min) in cookie `erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`.
+- **Access token**: short-lived JWT (15 min) in cookie `__Host-erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`, no `Domain` (what the `__Host-` prefix requires, so a subdomain cannot set it).
 - **Refresh token**: opaque random value in cookie `erp_rt` — `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. Stored **hashed** in the `sessions` table and **rotated on every use**. Reusing an already-rotated token revokes the whole session family (theft detection). Logout and password change revoke sessions server-side.
 - **Never** put tokens in `localStorage`, response bodies or URLs.
 - **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.

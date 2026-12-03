@@ -531,12 +531,14 @@ Las cuatro pruebas de `CLAUDE.md` (T1.2) corren como `erp_app` contra PostgreSQL
 
 | Cookie | Contenido | Atributos |
 | --- | --- | --- |
-| `erp_at` | JWT HS256 (`JWT_ACCESS_SECRET`, ≥ 32 caracteres), 15 min. Claims: `sub` (usuario), `sid` (sesión), `iat`, `exp`. El algoritmo se fija al verificar | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900` **[Decidido]** |
+| `__Host-erp_at` | JWT HS256 (`JWT_ACCESS_SECRET`, ≥ 32 caracteres), 15 min. Claims: `sub` (usuario), `sid` (sesión), `iat`, `exp`. El algoritmo se fija al verificar | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900`, sin `Domain` **[Decidido]** |
 | `erp_rt` | Token opaco de 32 bytes en base64url; en la base solo su SHA-256 | `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` **[Decidido]**; `Max-Age` hasta el vencimiento absoluto |
 
 - **El token de acceso no lleva roles ni negocios [Propuesto].** En cada solicitud con sesión la api lee la fila de `sessions` (una consulta por clave primaria, junto a `users.active`): si está revocada, vencida o la persona está desactivada, responde 401 `UNAUTHENTICATED`. Así cerrar sesión, cambiar la clave o desactivar a alguien corta el acceso **al instante**, no a los 15 minutos. Los roles se leen en cada solicitud de negocio (sección 8).
 - Duraciones: acceso 15 min **[Decidido]**; renovación según **D4** (recomendado: 7 días sin uso, 30 días máximo).
-- `Secure` también en desarrollo: Chrome y Firefox aceptan cookies `Secure` en `http://localhost` **[Sin verificar en Safari; T1.5]**.
+- `Secure` también en desarrollo: Chrome 158, Edge 158, Chromium 159 y Firefox 159 (Playwright) aceptan estas dos cookies, con el prefijo incluido, en `http://localhost` y `http://127.0.0.1` **[Verificado, 2026-12-03]**. El WebKit 27.2 de Playwright en Windows no guarda ninguna cookie `Secure` por HTTP (tampoco con los nombres anteriores) y sí las guarda por HTTPS: ahí solo se puede ingresar con el stack local. **[Sin verificar en Safari]**.
+- **Prefijo `__Host-` [Aprobado el 2026-12-03]:** el navegador solo acepta la cookie de acceso con `Secure`, `Path=/` y sin `Domain`, así que un subdominio (por ejemplo, `media.`) no puede fijarla. `erp_rt` no puede llevarlo porque su `Path` es `/api/auth`: un subdominio todavía podría fijar una cookie con ese nombre (ver «Hallazgos abiertos»).
+- **Al desplegar el cambio de nombre:** la api deja de leer `erp_at`. La primera solicitud de cada sesión abierta responde 401 `UNAUTHENTICATED` y la web la renueva sola con `erp_rt`; nadie vuelve a escribir su clave, y la sesión conserva su id, sus vencimientos y su cajero activo. Un cliente que solo tenga la cookie de acceso, sin `erp_rt`, tiene que ingresar de nuevo. La cookie `erp_at` que quede no se borra: vence sola en 15 minutos como máximo. Volver a la versión anterior produce la misma renovación.
 
 ### 6.2 Ingreso, renovación y cierre
 

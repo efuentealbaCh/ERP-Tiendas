@@ -176,11 +176,21 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await expect(cashierPage).toHaveURL('/ingresar');
     await signIn(cashierPage, cashier.email, cashier.password);
     await expect(cashierPage).toHaveURL('/inicio');
+    // El navegador guardó la cookie de acceso con lo que exige su prefijo.
+    const cookies = await cashierPage.context().cookies();
+    expect(cookies.find(({ name }) => name === '__Host-erp_at')).toMatchObject({
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+    });
     await expect(sections(cashierPage)).toHaveText([
       'Inicio',
       'Caja',
       'Clientes',
     ]);
+    // Sin la cookie de acceso, como al vencer: la web renueva la sesión sola.
+    await cashierPage.context().clearCookies({ name: '__Host-erp_at' });
     await cashierPage.goto('/equipo');
     await expect(
       cashierPage.getByText('Tu rol no permite ver esta sección.'),

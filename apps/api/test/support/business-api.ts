@@ -365,7 +365,7 @@ export class BusinessApi {
     return login.headers
       .getSetCookie()
       .map((header) => header.split(';', 1)[0]!)
-      .find((pair) => pair.startsWith('erp_at='))!;
+      .find((pair) => pair.startsWith('__Host-erp_at='))!;
   }
 
   /** Ingresa y devuelve un cliente que envía su cookie y su `Origin`. */
