@@ -18,7 +18,7 @@ Para retomar, empieza aquí.
    | Rama | Cambio |
    | ---- | ------ |
    | `fix/account-required-management` | Gestionar el negocio, el equipo y los locales exige la cuenta. Cambia el efecto de la regla D5 de la fase 1 |
-   | `fix/host-prefix-cookie` | Cookie de acceso con prefijo `__Host-`. Cierra las sesiones abiertas |
+   | `fix/host-prefix-cookie` | Cookie de acceso con prefijo `__Host-`. **Aprobada y hecha (2026-12-03)**; las sesiones abiertas se renuevan solas |
    | `fix/origin-before-rate-limit` | Comprobar `Origin` antes de sumar al contador por IP |
    | `chore/dependency-audit-ci` | Auditoría de dependencias en CI |
 

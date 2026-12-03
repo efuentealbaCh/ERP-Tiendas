@@ -39,11 +39,12 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 - [ ] Con un cajero activo se puede invitar (también dueños), cambiar miembros y editar el negocio, sus locales y módulos. Así, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia, aunque el PIN «no reemplaza la clave». Propuesta: exigir la cuenta (`account: true`) en esas rutas.
 - [ ] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes.
 - [ ] El límite de ingreso por correo es global y cuenta también los ingresos correctos: quien conozca un correo puede impedir que su dueño entre. Propuesta: contar los fallos por correo e IP, con un tope global más alto.
-- [ ] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`).
+- [x] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`). Aprobado el 2026-12-03 y resuelto en `fix/host-prefix-cookie`: la cookie es `__Host-erp_at`; las sesiones abiertas se renuevan solas (sección 6.1 del diseño). Safari sigue sin verificar.
 - [ ] Operador que invita como dueño a quien ya es miembro con otro rol: la invitación no se puede aceptar.
 
 **Para más adelante:**
 
+- [ ] La cookie de renovación `erp_rt` no admite `__Host-` (su `Path` es `/api/auth`): quien controle un subdominio podría fijar una propia con un `Path` más largo y, al vencer el acceso, dejar a la persona dentro de la sesión de quien la fijó (deducido de las reglas de cookies, sin probar). Opciones: rechazar solicitudes con `erp_rt` repetida, o pasarla a `Path=/` con el prefijo (viajaría en todas las solicitudes).
 - [ ] `write` no vuelve a leer la sesión: una revocación o cambio de cajero entre la autorización y la escritura no se nota (ventana de milisegundos).
 - [ ] Si encolar falla al recuperar la clave, el enlace anterior ya quedó invalidado.
 - [ ] Un miembro puede bloquear a propósito los PIN del local; falta un límite por persona o un aviso al dueño.

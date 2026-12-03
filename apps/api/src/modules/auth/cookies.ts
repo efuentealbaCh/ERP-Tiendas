@@ -7,7 +7,13 @@ import type { CookieOptions, Request, Response } from 'express';
 import type { IssuedSession, PresentedTokens } from './auth.service';
 import { ACCESS_TOKEN_TTL_SECONDS } from './session-policy';
 
-const ACCESS_COOKIE = 'erp_at';
+/**
+ * Con el prefijo `__Host-` el navegador solo la acepta con `Secure`, `Path=/` y
+ * sin `Domain`: un subdominio (por ejemplo, `media.`) no puede fijarla. La de
+ * nombre anterior, `erp_at`, no se lee ni se borra: vence sola a los 15 minutos.
+ * La de renovación no puede llevar el prefijo, porque su `Path` no es `/`.
+ */
+const ACCESS_COOKIE = '__Host-erp_at';
 const REFRESH_COOKIE = 'erp_rt';
 
 // `Secure` también en desarrollo: se acepta en `http://localhost`.

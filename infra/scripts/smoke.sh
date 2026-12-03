@@ -577,6 +577,27 @@ expect_api_error 'a POST from another origin answers 403' 403 ORIGIN_NOT_ALLOWED
 expect_status 'the same POST from the origin of the app answers 204' 204 \
 	-X POST -H "Origin: $base_url" "$base_url/api/auth/logout"
 
+# A browser drops a __Host- cookie that lacks Secure or Path=/, or that has a
+# Domain: the proxy must hand it over exactly like that. Signing out sends it.
+check_access_cookie() {
+	name='the access cookie keeps what the __Host- prefix requires'
+	if ! response=$(request -D - -X POST -H "Origin: $base_url" "$base_url/api/auth/logout" 2>/dev/null); then
+		flunk "$name" 'the request failed'
+		return
+	fi
+	cookie=$(printf '%s\n' "$response" | tr -d '\r' | grep -i '^set-cookie: *__Host-erp_at=' || :)
+	if [ -z "$cookie" ]; then
+		flunk "$name" 'signing out does not send the cookie __Host-erp_at'
+	elif ! printf '%s\n' "$cookie" | grep -qiE '; *Secure(;|$)' ||
+		! printf '%s\n' "$cookie" | grep -qiE '; *Path=/(;|$)' ||
+		printf '%s\n' "$cookie" | grep -qiE '; *Domain='; then
+		flunk "$name" 'it needs Secure and Path=/, and no Domain'
+	else
+		pass "$name"
+	fi
+}
+check_access_cookie
+
 if [ "$stack_here" = true ]; then
 	check_client_address
 elif [ "$docker_required" = true ]; then
