@@ -1,4 +1,9 @@
-import { assignableRoles, can, isAction } from './permissions.js';
+import {
+  assignableRoles,
+  can,
+  changeNeedsAccount,
+  isAction,
+} from './permissions.js';
 
 describe('can', () => {
   it('solo dueño y administrador autorizan descuentos', () => {
@@ -19,6 +24,25 @@ describe('can', () => {
 
   it('niega todo sin roles', () => {
     expect(can([], 'dashboard.view')).toBe(false);
+  });
+});
+
+describe('changeNeedsAccount', () => {
+  it.each(['members.manage', 'settings.manage'] as const)(
+    'los cambios de %s exigen la cuenta, no un cajero con PIN',
+    (action) => {
+      expect(changeNeedsAccount(action)).toBe(true);
+    },
+  );
+
+  it.each([
+    'dashboard.view',
+    'pos.sell',
+    'pos.discount.authorize',
+    'customers.credit.manage',
+    'agenda.manage',
+  ] as const)('%s sigue disponible para un cajero con PIN', (action) => {
+    expect(changeNeedsAccount(action)).toBe(false);
   });
 });
 

@@ -477,30 +477,24 @@ describe('with an active cashier the whole session is the cashier', () => {
     const { business, device } = await shared(['cashier']);
 
     const read = await device.get(path(business));
-    const write = await device.patch(path(business), {
-      name: 'No',
-      revision: 1,
-    });
+    const members = await device.get(`${path(business)}/members`);
 
     expect(read.status).toBe(200);
-    expect(write.body).toMatchObject({ code: 'FORBIDDEN_ROLE' });
+    expect(members.body).toMatchObject({ code: 'FORBIDDEN_ROLE' });
   });
 
-  it('signs the changes as the cashier', async () => {
-    const { business, cashier, device } = await shared(['owner']);
+  it('cannot change the business, even if the cashier is an owner', async () => {
+    const { business, device } = await shared(['owner']);
+    const before = await api.snapshot(business.id);
 
     const reply = await device.patch(path(business), {
       name: 'Nuevo',
       revision: 1,
     });
 
-    expect(reply.status).toBe(200);
-    expect(await api.auditOf(business.id)).toEqual([
-      expect.objectContaining({
-        actor_user_id: cashier.id,
-        actor_name: 'Caja',
-      }),
-    ]);
+    expect(reply.status).toBe(403);
+    expect(reply.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
+    expect(await api.snapshot(business.id)).toEqual(before);
   });
 
   it('answers 404 to another business of who signed in', async () => {

@@ -4,6 +4,9 @@ import { parseBody } from '../../http/validate';
 import { CreateStoreDto, UpdateStoreDto } from './dto';
 import type { StoresService } from './stores.service';
 
+/** Cambiar algo exige la cuenta, no un cajero con PIN (D5). */
+const CHANGE = { action: 'settings.manage', account: true } as const;
+
 export function storeRoutes(stores: StoresService): Route[] {
   return [
     {
@@ -17,7 +20,7 @@ export function storeRoutes(stores: StoresService): Route[] {
     {
       method: 'post',
       path: '/businesses/:businessId/stores',
-      policy: { business: { action: 'settings.manage' } },
+      policy: { business: CHANGE },
       handler: async (request, response, context) => {
         const body = parseBody(CreateStoreDto, request.body);
         response
@@ -32,7 +35,7 @@ export function storeRoutes(stores: StoresService): Route[] {
       path: '/businesses/:businessId/stores/:storeId',
       policy: {
         business: {
-          action: 'settings.manage',
+          ...CHANGE,
           store: true,
           // Es la ruta que edita el local: también lo reactiva.
           allowInactiveStore: true,

@@ -39,6 +39,21 @@ export function can(roles: Role | readonly Role[], action: Action): boolean {
 }
 
 /**
+ * La gestión del negocio: con un cajero activo se puede consultar, pero cambiar
+ * algo exige la cuenta (D5). El PIN no reemplaza la clave: quien conozca el de
+ * un dueño no puede crearse un acceso propio ni cambiar el negocio.
+ */
+const ACCOUNT_TO_CHANGE: ReadonlySet<Action> = new Set<Action>([
+  'members.manage',
+  'settings.manage',
+]);
+
+/** Indica si los cambios de la acción exigen la cuenta, no un cajero activo. */
+export function changeNeedsAccount(action: Action): boolean {
+  return ACCOUNT_TO_CHANGE.has(action);
+}
+
+/**
  * Roles que una persona puede asignar al gestionar miembros. Solo un dueño
  * puede asignar el rol de dueño.
  */

@@ -4,18 +4,25 @@
  * fallar; quien autoriza es la api.
  */
 import type { InvitationDto, MemberDto, Role, StoreDto } from '@app/types';
-import { assignableRoles, can } from '@app/utils';
+import { assignableRoles, can, changeNeedsAccount } from '@app/utils';
 
 export interface TeamActor {
   roles: readonly Role[];
   /** Vacío: todos los locales. */
   storeIds: readonly string[];
+  /** Hay un cajero activo en el equipo. */
+  acting: boolean;
 }
+
+/** Con un cajero activo el equipo solo se consulta (D5). */
+const canChangeTeam = (actor: TeamActor) =>
+  can(actor.roles, 'members.manage') &&
+  !(actor.acting && changeNeedsAccount('members.manage'));
 
 const canAssignAll = (actor: TeamActor, roles: readonly Role[]) => {
   const assignable = assignableRoles(actor.roles);
   return (
-    assignable.length > 0 && roles.every((role) => assignable.includes(role))
+    canChangeTeam(actor) && roles.every((role) => assignable.includes(role))
   );
 };
 
@@ -34,7 +41,7 @@ export function canEditMember(actor: TeamActor, member: MemberDto): boolean {
 
 export function canResetPin(actor: TeamActor, member: MemberDto): boolean {
   return (
-    can(actor.roles, 'members.manage') &&
+    canChangeTeam(actor) &&
     (!member.roles.includes('owner') || actor.roles.includes('owner'))
   );
 }

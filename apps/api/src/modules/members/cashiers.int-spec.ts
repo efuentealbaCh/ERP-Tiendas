@@ -957,3 +957,167 @@ describe('GET /auth/me with an active cashier', () => {
     });
   });
 });
+
+describe('managing the business needs the account, not a PIN (D5)', () => {
+  const invitationsOf = (business: { id: string }) =>
+    `${root(business)}/invitations`;
+  const memberOf = (business: { id: string }, membershipId: string) =>
+    `${root(business)}/members/${membershipId}`;
+
+  const accountRequired = {
+    status: 403,
+    body: { code: 'ACCOUNT_REQUIRED' },
+  };
+
+  it('does not let who knows the PIN of the owner create an owner account', async () => {
+    const { business } = await register();
+    const { id, storeId, owner } = business;
+    const lucia = await api.createMember(id, ['cashier'], [storeId], 'Lucía');
+    // Lucía ingresa con su propia cuenta y pone el PIN de la dueña.
+    const own = await api.signIn(lucia);
+    const entered = await own.post(cashier(business, storeId), {
+      membershipId: owner.membershipId,
+      pin: OWNER_PIN,
+    });
+    expect(entered.body).toMatchObject({ roles: ['owner'] });
+    const before = await api.snapshot(id);
+    const email = `segunda.${lucia.email}`;
+
+    const invited = await own.post(invitationsOf(business), {
+      email,
+      roles: ['owner'],
+      storeIds: [storeId],
+    });
+    const promoted = await own.patch(memberOf(business, lucia.membershipId), {
+      roles: ['owner'],
+      revision: 1,
+    });
+
+    expect(invited).toMatchObject(accountRequired);
+    expect(promoted).toMatchObject(accountRequired);
+    expect(await api.emailsTo(email)).toEqual([]);
+    expect(await api.snapshot(id)).toEqual(before);
+  });
+
+  /** La dueña dejó una invitación pendiente y después entró con su PIN. */
+  async function ownerAsCashier() {
+    const { business, maria, device, enter } = await register();
+    const email = `pendiente.${maria.email}`;
+    const sent = await device.post(invitationsOf(business), {
+      email,
+      roles: ['cashier'],
+      storeIds: [business.storeId],
+    });
+    expect(sent.status).toBe(201);
+    // Solo del local del dispositivo: está al alcance de quien entre en él.
+    const pedro = await api.createMember(
+      business.id,
+      ['cashier'],
+      [business.storeId],
+      'Pedro',
+    );
+    await enter(business.owner.membershipId, OWNER_PIN);
+    return {
+      business,
+      maria,
+      pedro,
+      device,
+      email,
+      invitationId: sent.body.invitation.id as string,
+    };
+  }
+
+  type Setup = Awaited<ReturnType<typeof ownerAsCashier>>;
+
+  type Body = (setup: Setup) => unknown;
+  // Cada fila declara su cuerpo: con una columna menos, jest tomaría `done`.
+  const noBody: Body = () => undefined;
+
+  it.each<[string, string, (setup: Setup) => string, Body]>([
+    [
+      'invite',
+      'POST',
+      ({ business }) => invitationsOf(business),
+      ({ business }) => ({
+        email: 'otra@ejemplo.cl',
+        roles: ['cashier'],
+        storeIds: [business.storeId],
+      }),
+    ],
+    [
+      'resend an invitation',
+      'POST',
+      ({ business, invitationId }) =>
+        `${invitationsOf(business)}/${invitationId}/resend`,
+      noBody,
+    ],
+    [
+      'revoke an invitation',
+      'POST',
+      ({ business, invitationId }) =>
+        `${invitationsOf(business)}/${invitationId}/revoke`,
+      noBody,
+    ],
+    [
+      'change a member',
+      'PATCH',
+      ({ business, pedro }) => memberOf(business, pedro.membershipId),
+      () => ({ active: false, revision: 1 }),
+    ],
+    [
+      'reset a PIN',
+      'DELETE',
+      ({ business, maria }) =>
+        pinOf(business, business.storeId, maria.membershipId),
+      noBody,
+    ],
+    [
+      'edit the business',
+      'PATCH',
+      ({ business }) => root(business),
+      () => ({ name: 'Otro nombre', revision: 1 }),
+    ],
+    [
+      'switch a module',
+      'PUT',
+      ({ business }) => `${root(business)}/modules/pos`,
+      () => ({ enabled: true }),
+    ],
+    [
+      'create a store',
+      'POST',
+      ({ business }) => `${root(business)}/stores`,
+      () => ({ name: 'Sucursal Sur' }),
+    ],
+    [
+      'edit a store',
+      'PATCH',
+      ({ business }) => at(business, business.storeId),
+      () => ({ active: false, revision: 1 }),
+    ],
+  ])(
+    'does not let an owner who entered with a PIN %s',
+    async (_name, method, url, body) => {
+      const setup = await ownerAsCashier();
+      const { business, device, email } = setup;
+      const before = await api.snapshot(business.id);
+      const emails = await api.emailsTo(email);
+
+      const reply = await device.request(method, url(setup), body(setup));
+
+      expect(reply).toMatchObject(accountRequired);
+      expect(await api.snapshot(business.id)).toEqual(before);
+      expect(await api.emailsTo(email)).toHaveLength(emails.length);
+    },
+  );
+
+  it('still lets an owner who entered with a PIN consult', async () => {
+    const { business, device } = await ownerAsCashier();
+
+    for (const path of ['', '/stores', '/members', '/invitations', '/audit']) {
+      const reply = await device.get(`${root(business)}${path}`);
+
+      expect([path, reply.status]).toEqual([path, 200]);
+    }
+  });
+});

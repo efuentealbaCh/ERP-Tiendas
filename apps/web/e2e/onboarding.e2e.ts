@@ -1,8 +1,10 @@
 /**
  * El alta de un negocio de punta a punta (T1.13): el operador lo crea, el dueño
  * acepta la invitación del correo, crea su local y sus módulos, invita a un
- * cajero y el cajero entra.
+ * cajero y el cajero entra. Al final, el dueño entra con su PIN y solo puede
+ * consultar la gestión del negocio (D5).
  */
+import type { MeResponse, StoreDto } from '@app/types';
 import type { Locator, Page } from '@playwright/test';
 import {
   createOperator,
@@ -26,6 +28,31 @@ async function signIn(page: Page, email: string, password: string) {
   await field(page, 'Clave').fill(password);
   await button(page, 'Entrar').click();
 }
+
+/**
+ * Llama a la api desde la página, con sus cookies y su origen: el cambio de
+ * cajero todavía no tiene pantalla (llega con `/caja`).
+ */
+function callApi<T>(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async (request) => {
+      const response = await fetch(`/api${request.path}`, {
+        method: request.method,
+        headers: request.body ? { 'content-type': 'application/json' } : {},
+        body: request.body ? JSON.stringify(request.body) : undefined,
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    { method, path, body },
+  ) as Promise<{ status: number; body: T }>;
+}
+
+const fitsTheScreen = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <=
+      document.documentElement.clientWidth,
+  );
 
 /** Nombre y clave nueva: activar al operador o aceptar una invitación. */
 async function fillNewAccount(page: Page, name: string, password: string) {
@@ -165,5 +192,82 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await expect(
       ownerPage.getByRole('cell', { name: /Carlos Cajero/ }).first(),
     ).toBeVisible();
+  });
+
+  await test.step('with a PIN the owner can only consult the team and the settings', async () => {
+    const pin = '8642';
+    await ownerPage.goto('/cuenta');
+    await field(ownerPage, 'PIN nuevo (4 a 6 dígitos)').fill(pin);
+    await field(ownerPage, 'Repite el PIN').fill(pin);
+    await field(ownerPage, 'Tu clave de la cuenta').fill(owner.password);
+    await button(ownerPage, 'Guardar PIN').click();
+    await expect(
+      ownerPage.getByText(`Guardamos tu PIN de ${store}.`),
+    ).toBeVisible();
+
+    const me = await callApi<MeResponse>(ownerPage, 'GET', '/auth/me');
+    const { businessId, membershipId } = me.body.memberships[0]!;
+    const base = `/businesses/${businessId}`;
+    const stores = await callApi<StoreDto[]>(
+      ownerPage,
+      'GET',
+      `${base}/stores`,
+    );
+    const storeId = stores.body[0]!.id;
+    const invitation = (email: string, role: string) => ({
+      email,
+      roles: [role],
+      storeIds: [storeId],
+    });
+    // Una invitación pendiente que el cajero dueño alcanza a ver.
+    const pending = `e2e-pendiente-${run}@example.com`;
+    const sent = await callApi(
+      ownerPage,
+      'POST',
+      `${base}/invitations`,
+      invitation(pending, 'cashier'),
+    );
+    expect(sent.status).toBe(201);
+    const entered = await callApi(
+      ownerPage,
+      'POST',
+      `${base}/stores/${storeId}/cashier`,
+      { membershipId, pin },
+    );
+    expect(entered.status).toBe(200);
+
+    await ownerPage.setViewportSize({ width: 360, height: 740 });
+    await ownerPage.goto('/equipo');
+    await expect(ownerPage.getByText('Hay un cajero activo.')).toBeVisible();
+    await expect(ownerPage.getByText(pending)).toBeVisible();
+    await expect(button(ownerPage, 'Invitar persona')).toBeDisabled();
+    await expect(
+      ownerPage.getByRole('button', {
+        name: /^(Editar a|Desactivar a|Reenviar|Revocar|Restablecer)/,
+      }),
+    ).toHaveCount(0);
+    expect(await fitsTheScreen(ownerPage)).toBe(true);
+
+    await ownerPage.goto('/ajustes');
+    await expect(ownerPage.getByText('Hay un cajero activo.')).toBeVisible();
+    await expect(button(ownerPage, 'Guardar datos')).toBeDisabled();
+    await expect(button(ownerPage, 'Agregar local')).toBeDisabled();
+    await expect(button(ownerPage, `Editar el local ${store}`)).toBeDisabled();
+    await expect(
+      ownerPage.getByRole('checkbox', { name: /^Caja/ }),
+    ).toBeDisabled();
+    expect(await fitsTheScreen(ownerPage)).toBe(true);
+
+    // Aunque la pantalla no lo ofrezca, la api tampoco lo hace.
+    const forced = await callApi(
+      ownerPage,
+      'POST',
+      `${base}/invitations`,
+      invitation(`e2e-intruso-${run}@example.com`, 'owner'),
+    );
+    expect(forced).toMatchObject({
+      status: 403,
+      body: { code: 'ACCOUNT_REQUIRED' },
+    });
   });
 });
