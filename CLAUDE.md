@@ -524,6 +524,7 @@ pnpm infra:down          # keeps volumes
 # Quality
 pnpm build && pnpm typecheck
 pnpm lint
+pnpm audit:prod          # production dependencies against known advisories (sends the list to the npm registry); fails from moderate up, see CONTRIBUTING.md
 pnpm test                # unit
 pnpm test:int            # integration (Testcontainers — Docker must be running)
 pnpm test:e2e            # api end-to-end (Testcontainers + Supertest)
@@ -589,6 +590,7 @@ Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 ## Pre-deploy checklist
 
 - [ ] `pnpm test`, `pnpm test:int` and `pnpm test:e2e` pass
+- [ ] `pnpm audit:prod` passes and every entry of `infra/audit-ignore.json` is still justified
 - [ ] `pnpm stack:up` + `pnpm smoke` pass locally with the exact image tag to deploy
 - [ ] `.env` on the VPS matches `.env.example`
 - [ ] DNS for `<domain>`, `s3.<domain>` and `media.<domain>` points to the VPS
