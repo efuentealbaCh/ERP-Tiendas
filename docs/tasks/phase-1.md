@@ -28,7 +28,7 @@ Antes de usuarios reales. Cada punto va en la tarea indicada.
 - [x] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP. Resuelto en T1.12 (ingreso real y CSP con nonce).
 - [x] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local. Resuelto con la red `egress` y con `infra/postgres/pg_hba.conf` (se carga con `hba_file`, así que vale también para volúmenes ya creados; por TCP solo entran los tres roles de la aplicación, con clave). El humo comprueba ambas cosas. La api, la web, Garage y Caddy conservan salida a internet por `edge`.
 - [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
-- [ ] (Antes del primer despliegue) Auditoría de dependencias en CI y despliegue de imágenes por digest.
+- [ ] (Antes del primer despliegue) Auditoría de dependencias en CI (hecha en `chore/dependency-audit-ci`, 2026-12-03) y despliegue de imágenes por digest (pendiente).
 
 ## Hallazgos abiertos de las revisiones (2026-11-30)
 
@@ -53,7 +53,7 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 - [ ] El token de invitación o recuperación queda en la barra y en el historial hasta usarse: quitarlo de la URL al leerlo (`use-link-token.ts`).
 - [ ] En el stack local, el Mailpit de `127.0.0.1:8025` no pide clave ni valida `Host`, y Caddy publica 80 y 443 en toda la red local.
 - [ ] `pg_hba.conf` deja a los tres roles de la aplicación conectarse a cualquier base: fijar el nombre.
-- [ ] Dos vulnerabilidades moderadas en dependencias de desarrollo (`glob`); `pnpm audit --prod` no reporta ninguna.
+- [ ] Cuatro vulnerabilidades moderadas en dependencias de desarrollo (dos de `glob` y dos de `minimatch`, todas vía Jest; al 2026-12-03). Corregirlas exige forzar versiones mayores; `pnpm audit --prod` no reporta ninguna.
 
 La auditoría final de seguridad (T1.14) no encontró hallazgos críticos ni altos. El primero de la lista «Por decidir» es de severidad media y conviene resolverlo antes de tener usuarios reales.
 

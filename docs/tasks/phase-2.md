@@ -20,7 +20,7 @@ Para retomar, empieza aquí.
    | `fix/account-required-management` | Gestionar el negocio, el equipo y los locales exige la cuenta. Cambia el efecto de la regla D5 de la fase 1 |
    | `fix/host-prefix-cookie` | Cookie de acceso con prefijo `__Host-`. Cierra las sesiones abiertas |
    | `fix/origin-before-rate-limit` | Comprobar `Origin` antes de sumar al contador por IP |
-   | `chore/dependency-audit-ci` | Auditoría de dependencias en CI |
+   | `chore/dependency-audit-ci` | Auditoría de dependencias en CI. Aprobada y hecha el 2026-12-03; falta integrarla |
 
 3. **Registrar la aprobación**, en un PR `docs/`: marcar el estado del diseño, actualizar `CLAUDE.md` y `docs/PRODUCT.md`, aplicar en este archivo los cambios de plan de la sección 13.1 del diseño, anotar en [later.md](later.md) `names:rekey` y el barrido de fotos huérfanas, y marcar T2.0.
 4. **Empezar la ola 2:** T2.1 (reglas compartidas), T2.2 (tablas) y T2.5a (base de las fotos), en paralelo.

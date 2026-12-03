@@ -9,7 +9,7 @@ No pertenece a ninguna fase, pero **bloquea la publicación**. No hace falta esp
 | Hallazgos de seguridad de la fase 1 | [phase-1.md](phase-1.md#hallazgos-abiertos-de-las-revisiones-2026-11-30). El primero de «Por decidir» es de severidad media |  |
 | Respaldos fuera del VPS | Cifrados y autenticados. `pg_restore` corre como superusuario: restaurar solo copias de confianza. Probar una restauración |  |
 | Respaldo de Garage | Las fotos (desde T2.5) y los PDF (desde T4.9) no se respaldan |  |
-| Dependencias e imágenes | Auditoría de dependencias en CI y despliegue por digest |  |
+| Dependencias e imágenes | Despliegue por digest; auditar también lo que las `devDependencies` meten en la imagen de la web |  |
 | `infra/scripts/deploy.sh` | No está escrito |  |
 | `pnpm test:e2e` | `CLAUDE.md` lo pide en la lista previa al despliegue y no existe: crear el comando o corregir la lista |  |
 | Secretos | Versionarlos cifrados con SOPS + age |  |

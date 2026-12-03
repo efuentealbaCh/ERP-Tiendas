@@ -78,14 +78,14 @@ Ninguna está aprobada. Las del grupo A cambian qué hace el producto y **necesi
 
 ## Antes de la fase 2 (hallazgos de la fase 1; ramas `fix/`, requieren aprobación)
 
-Seguridad recomienda resolverlos antes de empezar el catálogo. Cada uno es una rama `fix/` aparte, con su prueba; **ninguno está aprobado**.
+Seguridad recomienda resolverlos antes de empezar el catálogo. Cada uno es una rama aparte, con su prueba; salvo la que lo indica, **ninguno está aprobado**.
 
 | Rama propuesta                    | Qué cambia                                                                      | Por qué ahora                                                                                                                      | Requiere aprobar                                                                                                   |
 | --------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `fix/account-required-management` | `account: true` en invitar, cambiar miembros, editar negocio, locales y módulos | Hoy, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia. El catálogo (D4) seguiría la misma regla | **Sí**: cambia el efecto de la regla D5 aprobada en la fase 1 (con PIN ya no se gestiona el equipo ni los ajustes) |
 | `fix/host-prefix-cookie`          | Cookie de acceso con prefijo `__Host-` (renombra `erp_at`)                      | Impide que un subdominio (por ejemplo, `media.`) fije la cookie                                                                    | Sí: cierra todas las sesiones al desplegar                                                                         |
 | `fix/origin-before-rate-limit`    | Comprobar `Origin` y el tipo de contenido **antes** de sumar al contador por IP | Otro sitio abierto en un local puede agotar el límite de ingreso de esa IP                                                         | Sí (cambia el orden aprobado en la sección 6.6 de la fase 1)                                                       |
-| `chore/dependency-audit-ci`       | `pnpm audit --prod` en CI                                                       | La fase 2 agrega `sharp` y `@aws-sdk/client-s3`, que procesan datos externos                                                       | Sí (puede romper CI por avisos de terceros)                                                                        |
+| `chore/dependency-audit-ci`       | `pnpm audit --prod` en CI                                                       | La fase 2 agrega `sharp` y `@aws-sdk/client-s3`, que procesan datos externos                                                       | **Aprobada el 2026-12-03** y hecha en su rama (ver `CONTRIBUTING.md`) |
 
 ---
 

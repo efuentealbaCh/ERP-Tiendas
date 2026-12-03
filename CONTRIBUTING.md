@@ -152,6 +152,7 @@ Comandos disponibles hoy:
 ```bash
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
 pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar en marcha
+pnpm audit:prod # avisos de seguridad de las dependencias de producción: usa la red
 ```
 
 `pnpm test` no usa Docker. `pnpm test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; en CI las corre el trabajo `integration`. En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
@@ -160,14 +161,49 @@ La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck`
 
 Los demás comandos de `CLAUDE.md` (datos de demostración y despliegue) se crean en las tareas que los necesitan.
 
+## Auditoría de dependencias
+
+`pnpm audit:prod` revisa las dependencias de producción (`pnpm audit --prod`) y es lo mismo que corre el trabajo `audit` de CI. **Envía la lista de paquetes y versiones al registro de npm** (comportamiento aprobado el 2026-12-03). En una copia sin instalar, `pnpm run` instala antes; `node infra/scripts/audit-prod.mjs` no lo necesita.
+
+| Salida | Significa | Qué hacer |
+| ------ | --------- | --------- |
+| 0 | Sin avisos que bloqueen | Nada |
+| 1 | Hay avisos `moderate`, `high` o `critical` | Actualizar la dependencia o, sin arreglo, registrar una excepción |
+| 2 | **No se pudo comprobar** (registro caído, `infra/audit-ignore.json` mal escrito o `auditConfig` de pnpm ocultando avisos) | Leer el mensaje; si es la red, repetir el trabajo. No dice nada sobre las dependencias |
+
+**Umbral: `moderate`.** El árbol de producción está limpio (2026-12-03), así que exigirlo no cuesta nada hoy; el sistema guarda datos personales de varios negocios y corre en un solo VPS, donde una denegación de servicio, que suele ser `moderate`, ya importa. `low` e `info` se listan sin romper. Si falla el registro, no se aprueba: en `main` tampoco se publican imágenes, porque `publish` depende de `audit`.
+
+**Límites.** No revisa `devDependencies`, aunque algunas terminan dentro de la imagen de la web (`nitro`, por ejemplo); tampoco las imágenes base ni las de terceros. CI solo corre con un push o un pull request: un aviso nuevo no se ve hasta entonces. `pnpm audit` (con desarrollo) sirve para revisarlas a mano.
+
+### Un aviso sin arreglo
+
+1. Confirmar que no hay versión corregida, ni un `override` razonable, ni reemplazo, y analizar si el código afectado es alcanzable.
+2. Agregar una excepción en [infra/audit-ignore.json](infra/audit-ignore.json), en un pull request que apruebe otra persona:
+
+```json
+[
+  {
+    "id": "GHSA-xxxx-xxxx-xxxx",
+    "package": "nombre-del-paquete",
+    "reason": "Sin versión corregida; la función afectada no se usa.",
+    "reviewedBy": "quien la aprueba",
+    "expiresOn": "2027-01-31"
+  }
+]
+```
+
+- Todos los campos son obligatorios y `expiresOn` queda como máximo a 90 días. Vale solo para ese aviso en ese paquete.
+- Cada ejecución imprime las excepciones usadas. Vencida, el aviso vuelve a romper la construcción; si el aviso desaparece, se pide quitarla.
+- No usar `pnpm audit --ignore`, `--ignore-unfixable`, `--ignore-registry-errors` ni `auditConfig`: ocultan avisos sin motivo ni plazo (`--ignore` además modifica `pnpm-workspace.yaml`).
+
 ## Integración continua
 
 El flujo está en [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 | Cuándo | Qué hace |
 | ------ | -------- |
-| Pull requests y push a `develop` | Calidad, pruebas de integración, de punta a punta y construcción de las imágenes `amd64` y `arm64`, sin publicarlas |
-| Push a `main` | Calidad, pruebas de integración y de punta a punta y, si pasan, publicación de las imágenes en GHCR |
+| Pull requests y push a `develop` | Calidad, auditoría de dependencias, pruebas de integración, de punta a punta y construcción de las imágenes `amd64` y `arm64`, sin publicarlas |
+| Push a `main` | Calidad, auditoría de dependencias, pruebas de integración y de punta a punta y, si pasan, publicación de las imágenes en GHCR |
 
 **Configuración del repositorio (la hace su dueño, una vez):** en *Settings → Secrets and variables → Actions → Variables*, crear la variable `VITE_APP_URL` con la dirección pública de la app: `https://<dominio>`, sin ruta ni barra final. Queda dentro de la imagen de la web, así que no es un secreto y cambiar de dominio exige publicar otra imagen. Sin ella, el trabajo `publish-config` falla en `main` y no se publica ninguna imagen. No hace falta crear secretos: se usa `GITHUB_TOKEN`.
 
