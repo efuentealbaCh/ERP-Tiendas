@@ -426,11 +426,47 @@ describe('business policy', () => {
 });
 
 describe('request limits', () => {
-  it('limits by address before checking anything else', async () => {
+  it.each<[string, Record<string, string>, number, string]>([
+    [
+      'from another origin',
+      { origin: 'https://evil.example', 'content-type': 'application/json' },
+      403,
+      'ORIGIN_NOT_ALLOWED',
+    ],
+    [
+      'with a body that is not JSON',
+      { ...sameOrigin, 'content-type': 'text/plain' },
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+    ],
+  ])(
+    'never counts a request %s, even from a blocked address',
+    async (_case, headers, status, code) => {
+      access.blocked = 'ip';
+      const result = await call('/auth/login', {
+        method: 'POST',
+        headers,
+        body: '{}',
+      });
+
+      expect(result.status).toBe(status);
+      expect(result.body).toMatchObject({ code });
+      expect(access.attempts).toEqual([]);
+    },
+  );
+
+  // En un `GET` no se comprueban el origen ni el tipo.
+  it('counts a read from any origin', async () => {
+    await call('/open', { headers: { origin: 'https://evil.example' } });
+
+    expect(access.attempts).toEqual([expect.objectContaining({ by: 'ip' })]);
+  });
+
+  it('limits by address before looking for a session', async () => {
     access.blocked = 'ip';
-    const result = await call('/open', {
+    const result = await call('/account', {
       method: 'POST',
-      headers: { origin: 'https://evil.example' },
+      headers: sameOrigin,
     });
 
     expect(result.status).toBe(429);

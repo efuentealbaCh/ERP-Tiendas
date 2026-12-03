@@ -939,6 +939,29 @@ describe('CSRF', () => {
 });
 
 describe('request limits in Valkey', () => {
+  // Otro sitio abierto en un local comparte su IP, y su navegador no puede
+  // falsear `Origin` ni enviar JSON sin permiso.
+  it.each<[string, Record<string, string>, number]>([
+    ['from another origin', { origin: 'https://evil.test' }, 403],
+    ['sent as a form', { 'content-type': 'text/plain' }, 415],
+  ])(
+    'does not spend the sign-in limit of an address with attempts %s',
+    async (_case, headers, status) => {
+      const user = await createUser();
+      const client = browser();
+      // Uno más que el límite por IP del ingreso.
+      for (let i = 0; i < 31; i++) {
+        const reply = await client.request('POST', '/auth/login', {
+          body: { email: user.email, password: 'equivocada' },
+          headers,
+        });
+        expect(reply.status).toBe(status);
+      }
+
+      expect((await client.login(user.email)).status).toBe(200);
+    },
+  );
+
   function expectLimited(reply: Reply, maxSeconds: number) {
     expect(reply.status).toBe(429);
     const { retryAfterSeconds } = reply.body!.details as {

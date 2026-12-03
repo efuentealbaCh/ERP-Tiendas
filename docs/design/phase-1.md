@@ -588,8 +588,8 @@ Si Valkey no responde: las rutas de `/api/auth` y de PIN fallan cerradas (503 `S
 
 Como las secciones 6 y 8. Precisiones y diferencias:
 
-- **Orden en cada solicitud:** `X-Request-Id`, límite por IP, `Origin` y tipo, sesión, plataforma o `account`, límite por persona, lectura del cuerpo, límite por correo y controlador. El cuerpo ya no se lee para toda la aplicación: lo lee cada ruta que cambia algo, después de los controles. El límite por correo necesita el cuerpo, así que va al final.
-- **Límites:** `password` aplica además el límite general por IP (300 por minuto), que frena a quien no tiene sesión. Cada intento cuenta, también los correctos. El contador tiene un plazo propio de 1 s; con Valkey congelado `/api/health` tarda hasta 3 s (el healthcheck de Compose admite 5). Solo están definidos los límites que ya tienen ruta.
+- **Orden en cada solicitud:** `X-Request-Id`, `Origin` y tipo, límite por IP (cambio **aprobado el 2026-12-03**; antes el límite iba primero), sesión, plataforma o `account`, límite por persona, lectura del cuerpo, límite por correo y controlador. El cuerpo ya no se lee para toda la aplicación: lo lee cada ruta que cambia algo, después de los controles. El límite por correo necesita el cuerpo, así que va al final.
+- **Límites:** `password` aplica además el límite general por IP (300 por minuto), que frena a quien no tiene sesión. Cada intento cuenta, también los correctos, salvo los que se rechazan por `Origin` o tipo de contenido: esos responden 403 o 415 sin tocar ningún contador, aunque la IP ya esté bloqueada o Valkey no responda. Así otro sitio abierto en un local no puede agotar el límite de ingreso de esa IP. El contador tiene un plazo propio de 1 s; con Valkey congelado `/api/health` tarda hasta 3 s (el healthcheck de Compose admite 5). Solo están definidos los límites que ya tienen ruta.
 - **Fallo cerrado:** lo decide el prefijo `/auth/`, así que también `logout` y `me` responden 503 sin Valkey. Mientras tanto no se puede cerrar la sesión desde la web. `/api/health` queda sin límite en esa caída; su aviso y el del contador se escriben a lo más una vez por minuto.
 - **Tipo de contenido:** una solicitud sin cuerpo y sin `Content-Type` es válida (`refresh` y `logout`).
 - **Renovación:** en vez de `SELECT … FOR UPDATE` del token, bloquea la fila de la sesión y marca el token con `UPDATE … WHERE used_at IS NULL`. Todo bloquea primero la sesión, para que la renovación y el cambio de clave no se traben entre sí. Una cuenta que se encuentra desactivada al renovar revoca su sesión (`user_deactivated`). `erp_platform` no tiene permisos sobre `sessions`: quien implemente la desactivación de cuentas decide cómo revocarlas en el momento (hoy el acceso se corta igual en la siguiente solicitud).
@@ -711,8 +711,8 @@ type RoutePolicy =
 Orden en cada solicitud:
 
 1. `request_id` nuevo (también en la respuesta, `X-Request-Id`) y log con él.
-2. Límite de solicitudes.
-3. `Origin` (métodos que cambian algo) y tipo `application/json`.
+2. `Origin` y tipo `application/json` (métodos que cambian algo). Lo que se rechaza aquí no cuenta para ningún límite.
+3. Límite de solicitudes por IP (los de persona, sesión y negocio se aplican cuando ya se conocen).
 4. Sesión: JWT válido y fila de `sessions` vigente → si no, 401 `UNAUTHENTICATED`.
 5. Plataforma o negocio:
    - `:businessId` con forma de UUID (si no, 404); con cajero activo debe ser su negocio (si no, 404).

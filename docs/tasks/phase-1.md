@@ -37,7 +37,7 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 **Por decidir (cambian una regla aprobada):**
 
 - [x] Con un cajero activo se puede invitar (también dueños), cambiar miembros y editar el negocio, sus locales y módulos. Así, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia, aunque el PIN «no reemplaza la clave». Aprobado el 2026-12-03 y resuelto en `fix/account-required-management`: esas rutas, y restablecer un PIN ajeno, exigen la cuenta (`account: true`); la web las deja solo para consultar. Las invitaciones que se hayan creado antes así siguen valiendo: revisarlas en «Equipo» y en la auditoría.
-- [ ] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes.
+- [x] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes. Aprobado el 2026-12-03 y resuelto en `fix/origin-before-rate-limit` (sección 6.6 del diseño).
 - [ ] El límite de ingreso por correo es global y cuenta también los ingresos correctos: quien conozca un correo puede impedir que su dueño entre. Propuesta: contar los fallos por correo e IP, con un tope global más alto.
 - [x] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`). Aprobado el 2026-12-03 y resuelto en `fix/host-prefix-cookie`: la cookie es `__Host-erp_at`; las sesiones abiertas se renuevan solas (sección 6.1 del diseño). Safari sigue sin verificar.
 - [ ] Operador que invita como dueño a quien ya es miembro con otro rol: la invitación no se puede aceptar.
@@ -55,6 +55,7 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 - [ ] En el stack local, el Mailpit de `127.0.0.1:8025` no pide clave ni valida `Host`, y Caddy publica 80 y 443 en toda la red local.
 - [ ] `pg_hba.conf` deja a los tres roles de la aplicación conectarse a cualquier base: fijar el nombre.
 - [ ] Dos vulnerabilidades moderadas en dependencias de desarrollo (`glob`); `pnpm audit --prod` no reporta ninguna.
+- [ ] Otro sitio abierto en un local todavía puede gastar los límites por IP de las rutas `GET` (por ejemplo, con imágenes que apunten a `/api/auth/me` o `/api/health`): en ellas no se comprueba `Origin`. Opción: no contar ni atender las que el navegador marque con `Sec-Fetch-Site: cross-site` (deducido del código, sin probar en un navegador).
 
 La auditoría final de seguridad (T1.14) no encontró hallazgos críticos ni altos. El primero de la lista «Por decidir», de severidad media, se resolvió el 2026-12-03.
 
