@@ -320,7 +320,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 ### Route registration
 
 - Controllers register Express routes under `/api` through `http/routes.ts`. Declare tenant, store, role and module requirements in each route policy and validate inputs with DTOs using `class-validator` and `class-transformer`.
-- Requests pass through rate limits, origin checks and session checks in that order. Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
+- Requests pass through origin and content-type checks (state-changing methods only), rate limits and session checks in that order, so a request rejected by the first ones is never counted and another site cannot spend the limits of a shared IP. Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
 - Return errors with a stable code and a Spanish message via `apiError()`. The HTTP error handler normalizes responses to `{ statusCode, code, message, details? }`. Clients branch on the code.
 - Validate environment variables at startup. `GET /api/health` returns 200 when PostgreSQL and Valkey are reachable.
 
