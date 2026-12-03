@@ -11,6 +11,8 @@ import type { PinsService } from './pins.service';
 const BASE = '/businesses/:businessId/members' as const;
 const STORE = '/businesses/:businessId/stores/:storeId' as const;
 const MANAGE = { action: 'members.manage' } as const;
+/** Cambiar algo exige la cuenta, no un cajero con PIN (D5). */
+const CHANGE = { ...MANAGE, account: true } as const;
 /** Cualquier miembro, también con un cajero activo que ya no sirve. */
 const SWITCH = { store: true, cashierSwitch: true } as const;
 
@@ -30,7 +32,7 @@ export function memberRoutes(
     {
       method: 'patch',
       path: `${BASE}/:membershipId`,
-      policy: { business: MANAGE },
+      policy: { business: CHANGE },
       handler: async (request, response, context) => {
         const body = parseBody(UpdateMemberDto, request.body);
         response
@@ -58,7 +60,7 @@ export function memberRoutes(
     {
       method: 'delete',
       path: `${STORE}/members/:membershipId/pin`,
-      policy: { business: { ...MANAGE, store: true } },
+      policy: { business: { ...CHANGE, store: true } },
       handler: async (request, response, context) => {
         await pins.reset(
           businessOf(context),

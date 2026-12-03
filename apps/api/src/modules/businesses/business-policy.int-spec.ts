@@ -66,6 +66,15 @@ const routes: Route[] = [
   probe('get', `${STORE}/probe`, { store: true }),
   probe('post', `${STORE}/probe`, { store: true }),
   probe('post', '/businesses/:businessId/probe/account', { account: true }),
+  {
+    method: 'post',
+    path: `${STORE}/probe/identity`,
+    policy: { business: { store: true } },
+    handler: (_request, response, context) => {
+      const { userId, actorName, membershipId } = context.business!;
+      response.json({ userId, actorName, membershipId });
+    },
+  },
 ];
 
 beforeAll(async () => {
@@ -260,6 +269,31 @@ describe('a route of a store', () => {
     });
     expect(elsewhere.status).toBe(404);
     expect(elsewhere.body).toMatchObject({ code: 'STORE_NOT_FOUND' });
+  });
+});
+
+describe('a write with an active cashier', () => {
+  it('is signed as the cashier, not as who opened the session', async () => {
+    const business = await api.createBusiness();
+    const cashier = await api.createMember(business.id, ['owner'], [], 'Caja');
+    const device = await api.signIn(business.owner, base);
+    await api.setActingCashier(
+      business.owner.id,
+      business.id,
+      business.storeId,
+      cashier.membershipId,
+    );
+
+    const reply = await device.request(
+      'POST',
+      `/businesses/${business.id}/stores/${business.storeId}/probe/identity`,
+    );
+
+    expect(reply.body).toEqual({
+      userId: cashier.id,
+      actorName: 'Caja',
+      membershipId: cashier.membershipId,
+    });
   });
 });
 
