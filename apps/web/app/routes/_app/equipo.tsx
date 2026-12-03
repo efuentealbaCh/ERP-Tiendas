@@ -28,7 +28,7 @@ import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
-import { businessPath, useBusiness } from '@/lib/business';
+import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
 import { formatDateTime } from '@/lib/format';
 import { describeRoles } from '@/lib/labels';
 import {
@@ -67,7 +67,9 @@ function sentMessage({
 }
 
 function TeamPage() {
-  const { membership, stores, readOnly } = useBusiness();
+  const { membership, stores, acting } = useBusiness();
+  const { accountRequired, locked } = useChangeLock('members.manage');
+  const actor: TeamActor = { ...membership, acting };
   const { refresh } = useAuth();
   const { businessId } = membership;
   const path = (suffix: string) => businessPath(businessId, suffix);
@@ -109,13 +111,20 @@ function TeamPage() {
         actions={
           <Button
             type="button"
-            disabled={readOnly}
+            disabled={locked}
             onClick={() => setDialog({ kind: 'invite' })}
           >
             Invitar persona
           </Button>
         }
       />
+      {accountRequired && (
+        <Notice tone="warning" static>
+          <strong>Hay un cajero activo.</strong> Puedes consultar el equipo,
+          pero no cambiarlo. Para invitar, editar personas o restablecer un PIN,
+          cierra sesión e ingresa con tu cuenta.
+        </Notice>
+      )}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {resend.error && <Notice tone="error">{resend.error}</Notice>}
 
@@ -176,12 +185,12 @@ function TeamPage() {
                             {pin.locked && (
                               <StatusBadge tone="danger">Bloqueado</StatusBadge>
                             )}
-                            {canResetPin(membership, row) && (
+                            {canResetPin(actor, row) && (
                               <Button
                                 type="button"
                                 size="xs"
                                 variant="outline"
-                                disabled={readOnly}
+                                disabled={locked}
                                 aria-label={`Restablecer el PIN de ${row.name} en ${storeName(pin.storeId)}`}
                                 onClick={() =>
                                   setDialog({
@@ -202,13 +211,13 @@ function TeamPage() {
                 {
                   header: 'Acciones',
                   cell: (row) =>
-                    canEditMember(membership, row) ? (
+                    canEditMember(actor, row) ? (
                       <div className="flex gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={readOnly}
+                          disabled={locked}
                           aria-label={`Editar a ${row.name}`}
                           onClick={() =>
                             setDialog({ kind: 'edit', member: row })
@@ -220,7 +229,7 @@ function TeamPage() {
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={readOnly}
+                          disabled={locked}
                           aria-label={`${row.active ? 'Desactivar' : 'Reactivar'} a ${row.name}`}
                           onClick={() =>
                             setDialog({ kind: 'status', member: row })
@@ -287,13 +296,13 @@ function TeamPage() {
                 {
                   header: 'Acciones',
                   cell: (row) =>
-                    canManageInvitation(membership, row) ? (
+                    canManageInvitation(actor, row) ? (
                       <div className="flex gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={readOnly || resend.pending}
+                          disabled={locked || resend.pending}
                           aria-label={`Reenviar la invitación de ${row.email}`}
                           onClick={() =>
                             void resend.run(async () => {
@@ -317,7 +326,7 @@ function TeamPage() {
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={readOnly}
+                          disabled={locked}
                           aria-label={`Revocar la invitación de ${row.email}`}
                           onClick={() =>
                             setDialog({ kind: 'revoke', invitation: row })
@@ -341,8 +350,8 @@ function TeamPage() {
       {dialog?.kind === 'invite' && (
         <InviteDialog
           path={path('/invitations')}
-          actor={membership}
-          stores={assignableStores(membership, stores)}
+          actor={actor}
+          stores={assignableStores(actor, stores)}
           onClose={close}
           onSent={(sent) => done(sentMessage(sent))}
           onPending={() => void invitations.reload()}
@@ -352,8 +361,8 @@ function TeamPage() {
         <EditDialog
           path={path(`/members/${dialog.member.membershipId}`)}
           member={dialog.member}
-          actor={membership}
-          stores={assignableStores(membership, stores, dialog.member.storeIds)}
+          actor={actor}
+          stores={assignableStores(actor, stores, dialog.member.storeIds)}
           onClose={close}
           onSaved={() =>
             done({

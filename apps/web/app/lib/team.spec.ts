@@ -23,9 +23,10 @@ const member = (
   isSelf,
   pins: [],
 });
-const actor = (role: Role, storeIds: string[] = []) => ({
+const actor = (role: Role, storeIds: string[] = [], acting = false) => ({
   roles: [role],
   storeIds,
+  acting,
 });
 const owner = actor('owner');
 const manager = actor('manager');
@@ -68,6 +69,27 @@ describe('canManageInvitation', () => {
     expect(canManageInvitation(manager, { roles: ['owner'] })).toBe(false);
     expect(canManageInvitation(owner, { roles: ['owner'] })).toBe(true);
     expect(canManageInvitation(manager, { roles: ['stock'] })).toBe(true);
+  });
+});
+
+describe('con un cajero activo', () => {
+  // También si el cajero es el dueño: el PIN no reemplaza la clave.
+  const cashierOwner = actor('owner', ['s1'], true);
+
+  it('no ofrece cambiar a nadie', () => {
+    expect(canEditMember(cashierOwner, member(['cashier'], ['s1']))).toBe(
+      false,
+    );
+  });
+
+  it('no ofrece restablecer un PIN', () => {
+    expect(canResetPin(cashierOwner, member(['cashier'], ['s1']))).toBe(false);
+  });
+
+  it('no ofrece reenviar ni revocar invitaciones', () => {
+    expect(canManageInvitation(cashierOwner, { roles: ['cashier'] })).toBe(
+      false,
+    );
   });
 });
 

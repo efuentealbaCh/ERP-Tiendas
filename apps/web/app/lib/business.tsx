@@ -10,6 +10,7 @@ import {
   type ModuleKey,
   type StoreDto,
 } from '@app/types';
+import { changeNeedsAccount, type Action } from '@app/utils';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useResource, type Resource } from '@/hooks/use-resource';
 import { api } from './api';
@@ -53,6 +54,8 @@ export interface CurrentBusiness extends BusinessData {
   enabledModules: ModuleKey[];
   /** Negocio suspendido: solo se puede consultar. */
   readOnly: boolean;
+  /** Hay un cajero activo en el equipo. */
+  acting: boolean;
   /** Vuelve a pedir el negocio y sus locales sin ocultar la pantalla. */
   reload: () => Promise<void>;
   selectBusiness: (businessId: string) => void;
@@ -65,6 +68,7 @@ export function BusinessProvider({
   data,
   membership,
   memberships,
+  acting,
   reload,
   selectBusiness,
   children,
@@ -72,6 +76,7 @@ export function BusinessProvider({
   data: BusinessData;
   membership: MembershipSummary;
   memberships: MembershipSummary[];
+  acting: boolean;
   reload: () => Promise<void>;
   selectBusiness: (businessId: string) => void;
   children: ReactNode;
@@ -89,6 +94,7 @@ export function BusinessProvider({
     store: pickById(active, (store) => store.id, chosenStore),
     enabledModules: MODULE_KEYS.filter((name) => data.business.modules[name]),
     readOnly: data.business.status === 'suspended',
+    acting,
     reload,
     selectBusiness,
     selectStore: (storeId) => {
@@ -109,4 +115,17 @@ export function useBusiness(): CurrentBusiness {
   const business = useContext(BusinessContext);
   if (!business) throw new Error('Falta BusinessProvider');
   return business;
+}
+
+/**
+ * Si los cambios de una acción están cerrados en la pantalla. La api es la que
+ * autoriza.
+ *
+ * @returns `accountRequired` si lo cierra un cajero activo (D5), para
+ * explicarlo; `locked` además con el negocio suspendido.
+ */
+export function useChangeLock(action: Action) {
+  const { acting, readOnly } = useBusiness();
+  const accountRequired = acting && changeNeedsAccount(action);
+  return { accountRequired, locked: readOnly || accountRequired };
 }

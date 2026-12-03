@@ -19,7 +19,7 @@ import { useAction } from '@/hooks/use-action';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
-import { businessPath, useBusiness } from '@/lib/business';
+import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
 import { businessSchema } from '@/lib/validation';
 
 export const Route = createFileRoute('/_app/ajustes')({
@@ -120,6 +120,7 @@ interface Message {
 
 function Settings() {
   const { business } = useBusiness();
+  const { accountRequired } = useChangeLock('settings.manage');
   const [businessMessage, setBusinessMessage] = useState<Message | null>(null);
 
   return (
@@ -128,6 +129,13 @@ function Settings() {
         title="Ajustes"
         description="Datos, locales y módulos del negocio."
       />
+      {accountRequired && (
+        <Notice tone="warning" static>
+          <strong>Hay un cajero activo.</strong> Puedes consultar los ajustes,
+          pero no cambiarlos. Para editar el negocio, sus locales o sus módulos,
+          cierra sesión e ingresa con tu cuenta.
+        </Notice>
+      )}
       <Section title="Datos del negocio">
         {businessMessage && (
           <Notice tone={businessMessage.tone}>{businessMessage.text}</Notice>
@@ -151,7 +159,8 @@ function BusinessForm({
 }: {
   onMessage: (message: Message | null) => void;
 }) {
-  const { business, readOnly, reload } = useBusiness();
+  const { business, reload } = useBusiness();
+  const { locked } = useChangeLock('settings.manage');
   const { refresh } = useAuth();
   const [failure, setFailure] = useState<string | null>(null);
   const {
@@ -197,14 +206,14 @@ function BusinessForm({
     >
       <FormField
         label="Nombre del negocio"
-        readOnly={readOnly}
+        readOnly={locked}
         error={errors.name?.message}
         {...register('name')}
       />
       <FormField
         label="RUT (opcional)"
         placeholder="12.345.678-5"
-        readOnly={readOnly}
+        readOnly={locked}
         error={errors.rut?.message}
         {...register('rut')}
       />
@@ -216,7 +225,7 @@ function BusinessForm({
       <SubmitButton
         pending={isSubmitting}
         pendingLabel="Guardando…"
-        disabled={readOnly}
+        disabled={locked}
         className="justify-self-start"
       >
         Guardar datos
@@ -231,7 +240,8 @@ type StoreDialog =
   | { kind: 'status'; store: StoreDto };
 
 function Stores() {
-  const { membership, stores, readOnly, reload } = useBusiness();
+  const { membership, stores, reload } = useBusiness();
+  const { locked } = useChangeLock('settings.manage');
   const path = businessPath(membership.businessId, '/stores');
   const [dialog, setDialog] = useState<StoreDialog | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -249,7 +259,7 @@ function Stores() {
       <Button
         type="button"
         className="justify-self-start"
-        disabled={readOnly}
+        disabled={locked}
         onClick={() => setDialog({ kind: 'create' })}
       >
         Agregar local
@@ -292,7 +302,7 @@ function Stores() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={readOnly}
+                  disabled={locked}
                   aria-label={`Editar el local ${row.name}`}
                   onClick={() => setDialog({ kind: 'edit', store: row })}
                 >
@@ -302,7 +312,7 @@ function Stores() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={readOnly}
+                  disabled={locked}
                   aria-label={`${row.active ? 'Desactivar' : 'Reactivar'} el local ${row.name}`}
                   onClick={() => setDialog({ kind: 'status', store: row })}
                 >
