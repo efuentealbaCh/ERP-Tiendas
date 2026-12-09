@@ -143,7 +143,7 @@ describe('who reads what', () => {
     expect(await labelsFor(client)).toEqual(['norte', 'casa']);
   });
 
-  it('shows an active cashier, even an owner, only that store', async () => {
+  it('closes the audit to an active cashier, even an owner (needs the account)', async () => {
     const device = await api.signIn(A.owner);
     await api.setActingCashier(
       A.owner.id,
@@ -152,7 +152,10 @@ describe('who reads what', () => {
       A.owner.membershipId,
     );
 
-    expect(await labelsFor(device)).toEqual(['casa']);
+    const reply = await device.get(audit(A));
+
+    expect(reply.status).toBe(403);
+    expect(reply.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
     await api.sql(
       `UPDATE sessions SET acting_business_id = NULL, acting_store_id = NULL,
          acting_membership_id = NULL, acting_since = NULL`,

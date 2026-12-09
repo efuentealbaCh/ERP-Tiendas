@@ -40,7 +40,7 @@ import {
 } from '@/lib/team';
 import { inviteSchema, memberAccessSchema } from '@/lib/validation';
 
-export const Route = createFileRoute('/_app/equipo')({ component: TeamPage });
+export const Route = createFileRoute('/_app/equipo')({ component: TeamGate });
 
 interface Message {
   tone: 'success' | 'warning' | 'error';
@@ -64,6 +64,25 @@ function sentMessage({
         tone: 'warning',
         text: `La invitación de ${invitation.email} quedó guardada, pero no pudimos enviar el correo. Usa «Reenviar».`,
       };
+}
+
+/** Con un cajero activo el equipo no se lee: exige la cuenta (D5). */
+function TeamGate() {
+  const { acting } = useBusiness();
+  if (!acting) return <TeamPage />;
+  return (
+    <>
+      <PageHeader
+        title="Equipo"
+        description="Invita a tus empleados y define sus roles y locales."
+      />
+      <Notice tone="warning" static>
+        <strong>Hay un cajero activo.</strong> El equipo, con sus correos e
+        invitaciones, se ve solo con tu cuenta. Cierra sesión e ingresa con tu
+        correo y clave.
+      </Notice>
+    </>
+  );
 }
 
 function TeamPage() {

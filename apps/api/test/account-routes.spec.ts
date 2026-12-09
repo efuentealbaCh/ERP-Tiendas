@@ -38,12 +38,17 @@ describe('business routes and the account', () => {
     expect(unprotected).toEqual([]);
   });
 
-  it('does not ask the account to consult', () => {
+  it('asks the account to read only what exposes people: team, invitations and audit', () => {
     const closed = routes
       .filter((route) => route.method === 'get')
       .filter((route) => route.policy.business.account)
-      .map(routeKey);
+      .map(routeKey)
+      .sort();
 
-    expect(closed).toEqual([]);
+    expect(closed).toEqual([
+      'GET /businesses/:businessId/audit',
+      'GET /businesses/:businessId/invitations',
+      'GET /businesses/:businessId/members',
+    ]);
   });
 });
