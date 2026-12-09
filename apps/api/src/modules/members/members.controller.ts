@@ -24,7 +24,7 @@ export function memberRoutes(
     {
       method: 'get',
       path: BASE,
-      policy: { business: MANAGE },
+      policy: { business: CHANGE },
       handler: async (_request, response, context) => {
         response.status(200).json(await members.list(businessOf(context)));
       },

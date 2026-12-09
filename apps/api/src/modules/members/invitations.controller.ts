@@ -27,7 +27,7 @@ export function invitationRoutes(
     {
       method: 'get',
       path: BASE,
-      policy: { business: MANAGE },
+      policy: { business: CHANGE },
       handler: async (_request, response, context) => {
         response.status(200).json(await invitations.list(businessOf(context)));
       },

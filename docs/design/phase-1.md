@@ -65,6 +65,8 @@ La sesión queda abierta con la cuenta de quien la inició (por ejemplo, la due�
 
 **Ajuste aprobado el 2026-12-03:** con un cajero activo, **aunque sea la dueña**, la gestión del negocio solo se consulta. Invitar (y reenviar o revocar invitaciones), cambiar miembros (incluido restablecer un PIN) y editar el negocio, sus locales y módulos exigen la cuenta (403 `ACCOUNT_REQUIRED`). Antes, quien conociera el PIN de una dueña podía crearse una cuenta de dueño con clave propia. **Consecuencia:** para gestionar desde la caja hay que cerrar sesión e ingresar con correo y clave.
 
+**Ampliado el 2026-12-09:** con un cajero activo tampoco se **leen** el equipo (`GET /members`), las invitaciones (`GET /invitations`) y la auditoría (`GET /audit`): muestran correos y datos de personas, y quien conozca un PIN no debe verlos (403 `ACCOUNT_REQUIRED`). El negocio y los locales siguen consultables. La web muestra un aviso en `/equipo` y `/auditoria`.
+
 ### D6. PIN: formato y bloqueo
 
 PIN de **4 a 6 dígitos**, sin repetidos (`1111`) ni seguidos (`1234`). Tras **5 intentos fallidos** **[Decidido]**:

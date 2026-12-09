@@ -517,7 +517,7 @@ describe('POST …/stores/:storeId/cashier', () => {
       valid: true,
     });
     const members = await device.get(`${root(business)}/members`);
-    expect(members.body).toMatchObject({ code: 'FORBIDDEN_ROLE' });
+    expect(members.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
   });
 
   it('gives the permissions back only with the PIN of the owner', async () => {
@@ -525,10 +525,10 @@ describe('POST …/stores/:storeId/cashier', () => {
     await enter();
 
     const back = await enter(business.owner.membershipId, OWNER_PIN);
-    const members = await device.get(`${root(business)}/members`);
+    const stores = await device.get(`${root(business)}/stores`);
 
     expect(back.body).toMatchObject({ name: 'Dueña', roles: ['owner'] });
-    expect(members.status).toBe(200);
+    expect(stores.status).toBe(200);
   });
 
   it.each<[string, (membershipId: string) => unknown]>([
@@ -1114,10 +1114,24 @@ describe('managing the business needs the account, not a PIN (D5)', () => {
   it('still lets an owner who entered with a PIN consult', async () => {
     const { business, device } = await ownerAsCashier();
 
-    for (const path of ['', '/stores', '/members', '/invitations', '/audit']) {
+    for (const path of ['', '/stores']) {
       const reply = await device.get(`${root(business)}${path}`);
 
       expect([path, reply.status]).toEqual([path, 200]);
+    }
+  });
+
+  it('does not let an owner who entered with a PIN read the people', async () => {
+    const { business, device } = await ownerAsCashier();
+
+    for (const path of ['/members', '/invitations', '/audit']) {
+      const reply = await device.get(`${root(business)}${path}`);
+
+      expect([path, reply.status, reply.body.code]).toEqual([
+        path,
+        403,
+        'ACCOUNT_REQUIRED',
+      ]);
     }
   });
 });

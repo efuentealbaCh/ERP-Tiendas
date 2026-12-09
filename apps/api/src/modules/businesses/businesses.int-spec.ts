@@ -480,7 +480,7 @@ describe('with an active cashier the whole session is the cashier', () => {
     const members = await device.get(`${path(business)}/members`);
 
     expect(read.status).toBe(200);
-    expect(members.body).toMatchObject({ code: 'FORBIDDEN_ROLE' });
+    expect(members.body).toMatchObject({ code: 'ACCOUNT_REQUIRED' });
   });
 
   it('cannot change the business, even if the cashier is an owner', async () => {

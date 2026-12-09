@@ -20,11 +20,26 @@ import { businessPath, useBusiness } from '@/lib/business';
 import { formatDateTime } from '@/lib/format';
 
 export const Route = createFileRoute('/_app/auditoria')({
-  component: AuditPage,
+  component: AuditGate,
 });
 
 type Filters = Pick<AuditQuery, 'storeId' | 'action' | 'from' | 'to'>;
 const FILTER_NAMES = ['storeId', 'action', 'from', 'to'] as const;
+
+/** Con un cajero activo la auditoría no se lee: exige la cuenta (D5). */
+function AuditGate() {
+  const { acting } = useBusiness();
+  if (!acting) return <AuditPage />;
+  return (
+    <>
+      <PageHeader title="Auditoría" description="Quién hizo qué y cuándo." />
+      <Notice tone="warning" static>
+        <strong>Hay un cajero activo.</strong> La auditoría se ve solo con tu
+        cuenta. Cierra sesión e ingresa con tu correo y clave.
+      </Notice>
+    </>
+  );
+}
 
 function AuditPage() {
   const { membership, stores } = useBusiness();

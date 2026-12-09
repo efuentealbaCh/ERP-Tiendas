@@ -9,7 +9,7 @@ export function auditRoutes(auditLog: AuditLogService): Route[] {
     {
       method: 'get',
       path: '/businesses/:businessId/audit',
-      policy: { business: { action: 'audit.view' } },
+      policy: { business: { action: 'audit.view', account: true } },
       handler: async (request, response, context) => {
         // La cadena de consulta se valida como cualquier otra entrada.
         const query = parseBody(AuditQueryDto, { ...request.query });
