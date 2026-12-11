@@ -19,6 +19,7 @@
 | Privacidad | Textos de consentimiento y aviso de privacidad (requieren revisión legal) |
 | Pago en línea (decisión abierta 6) | Sin pasarela: los servicios con seña no se reservan en línea |
 | Reportes | ¿Cuáles se calculan al momento y cuáles se generan en PDF en la cola? |
+| Exportación a contabilidad | Excel para el contador con el flujo de dinero (desde la fase 4) y los cambios de precio. ¿Qué columnas y formato pide el contador? ¿Cuánto tiempo se guarda `price_history`? |
 
 ## Tareas
 
@@ -61,6 +62,7 @@
   - Listo cuando: cada uno respeta rol y locales.
 - [ ] **T7.7 CSV.** Para Excel en español: `;`, UTF-8 con BOM, montos enteros, horas locales y los textos que empiezan con `= + - @` precedidos por `'`.
   - Listo cuando: una prueba cubre la inyección en CSV y las tildes.
+  - **Requisito de la fase 2 (D22, aprobado el 2026-12-11):** la exportación para contabilidad debe poder seguir el flujo de dinero y **los cambios de precio**. Los precios salen de `price_history` (solo inserción: precio, impuesto y costo del catálogo, y precios por local, con fecha y autor; [diseño de la fase 2](../design/phase-2.md), sección 3.6), no de la auditoría. El costo solo lo exporta quien tiene `catalog.cost.view`.
 - [ ] **T7.8 Cierre.** Humo (la reserva no crea datos en el VPS), revisión de rendimiento de los reportes y auditoría de seguridad con foco en la reserva pública y los datos personales.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 

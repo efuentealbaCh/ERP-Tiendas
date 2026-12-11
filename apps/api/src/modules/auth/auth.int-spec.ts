@@ -294,7 +294,7 @@ async function changeHashElsewhere(userId: string): Promise<string> {
 
 function expectCleared(reply: Reply) {
   for (const [name, path] of [
-    ['erp_at', '/'],
+    ['__Host-erp_at', '/'],
     ['erp_rt', '/api/auth'],
   ] as const) {
     const cookie = reply.setCookies[name];
@@ -344,7 +344,7 @@ describe('sign in', () => {
       acting: null,
     });
     expect(reply.headers.get('cache-control')).toBe('no-store');
-    expect(reply.setCookies.erp_at).toMatchObject({
+    expect(reply.setCookies['__Host-erp_at']).toMatchObject({
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
@@ -482,10 +482,22 @@ describe('the session on each request', () => {
   it('rejects a request without a cookie or with a changed one', async () => {
     const { client } = await signedIn();
     const forged = client.copy();
-    forged.jar.erp_at = `${client.jar.erp_at!.slice(0, -4)}AAAA`;
+    forged.jar['__Host-erp_at'] =
+      `${client.jar['__Host-erp_at']!.slice(0, -4)}AAAA`;
 
     expectUnauthenticated(await browser().me());
     expectUnauthenticated(await forged.me());
+  });
+
+  // Lo que le pasa a una sesión abierta al desplegar el cambio de nombre.
+  it('renews a session that still carries the access cookie without the prefix', async () => {
+    const { client } = await signedIn();
+    client.jar.erp_at = client.jar['__Host-erp_at']!;
+    delete client.jar['__Host-erp_at'];
+
+    expectUnauthenticated(await client.me());
+    expect((await client.refresh()).status).toBe(204);
+    expect((await client.me()).status).toBe(200);
   });
 
   it.each([
@@ -544,7 +556,7 @@ describe('refresh', () => {
     expect(reply.status).toBe(204);
     expect(reply.body).toBeNull();
     expect(client.jar.erp_rt).not.toBe(first);
-    expect(reply.setCookies.erp_at).toBeDefined();
+    expect(reply.setCookies['__Host-erp_at']).toBeDefined();
     const [after] = await sessionsOf(account.id);
     expect(after!.id).toBe(before!.id);
     expect(after!.absolute_expires_at).toEqual(before!.absolute_expires_at);
@@ -687,7 +699,7 @@ describe('sign out', () => {
     await expect(reasonsOf(account.id)).resolves.toEqual(['logout']);
   });
 
-  it.each(['erp_at', 'erp_rt'])(
+  it.each(['__Host-erp_at', 'erp_rt'])(
     'works with only the %s cookie',
     async (name) => {
       const { account, client } = await signedIn();
@@ -927,6 +939,29 @@ describe('CSRF', () => {
 });
 
 describe('request limits in Valkey', () => {
+  // Otro sitio abierto en un local comparte su IP, y su navegador no puede
+  // falsear `Origin` ni enviar JSON sin permiso.
+  it.each<[string, Record<string, string>, number]>([
+    ['from another origin', { origin: 'https://evil.test' }, 403],
+    ['sent as a form', { 'content-type': 'text/plain' }, 415],
+  ])(
+    'does not spend the sign-in limit of an address with attempts %s',
+    async (_case, headers, status) => {
+      const user = await createUser();
+      const client = browser();
+      // Uno más que el límite por IP del ingreso.
+      for (let i = 0; i < 31; i++) {
+        const reply = await client.request('POST', '/auth/login', {
+          body: { email: user.email, password: 'equivocada' },
+          headers,
+        });
+        expect(reply.status).toBe(status);
+      }
+
+      expect((await client.login(user.email)).status).toBe(200);
+    },
+  );
+
   function expectLimited(reply: Reply, maxSeconds: number) {
     expect(reply.status).toBe(429);
     const { retryAfterSeconds } = reply.body!.details as {
@@ -1006,7 +1041,7 @@ describe('logs', () => {
     const client = browser(api);
     await client.login(user.email, 'una clave que no es');
     await client.login(user.email);
-    const cookies = [client.jar.erp_at!, client.jar.erp_rt!];
+    const cookies = [client.jar['__Host-erp_at']!, client.jar.erp_rt!];
     const thief = client.copy();
     await client.refresh();
     cookies.push(client.jar.erp_rt!);

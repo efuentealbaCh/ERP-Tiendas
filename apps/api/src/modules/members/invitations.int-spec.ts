@@ -646,7 +646,7 @@ describe('accepting with a new account', () => {
       acting: null,
     });
     expect(reply.cookies.map((c) => c.split('=')[0]).sort()).toEqual([
-      'erp_at',
+      '__Host-erp_at',
       'erp_rt',
     ]);
     const me = await fetch(`${api.base}/auth/me`, {

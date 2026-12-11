@@ -1,9 +1,9 @@
 /**
  * Registro de rutas con sus controles de acceso (diseño de la fase 1, sección
- * 8). En cada solicitud, en este orden: límite por IP, origen y tipo de
- * contenido, sesión, requisitos de la ruta (plataforma, cuenta o negocio),
- * límites por persona y por negocio, lectura del cuerpo, límite por correo y, al
- * final, el controlador.
+ * 8). En cada solicitud, en este orden: origen y tipo de contenido (si cambia
+ * algo), límite por IP, sesión, requisitos de la ruta (plataforma, cuenta o
+ * negocio), límites por persona y por negocio, lectura del cuerpo, límite por
+ * correo y, al final, el controlador.
  */
 import { MODULE_KEYS, type ModuleKey, type Role } from '@app/types';
 import { isAction, type Action } from '@app/utils';
@@ -277,11 +277,13 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
     if (!('public' in policy) || failClosed) {
       response.setHeader('Cache-Control', 'no-store');
     }
-    await throttle(response, 'ip', request.ip ?? 'unknown');
+    // Antes de contar: lo que otro sitio puede hacer enviar a un navegador se
+    // rechaza aquí y no gasta el cupo de la IP, que comparte todo un local.
     if (changesState) {
       assertSameOrigin(request, access.appOrigin);
       assertJsonContent(request);
     }
+    await throttle(response, 'ip', request.ip ?? 'unknown');
     if (!('public' in policy)) {
       const session = await access.authenticate(request);
       if (!session) {

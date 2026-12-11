@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Notice } from '@/components/shared/notice';
 import { useAction } from '@/hooks/use-action';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
 import { MODULE_LABELS } from '@/lib/labels';
 
 const DESCRIPTIONS: Record<ModuleKey, string> = {
@@ -18,7 +18,8 @@ const DESCRIPTIONS: Record<ModuleKey, string> = {
 
 /** Activa y desactiva módulos; cada cambio se guarda al marcar. */
 export function ModulesForm() {
-  const { membership, business, readOnly, reload } = useBusiness();
+  const { membership, business, reload } = useBusiness();
+  const { locked } = useChangeLock('settings.manage');
   const { pending, error, run } = useAction();
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -36,7 +37,7 @@ export function ModulesForm() {
     });
 
   return (
-    <fieldset className="grid gap-3" disabled={readOnly}>
+    <fieldset className="grid gap-3" disabled={locked}>
       <legend className="sr-only">Módulos activados</legend>
       {MODULE_KEYS.map((module) => (
         <label key={module} className="flex items-start gap-3 text-sm">

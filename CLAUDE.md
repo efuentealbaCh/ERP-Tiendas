@@ -79,9 +79,10 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 ### Domain rules that always apply
 
 - **Money as integers** in CLP (no minor unit), always stored with `currency` (`CLP` for now). Never use floating point for amounts.
-- **Prices include VAT (IVA 19 %)** as shown on the shelf. Each product has `taxRate` (19 or 0 for exempt items); net and tax are derived per line with `splitTax()` (`@app/utils`) and rounded once per document, never per unit. Additional taxes (ILA for alcoholic drinks, sugary drinks) are an open decision: see «Open decisions».
-- **Quantities**: products are sold by `unit` or by weight/volume (`kg`, `l`); weighed quantities are stored as integers in grams/millilitres (`quantity` + `unit`), never as decimals.
+- **Prices include VAT (IVA 19 %)** as shown on the shelf. Each product has `taxRate` (19 or 0 for exempt items); net and tax are derived per line with `splitTax()` (`@app/utils`) and rounded once per document, never per unit. Additional taxes (ILA for alcoholic drinks, sugary drinks) are an open decision: see «Open decisions»; until then `taxRate` is only 19 or 0.
+- **Quantities**: products are sold by `unit` or by weight/volume (`kg`, `l`); weighed quantities are stored as integers in grams/millilitres (`quantity` + `unit`), never as decimals. There are **no scale barcodes** (decided 2026-12-11): the person types the weight or quantity in the product's unit (`parseQuantity()` / `formatQuantity()` in `@app/utils`).
 - **Unique names within a business**: categories, products (within their category), services, resources and suppliers cannot repeat (409 `*_NAME_TAKEN`), compared with `nameKey()` / `isNameTaken()` (`@app/utils`: case, accents and extra spaces ignored; **ñ is a different letter from n**, so the database's `unaccent` must not be used to reproduce this key). Barcodes are unique per business (409 `BARCODE_TAKEN`). An item may always keep its own name when edited.
+- **Alphabetical order puts ñ in its place** (after n, before o): lists sort by a generated `sort_key` column (`replace(name_key, 'ñ', E'n\x7F')` with `COLLATE "C"`), never by `name_key` or by an ICU collation. Indexes and pagination cursors use `(sort_key, id)`; the web keeps the api's order (phase 2 design, D10).
 - **Chilean identifiers**: RUT of businesses, customers and suppliers is validated and stored normalized with `normalizeRut()` (`12345678-5`, 400 `INVALID_RUT`, check digit verified) and shown with `formatRut()` (`12.345.678-5`). Phones are stored with `normalizePhone()` (`+56912345678`, 400 `INVALID_PHONE`) and shown with `formatPhone()`. **Only Chilean phone numbers** are accepted for now (a known limitation for foreign customers).
 - **Free text is cleaned before validation** with `cleanLine` (names, labels, addresses: one space between words, no line breaks) or `cleanText` (notes, descriptions, reasons: keeps line breaks, at most one blank line). Both strip invisible characters (this splits some compound emoji, which is accepted). Use them on every new text field; never on passwords.
 - **Business dates** (cash close, reports, the agenda day) are calendar days in the **store** timezone. Timestamps are stored as `timestamptz` (UTC). Report dates must be real days (400 `INVALID_DATE`) and not in the future (400 `FUTURE_DATE`).
@@ -93,20 +94,23 @@ Role checks live in `@app/utils` (`can(role, action)`) so the api enforces them 
 
 It must always be possible to answer **who did what, when, and who authorized it**.
 
-- One table, `audit_log`: `business_id`, `store_id` (nullable), `at`, `actor_user_id`, `actor_name`, `authorized_by_user_id` and `authorized_by_name` (nullable), `action` (stable code, e.g. `sale.voided`), `entity`, `entity_id`, `before` / `after` (`jsonb`), `reason`, `request_id`. Names are copied so history survives later changes. `business_id` is null only for platform events that belong to no business.
+- One table, `audit_log`: `business_id`, `store_id` (nullable), `acting_store_id` (nullable: the change was made with an active cashier, on a device of that store), `at`, `actor_user_id`, `actor_name`, `authorized_by_user_id` and `authorized_by_name` (nullable), `action` (stable code, e.g. `sale.voided`), `entity`, `entity_id`, `before` / `after` (`jsonb`), `reason`, `request_id`. Names are copied so history survives later changes. `business_id` is null only for platform events that belong to no business.
 - **Insert-only**: `erp_app` has `SELECT` and `INSERT` only, and a trigger rejects `UPDATE` and `DELETE`.
 - Written with an explicit `AuditService.record` **in the same transaction** as the change: if the change rolls back, so does the record, and a change is never saved without it.
-- **What is recorded**: business creation, suspension and reactivation; invitations, members, roles, store access and PIN changes; stores, settings and module switches; prices; stock counts, adjustments, waste and transfers; register opening, cash movements and closing; sale voids and returns; **every discount** (cashier and authorizer); **customer credit** (limit changes, charges, account payments, adjustments); **deposits** (taken, applied, refunded, forfeited); appointment cancellations and no-shows.
+- With an active cashier the actor is **the cashier who entered the PIN**, not the person who signed in on the device, and `acting_store_id` is set.
+- **What is recorded**: business creation, suspension and reactivation; the business logo; categories, catalog items, barcodes, photos and store prices; invitations, members, roles, store access and PIN changes; stores, settings and module switches; prices; stock counts, adjustments, waste and transfers; register opening, cash movements and closing; sale voids and returns; **every discount** (cashier and authorizer); **customer credit** (limit changes, charges, account payments, adjustments); **deposits** (taken, applied, refunded, forfeited); appointment cancellations and no-shows.
 - Ledgers (`stock_movements`, `cash_movements`, `customer_account_movements`) keep their own author; the audit log does not replace them.
 - `before` / `after` are **allow-listed fields** per entity. Never passwords, PINs, tokens or card data, and **no customer personal data** (name, phone, email, RUT): reference the id and record only which fields changed, so deleting a customer does not require rewriting history.
 - **Who reads it**: `owner` the whole business; `manager` the entries of their stores. Entries without a store are visible to `owner` only.
 
 ### Catalog
 
-- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, optional `bufferMinutes` before/after, `requiresDeposit`, no stock). Both have `price` (VAT included), `taxRate`, category, `active`. A service may have `price = null` ("a cotizar", e.g. a tattoo): the appointment must then have a quoted price before it can be completed (409 `PRICE_REQUIRED`). Products always have a price.
-- Products: `sku` (optional), `barcodes[]` (EAN-8/EAN-13/UPC, validated with `isValidBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (weighted average, see Purchasing), `tracksExpiry` (default false, see Inventory).
-- **Scale barcodes**: EAN-13 starting with `2` that encode PLU + weight or price (scale labels). Parsing lives in `parseScaleBarcode()` (`@app/utils`) with the format configured per store (`scaleBarcodeFormat`); the POS resolves them before looking up regular barcodes.
-- **Prices per store** are optional overrides (`store_prices`); without one, the catalog price applies.
+- `catalog_items` with `kind`: `product` (has stock, barcode, unit) or `service` (has `durationMinutes`, `bufferBeforeMinutes` and `bufferAfterMinutes`, `requiresDeposit`, no stock). The kind never changes; the unit may change until the first stock movement. Both have `price` (VAT included), `taxRate`, category, `active`. A service may have `price = null` ("a cotizar", e.g. a tattoo): the appointment must then have a quoted price before it can be completed (409 `PRICE_REQUIRED`). Products always have a price.
+- Products: `sku` (optional, unique per business, uppercase), `barcodes[]` (EAN-8, EAN-13, and UPC-A and UPC-E stored as EAN-13, check digit verified with `isValidBarcode()` / `normalizeBarcode()`; a product may have several), `unit` (`unit` | `kg` | `l`), `minStock`, `cost` (net per sales unit; typed by hand and optional until Purchasing recalculates it as a weighted average), `tracksExpiry` (default false, see Inventory), `restricted_sale` (column only, always false and not in the api until open decision 4 is settled). A scanned code that matches no barcode is also looked up as an exact `sku` (in-house codes). An EAN-13 starting with `2` is an ordinary code (no scale barcodes).
+- **Barcode entry**: typed, a scanner acting as a keyboard, or the **phone camera** with a wide reading area (one shared web component; the library is chosen in T2.6). The page sends `Permissions-Policy: camera=(self)`.
+- **Prices per store** are optional overrides (`store_prices`); without one, the catalog price applies. Every price change (catalog price, tax rate, cost, store price set or removed) is also written to `price_history`, insert-only, in the same transaction: it feeds the accounting export of phase 7; the audit log does not replace it.
+- **Who changes the catalog**: `owner` and `manager` whose membership covers every store; a `manager` limited to some stores only sets the prices of those stores. All roles see the catalog; `cost` is only sent to `owner`, `manager` and `stock`. These writes are **also open to an active cashier** with those roles (decided 2026-12-11, accepted risk): store prices only for the device's store.
+- **Photos**: at most one per item; without one the web shows a default image, never an empty space. A replaced or removed photo is deleted; a deactivated item keeps it. Items and categories are only deactivated, never deleted.
 - Promotions (percent, special price, "lleva 3 paga 2") are a later phase.
 
 ### Inventory
@@ -177,8 +181,8 @@ Ask before implementing anything that depends on these:
 
 1. **SII electronic documents** (boleta/factura electrónica): build our own integration or use a provider; until then, internal receipts only.
 2. **Offline POS**: whether sales must keep working without internet (queue in the browser, sync later). The idempotent `clientSaleId` is designed to allow it.
-3. **Additional taxes** (ILA, sugary drinks) on product prices and reports.
-4. **Alcohol sale rules** for botillerías (municipal hours, product flag `restrictedSale`).
+3. **Additional taxes** (ILA, sugary drinks) on product prices and reports. Phase 2 (2026-12-11): only IVA 19 % or exempt for now; decide before selling to botillerías (T4.0).
+4. **Alcohol sale rules** for botillerías (municipal hours). Phase 2 (2026-12-11) already creates `catalog_items.restricted_sale` (default false, unused, not in the api); the rules that use it are decided in T4.0.
 5. **Plans and billing** of the SaaS (which modules per plan).
 6. **Online payment gateway** (Transbank Webpay, Mercado Pago), e.g. to charge deposits in online booking. Not in scope: do not design tables for it yet.
 7. **Desktop POS app** (Electron: printer, scanner, cash drawer). Until decided, the POS is the web app.
@@ -298,7 +302,7 @@ Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add
 
 Web and api share the same origin (Caddy routes `/api/*`), so the session lives in cookies the browser JS never sees.
 
-- **Access token**: short-lived JWT (15 min) in cookie `erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`.
+- **Access token**: short-lived JWT (15 min) in cookie `__Host-erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`, no `Domain` (what the `__Host-` prefix requires, so a subdomain cannot set it).
 - **Refresh token**: opaque random value in cookie `erp_rt` — `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. Stored **hashed** in the `sessions` table and **rotated on every use**. Reusing an already-rotated token revokes the whole session family (theft detection). Logout and password change revoke sessions server-side.
 - **Never** put tokens in `localStorage`, response bodies or URLs.
 - **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.
@@ -306,7 +310,7 @@ Web and api share the same origin (Caddy routes `/api/*`), so the session lives 
 - **Passwords**: at least **15 characters**, no composition rules, checked against a list of common passwords. Hashed with **argon2id** (`argon2` package, native: approve it in `allowBuilds` and verify it loads in the Alpine image).
 - **Session lifetime**: a session ends after **7 days without use** and **30 days** at most. Logout, password change and deactivation cut access immediately, not when the access token expires.
 - **Invitations** are the only sign-up (see «Platform operator and onboarding») and verify the email. Invitation and password-reset tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
-- **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else. While a cashier is active, **the whole session has only that cashier's permissions**, in that business and store, until someone else enters their PIN (the person who signed in needs theirs too). A PIN has 4 to 6 digits, not all equal nor consecutive. After 5 failed attempts it stays locked until someone with `members.manage` resets it or its owner sets a new one signed in with their password.
+- **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else. While a cashier is active, **the whole session has only that cashier's permissions**, in that business and store, until someone else enters their PIN (the person who signed in needs theirs too). **Managing the business requires the account, never a PIN** (rule D5, tightened on 2026-12-03): with a cashier active, even an owner, invitations (create, resend, revoke), member changes (including resetting a PIN), the business, its stores and its modules can only be read (403 `ACCOUNT_REQUIRED`); to change them the person signs out and signs in with email and password. Those routes declare `account: true` in their policy, and `changeNeedsAccount()` (`@app/utils`) tells the web which actions to close. A new route that writes is closed to a PIN cashier unless it is a deliberate exception (`apps/api/test/account-routes.spec.ts`): switching cashier and the catalog writes (categories, items, photos, store prices; decided 2026-12-11) are the exceptions. Reading the team, invitations and audit log also requires the account (2026-12-09). A PIN has 4 to 6 digits, not all equal nor consecutive. After 5 failed attempts it stays locked until someone with `members.manage`, signed in with their account, resets it or its owner sets a new one signed in with their password.
 - Login, invitation, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
 
 ### Bootstrap
@@ -320,7 +324,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 ### Route registration
 
 - Controllers register Express routes under `/api` through `http/routes.ts`. Declare tenant, store, role and module requirements in each route policy and validate inputs with DTOs using `class-validator` and `class-transformer`.
-- Requests pass through rate limits, origin checks and session checks in that order. Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
+- Requests pass through origin and content-type checks (state-changing methods only), rate limits and session checks in that order, so a request rejected by the first ones is never counted and another site cannot spend the limits of a shared IP. Request bodies are JSON, except routes declared as image (`body: 'image'`: raw JPEG, PNG or WebP, checked before the body is read). Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
 - Return errors with a stable code and a Spanish message via `apiError()`. The HTTP error handler normalizes responses to `{ statusCode, code, message, details? }`. Clients branch on the code.
 - Validate environment variables at startup. `GET /api/health` returns 200 when PostgreSQL and Valkey are reachable.
 
@@ -331,6 +335,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 - Public pages (home, online booking) render on the server. Back office, POS and agenda screens render on the client. See `apps/web/AGENTS.md` for route conventions.
 - **UI**: Tailwind CSS v4 + shadcn/ui (`components/ui/*`, added with the shadcn CLI). Theme tokens in `app/styles/globals.css`; change the brand by editing `--primary` and `--ring`. System font. Light mode only for now.
 - **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
+- **Item and logo images**: without one, show a local default image (never an empty space).
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
 - **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on `/auth/login`, `/auth/logout`, `/auth/refresh`, invitation or password-reset routes (`/auth/me` and `/auth/password` do refresh). Show the api's `message` to users; branch on `code`.
 - **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
@@ -399,9 +404,9 @@ workers ──(@socket.io/redis-emitter)─────────────�
 ## File storage — Garage (S3-compatible)
 
 - `S3Client` with `endpoint` from `S3_ENDPOINT`, `region` matching `garage.toml`, `forcePathStyle: true`.
-- Two buckets: `S3_BUCKET` (**private**: receipts, cash-close and report PDFs, served with presigned URLs) and `S3_MEDIA_BUCKET` (**public read** through Garage's website endpoint at `media.<domain>`: product photos, business logos).
+- Two buckets: `S3_BUCKET` (**private**: receipts, cash-close and report PDFs, served with presigned URLs) and `S3_MEDIA_BUCKET` (**public read** through Garage's website endpoint at `media.<domain>`: product photos and the business logo, both from phase 2). The api has its own Garage key, limited to the media bucket.
 - **Images are uploaded through the api, never directly to Garage**: max 8 MB, re-encoded with sharp to WebP variants (strips EXIF, validates the real bytes, limits pixels). Every upload gets a new random key, so objects are immutable and cached for a year.
-- Key prefixes are tenant-scoped: `businesses/<businessId>/...`. Store object keys in PostgreSQL; the API builds URLs from `MEDIA_PUBLIC_URL`.
+- Key prefixes are tenant-scoped: `businesses/<businessId>/...`. Store object keys in PostgreSQL; the API builds URLs with `mediaOrigin(APP_URL)` (`@app/utils`, the same rule as the web CSP). `MEDIA_PUBLIC_URL` is only a development override.
 - Garage's metadata engine is **SQLite**; never change `db_engine` on a volume that has data. Garage objects have no backup yet.
 
 ---
@@ -483,8 +488,8 @@ All variables are documented in `.env.example`. The lists below are the target: 
 # api
 NODE_ENV, DATABASE_URL (erp_app), DATABASE_URL_PLATFORM (erp_platform), VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
 SALE_TOKEN_SECRET / BOOKING_TOKEN_SECRET (HMAC for public receipt and booking links),
-S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_MEDIA_BUCKET, MEDIA_PUBLIC_URL,
-LEGAL_CONTACT_EMAIL
+S3_ENDPOINT, S3_REGION, S3_MEDIA_BUCKET, S3_MEDIA_ACCESS_KEY_ID, S3_MEDIA_SECRET_ACCESS_KEY (key limited to the media bucket),
+MEDIA_PUBLIC_URL (development only), LEGAL_CONTACT_EMAIL
 
 # migrate (one-off)
 DATABASE_URL_MIGRATIONS (erp_owner)
@@ -524,6 +529,7 @@ pnpm infra:down          # keeps volumes
 # Quality
 pnpm build && pnpm typecheck
 pnpm lint
+pnpm audit:prod          # production dependencies against known advisories (sends the list to the npm registry); fails from moderate up, see CONTRIBUTING.md
 pnpm test                # unit
 pnpm test:int            # integration (Testcontainers — Docker must be running)
 pnpm test:e2e            # api end-to-end (Testcontainers + Supertest)
@@ -573,7 +579,7 @@ The goal: **anything that passes the release gate locally can be deployed to the
 | ----- | ----- |
 | 0 | Monorepo, Docker Compose, CI, health checks, smoke test |
 | 1 | Auth, platform operator (creates businesses), invitations, stores, members and roles, module switches, row-level security, audit log |
-| 2 | Catalog (products, services, categories, barcodes, photos) |
+| 2 | Catalog (products, services, categories, barcodes typed, scanned or read with the phone camera, store prices, price history, photos) and the business logo |
 | 3 | Inventory (stock per store, movements, counts, waste, low-stock alerts) |
 | 4 | Cash register / POS (registers, sessions, sales, payments, discounts with authorization, cash rounding, voids and returns, cash close, internal receipt) and customer credit (basic customers, account ledger, account payments) |
 | 5 | Purchasing (suppliers, stock receipts with expiry date per line, average cost) and transfers between stores |
@@ -589,6 +595,7 @@ Keep `docs/PRODUCT.md` and this table in sync when a phase starts or ends.
 ## Pre-deploy checklist
 
 - [ ] `pnpm test`, `pnpm test:int` and `pnpm test:e2e` pass
+- [ ] `pnpm audit:prod` passes and every entry of `infra/audit-ignore.json` is still justified
 - [ ] `pnpm stack:up` + `pnpm smoke` pass locally with the exact image tag to deploy
 - [ ] `.env` on the VPS matches `.env.example`
 - [ ] DNS for `<domain>`, `s3.<domain>` and `media.<domain>` points to the VPS

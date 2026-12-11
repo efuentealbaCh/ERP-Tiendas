@@ -63,6 +63,10 @@ La sesión queda abierta con la cuenta de quien la inició (por ejemplo, la due�
 
 **Consecuencia de A:** un cajero nunca hereda los permisos de quien abrió la sesión. Con B, cualquiera frente a la caja podría entrar a «Equipo» o «Ajustes» con los permisos de la dueña.
 
+**Ajuste aprobado el 2026-12-03:** con un cajero activo, **aunque sea la dueña**, la gestión del negocio solo se consulta. Invitar (y reenviar o revocar invitaciones), cambiar miembros (incluido restablecer un PIN) y editar el negocio, sus locales y módulos exigen la cuenta (403 `ACCOUNT_REQUIRED`). Antes, quien conociera el PIN de una dueña podía crearse una cuenta de dueño con clave propia. **Consecuencia:** para gestionar desde la caja hay que cerrar sesión e ingresar con correo y clave.
+
+**Ampliado el 2026-12-09:** con un cajero activo tampoco se **leen** el equipo (`GET /members`), las invitaciones (`GET /invitations`) y la auditoría (`GET /audit`): muestran correos y datos de personas, y quien conozca un PIN no debe verlos (403 `ACCOUNT_REQUIRED`). El negocio y los locales siguen consultables. La web muestra un aviso en `/equipo` y `/auditoria`.
+
 ### D6. PIN: formato y bloqueo
 
 PIN de **4 a 6 dígitos**, sin repetidos (`1111`) ni seguidos (`1234`). Tras **5 intentos fallidos** **[Decidido]**:
@@ -529,12 +533,14 @@ Las cuatro pruebas de `CLAUDE.md` (T1.2) corren como `erp_app` contra PostgreSQL
 
 | Cookie | Contenido | Atributos |
 | --- | --- | --- |
-| `erp_at` | JWT HS256 (`JWT_ACCESS_SECRET`, ≥ 32 caracteres), 15 min. Claims: `sub` (usuario), `sid` (sesión), `iat`, `exp`. El algoritmo se fija al verificar | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900` **[Decidido]** |
+| `__Host-erp_at` | JWT HS256 (`JWT_ACCESS_SECRET`, ≥ 32 caracteres), 15 min. Claims: `sub` (usuario), `sid` (sesión), `iat`, `exp`. El algoritmo se fija al verificar | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900`, sin `Domain` **[Decidido]** |
 | `erp_rt` | Token opaco de 32 bytes en base64url; en la base solo su SHA-256 | `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` **[Decidido]**; `Max-Age` hasta el vencimiento absoluto |
 
 - **El token de acceso no lleva roles ni negocios [Propuesto].** En cada solicitud con sesión la api lee la fila de `sessions` (una consulta por clave primaria, junto a `users.active`): si está revocada, vencida o la persona está desactivada, responde 401 `UNAUTHENTICATED`. Así cerrar sesión, cambiar la clave o desactivar a alguien corta el acceso **al instante**, no a los 15 minutos. Los roles se leen en cada solicitud de negocio (sección 8).
 - Duraciones: acceso 15 min **[Decidido]**; renovación según **D4** (recomendado: 7 días sin uso, 30 días máximo).
-- `Secure` también en desarrollo: Chrome y Firefox aceptan cookies `Secure` en `http://localhost` **[Sin verificar en Safari; T1.5]**.
+- `Secure` también en desarrollo: Chrome 158, Edge 158, Chromium 159 y Firefox 159 (Playwright) aceptan estas dos cookies, con el prefijo incluido, en `http://localhost` y `http://127.0.0.1` **[Verificado, 2026-12-03]**. El WebKit 27.2 de Playwright en Windows no guarda ninguna cookie `Secure` por HTTP (tampoco con los nombres anteriores) y sí las guarda por HTTPS: ahí solo se puede ingresar con el stack local. **[Sin verificar en Safari]**.
+- **Prefijo `__Host-` [Aprobado el 2026-12-03]:** el navegador solo acepta la cookie de acceso con `Secure`, `Path=/` y sin `Domain`, así que un subdominio (por ejemplo, `media.`) no puede fijarla. `erp_rt` no puede llevarlo porque su `Path` es `/api/auth`: un subdominio todavía podría fijar una cookie con ese nombre (ver «Hallazgos abiertos»).
+- **Al desplegar el cambio de nombre:** la api deja de leer `erp_at`. La primera solicitud de cada sesión abierta responde 401 `UNAUTHENTICATED` y la web la renueva sola con `erp_rt`; nadie vuelve a escribir su clave, y la sesión conserva su id, sus vencimientos y su cajero activo. Un cliente que solo tenga la cookie de acceso, sin `erp_rt`, tiene que ingresar de nuevo. La cookie `erp_at` que quede no se borra: vence sola en 15 minutos como máximo. Volver a la versión anterior produce la misma renovación.
 
 ### 6.2 Ingreso, renovación y cierre
 
@@ -584,8 +590,8 @@ Si Valkey no responde: las rutas de `/api/auth` y de PIN fallan cerradas (503 `S
 
 Como las secciones 6 y 8. Precisiones y diferencias:
 
-- **Orden en cada solicitud:** `X-Request-Id`, límite por IP, `Origin` y tipo, sesión, plataforma o `account`, límite por persona, lectura del cuerpo, límite por correo y controlador. El cuerpo ya no se lee para toda la aplicación: lo lee cada ruta que cambia algo, después de los controles. El límite por correo necesita el cuerpo, así que va al final.
-- **Límites:** `password` aplica además el límite general por IP (300 por minuto), que frena a quien no tiene sesión. Cada intento cuenta, también los correctos. El contador tiene un plazo propio de 1 s; con Valkey congelado `/api/health` tarda hasta 3 s (el healthcheck de Compose admite 5). Solo están definidos los límites que ya tienen ruta.
+- **Orden en cada solicitud:** `X-Request-Id`, `Origin` y tipo, límite por IP (cambio **aprobado el 2026-12-03**; antes el límite iba primero), sesión, plataforma o `account`, límite por persona, lectura del cuerpo, límite por correo y controlador. El cuerpo ya no se lee para toda la aplicación: lo lee cada ruta que cambia algo, después de los controles. El límite por correo necesita el cuerpo, así que va al final.
+- **Límites:** `password` aplica además el límite general por IP (300 por minuto), que frena a quien no tiene sesión. Cada intento cuenta, también los correctos, salvo los que se rechazan por `Origin` o tipo de contenido: esos responden 403 o 415 sin tocar ningún contador, aunque la IP ya esté bloqueada o Valkey no responda. Así otro sitio abierto en un local no puede agotar el límite de ingreso de esa IP. El contador tiene un plazo propio de 1 s; con Valkey congelado `/api/health` tarda hasta 3 s (el healthcheck de Compose admite 5). Solo están definidos los límites que ya tienen ruta.
 - **Fallo cerrado:** lo decide el prefijo `/auth/`, así que también `logout` y `me` responden 503 sin Valkey. Mientras tanto no se puede cerrar la sesión desde la web. `/api/health` queda sin límite en esa caída; su aviso y el del contador se escriben a lo más una vez por minuto.
 - **Tipo de contenido:** una solicitud sin cuerpo y sin `Content-Type` es válida (`refresh` y `logout`).
 - **Renovación:** en vez de `SELECT … FOR UPDATE` del token, bloquea la fila de la sesión y marca el token con `UPDATE … WHERE used_at IS NULL`. Todo bloquea primero la sesión, para que la renovación y el cambio de clave no se traben entre sí. Una cuenta que se encuentra desactivada al renovar revoca su sesión (`user_deactivated`). `erp_platform` no tiene permisos sobre `sessions`: quien implemente la desactivación de cuentas decide cómo revocarlas en el momento (hoy el acceso se corta igual en la siguiente solicitud).
@@ -630,9 +636,9 @@ Como las secciones 6 y 8. Precisiones y diferencias:
 ### 7.4 PIN y cambio de cajero (T1.10)
 
 - **Fijar el PIN propio** (`PUT …/stores/:storeId/pin`): lo hace cada persona desde su propia sesión, con su clave (403 `CURRENT_PASSWORD_INVALID`); no se permite con un cajero activo (403 `ACCOUNT_REQUIRED`). Formato según D6 (400 `WEAK_PIN`). Hash argon2id. Reinicia los intentos. Auditoría `member_pin.set`.
-- **Restablecer el PIN de otra persona** (`DELETE …/members/:membershipId/pin`, quien tenga `members.manage` en ese local): borra la fila; la persona debe fijar uno nuevo. `member_pin.reset`.
+- **Restablecer el PIN de otra persona** (`DELETE …/members/:membershipId/pin`, quien tenga `members.manage` en ese local, con su cuenta: no con un cajero activo): borra la fila; la persona debe fijar uno nuevo. `member_pin.reset`.
 - **Cambiar de cajero** (`POST …/stores/:storeId/cashier {membershipId, pin}`): la membresía debe estar activa, tener acceso al local y un PIN ahí (409 `PIN_NOT_SET`). En una transacción: `SELECT … FROM member_pins … FOR UPDATE`; bloqueado → 423 `PIN_LOCKED`; incorrecto → suma un intento y responde 403 `INVALID_PIN` con `details.attemptsLeft`; al quinto fallo fija `locked_at` y registra `member_pin.locked` (el actor es la persona que abrió la sesión). Correcto → intentos a 0 y la sesión guarda el cajero activo. El bloqueo de fila impide que dos intentos simultáneos se salten el conteo.
-- **Efecto en la sesión (D5-A):** mientras hay cajero activo, la identidad efectiva es la del cajero, solo para ese negocio y ese local. Otras rutas de negocio o de local → 404; rutas de plataforma → 404; acciones de la cuenta (cambiar la clave, fijar el PIN propio) → 403 `ACCOUNT_REQUIRED`. Si el cajero deja de ser válido (membresía desactivada, sin acceso al local, local inactivo), las rutas del negocio responden 403 `CASHIER_SWITCH_REQUIRED` hasta que alguien entre con su PIN; **nunca** se vuelve sola a los permisos de quien abrió la sesión.
+- **Efecto en la sesión (D5-A):** mientras hay cajero activo, la identidad efectiva es la del cajero, solo para ese negocio y ese local. Otras rutas de negocio o de local → 404; rutas de plataforma → 404; acciones de la cuenta (cambiar la clave, fijar el PIN propio) y los cambios de gestión del negocio (invitaciones, miembros, PIN ajenos, negocio, locales y módulos) → 403 `ACCOUNT_REQUIRED`; consultarlos sigue según el rol del cajero. Si el cajero deja de ser válido (membresía desactivada, sin acceso al local, local inactivo), las rutas del negocio responden 403 `CASHIER_SWITCH_REQUIRED` hasta que alguien entre con su PIN; **nunca** se vuelve sola a los permisos de quien abrió la sesión.
 - El PIN no reemplaza la clave para nada más **[Decidido]**. Desde la fase 4 se usará además para autorizar descuentos y devoluciones, con la misma verificación y el mismo bloqueo.
 
 ### 7.5 Miembros (T1.9)
@@ -707,8 +713,8 @@ type RoutePolicy =
 Orden en cada solicitud:
 
 1. `request_id` nuevo (también en la respuesta, `X-Request-Id`) y log con él.
-2. Límite de solicitudes.
-3. `Origin` (métodos que cambian algo) y tipo `application/json`.
+2. `Origin` y tipo `application/json` (métodos que cambian algo). Lo que se rechaza aquí no cuenta para ningún límite.
+3. Límite de solicitudes por IP (los de persona, sesión y negocio se aplican cuando ya se conocen).
 4. Sesión: JWT válido y fila de `sessions` vigente → si no, 401 `UNAUTHENTICATED`.
 5. Plataforma o negocio:
    - `:businessId` con forma de UUID (si no, 404); con cajero activo debe ser su negocio (si no, 404).
@@ -731,7 +737,7 @@ Como las secciones 7.6, 8, 9.3 y 10. Precisiones y diferencias:
 - **Sin cambios:** guardar los mismos valores no sube la revisión ni registra nada (la revisión se comprueba igual). Una edición de local que además lo activa o desactiva queda como **una** entrada, `store.reactivated` o `store.deactivated`, con todos los campos cambiados.
 - **Zona horaria:** solo nombres `Región/Ciudad` o `UTC`; se rechazan desfases y siglas. Se corrigen las mayúsculas y un alias válido se guarda como se escribió.
 - **Módulo desconocido** en la ruta: 404 `NOT_FOUND`.
-- **Cajero activo (D5-A):** la sesión trae el cajero (`SessionIdentity.acting`). Su alcance es solo el local del dispositivo, también si es dueño: `GET /stores` muestra ese local y la auditoría, solo sus entradas. Las rutas de nivel de negocio siguen disponibles según su rol. Si deja de ser válido (membresía, cuenta, acceso o local), toda ruta del negocio responde 403 `CASHIER_SWITCH_REQUIRED`.
+- **Cajero activo (D5-A):** la sesión trae el cajero (`SessionIdentity.acting`). Su alcance es solo el local del dispositivo, también si es dueño: `GET /stores` muestra ese local y la auditoría, solo sus entradas. Las rutas de nivel de negocio se consultan según su rol; desde el 2026-12-03 sus cambios exigen la cuenta (D5). Si deja de ser válido (membresía, cuenta, acceso o local), toda ruta del negocio responde 403 `CASHIER_SWITCH_REQUIRED`.
 - **Auditoría:** `from` y `to` usan los días de `America/Santiago`; filtros o cursor inválidos dan 400 `VALIDATION_FAILED` (el contrato no tiene `INVALID_DATE`) y no se rechazan fechas futuras. El cursor conserva los microsegundos. Filtrar por un local ajeno a la persona da una página vacía.
 - **Pendientes que quedaron para T1.10:** resueltos en la sección 8.2.
 
@@ -753,10 +759,10 @@ Como las secciones 7.4, 7.5, 9.3 y 10. Sin migraciones ni cambios en los contrat
 - **`/auth/me`:** `user` es quien abrió la sesión (así lo define el contrato), con `isPlatformAdmin: false`. `memberships` trae solo el negocio del dispositivo, con la membresía, los roles y el local del cajero. Si el cajero no sirve: `valid: false`, sin roles y `memberships: []`. Si quien abrió la sesión ya no es miembro, tampoco va el nombre del cajero (`''`).
 - **Anular el cajero al desactivar:** no se vacían las columnas `acting_*` (la sesión volvería a los permisos de quien la abrió). Se marca `acting_since = 'epoch'`, en la misma transacción: ese cajero no vuelve a servir sin otro PIN, aunque se reactive la membresía. Su `since` sale como `1970-01-01T00:00:00.000Z`. Perder el acceso al local invalida al cajero solo mientras dure: si se le devuelve, vuelve a servir.
 - **PIN y membresías:** desactivar no borra los PIN; al reactivar a la persona (o al aceptar una invitación nueva) siguen valiendo.
-- **Administrador limitado a locales:** ve a quienes llegan a alguno de sus locales y a todos los dueños (de cada persona, solo los PIN de sus locales). **Solo cambia** a quien no sale de sus locales: a quien además llega a otros, o a todos, lo ve pero responde 403 `FORBIDDEN_ROLE`, porque sus roles valen también allá. A quien no ve, 404 `MEMBER_NOT_FOUND`; darle todos los locales, 403; un local ajeno, 404 `STORE_NOT_FOUND`. Las mismas reglas valen para un dueño limitado, y para el cajero dueño, que queda limitado al local del dispositivo.
+- **Administrador limitado a locales:** ve a quienes llegan a alguno de sus locales y a todos los dueños (de cada persona, solo los PIN de sus locales). **Solo cambia** a quien no sale de sus locales: a quien además llega a otros, o a todos, lo ve pero responde 403 `FORBIDDEN_ROLE`, porque sus roles valen también allá. A quien no ve, 404 `MEMBER_NOT_FOUND`; darle todos los locales, 403; un local ajeno, 404 `STORE_NOT_FOUND`. Las mismas reglas valen para un dueño limitado. El cajero dueño, limitado al local del dispositivo, solo consulta: cambiar el equipo exige la cuenta (D5, 2026-12-03).
 - **Orden de los errores al cambiar un miembro:** `MEMBER_SELF_CHANGE` (aunque no cambie nada), `MEMBER_NOT_FOUND`, `FORBIDDEN_ROLE`, `MEMBER_CHANGED`. Guardar lo mismo no sube la revisión ni registra nada. Un cambio de estado que además cambia roles queda como **una** entrada, `member.deactivated` o `member.reactivated`.
 - **`LAST_OWNER`:** cuenta dueños con membresía **y cuenta** activas, después del cambio y con el negocio bloqueado. Como nadie cambia su propia membresía y el acceso se vuelve a comprobar bajo el bloqueo, dos dueños que se quitan a la vez terminan con un 200 y un 403 o 404; `LAST_OWNER` queda para cuando quien pide deja de poder entrar (su cuenta se desactiva mientras tanto).
-- **Restablecer un PIN:** un administrador no restablece el de un dueño (403). Sin PIN responde 204 sin registrar. Restablecer el propio se permite a quien tiene `members.manage`.
+- **Restablecer un PIN:** un administrador no restablece el de un dueño (403). Sin PIN responde 204 sin registrar. Restablecer el propio se permite a quien tiene `members.manage`, con su cuenta.
 - **Cambio de cajero:** el quinto fallo ya responde 423 `PIN_LOCKED`. Una membresía inactiva, sin acceso al local o con la cuenta desactivada responde 404 `MEMBER_NOT_FOUND`. Un cambio correcto queda en el log (ids), no en la auditoría. `member_pin.reset` y `member_pin.set` guardan `membershipId` y `storeId` en `after`. El argon2 del intento corre con el negocio bloqueado.
 - **Regla del PIN:** `checkPin()` en `@app/utils`, también para la web. «Seguidos» incluye la vuelta (`7890`, `0987`).
 - **Límites:** `pin` (5 por 15 min por persona) y `cashier` (20 por 15 min por sesión), además del general por IP. `GET …/cashiers` y el restablecimiento usan solo el general y siguen atendiendo sin Valkey: no prueban ningún PIN.
@@ -765,7 +771,7 @@ Como las secciones 7.4, 7.5, 9.3 y 10. Sin migraciones ni cambios en los contrat
 
 ## 9. Contratos de la api
 
-Todas bajo `/api`. Tipos en `@app/types`. Errores comunes a todas: `INVALID_JSON`, `VALIDATION_FAILED`, `UNSUPPORTED_MEDIA_TYPE`, `PAYLOAD_TOO_LARGE`, `ORIGIN_NOT_ALLOWED`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`, `SERVICE_UNAVAILABLE`; con sesión, además `UNAUTHENTICATED`; en rutas de negocio, `BUSINESS_NOT_FOUND`, `BUSINESS_SUSPENDED` (escrituras), `FORBIDDEN_ROLE` y `CASHIER_SWITCH_REQUIRED`.
+Todas bajo `/api`. Tipos en `@app/types`. Errores comunes a todas: `INVALID_JSON`, `VALIDATION_FAILED`, `UNSUPPORTED_MEDIA_TYPE`, `PAYLOAD_TOO_LARGE`, `ORIGIN_NOT_ALLOWED`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`, `SERVICE_UNAVAILABLE`; con sesión, además `UNAUTHENTICATED`; en rutas de negocio, `BUSINESS_NOT_FOUND`, `BUSINESS_SUSPENDED` (escrituras), `FORBIDDEN_ROLE` y `CASHIER_SWITCH_REQUIRED`; en las que dicen `account`, `ACCOUNT_REQUIRED` con un cajero activo.
 
 ### 9.1 Acceso
 
@@ -798,19 +804,19 @@ Todas bajo `/api`. Tipos en `@app/types`. Errores comunes a todas: `INVALID_JSON
 | Método y ruta | Acción / opciones | Entrada → salida | Errores propios |
 | --- | --- | --- | --- |
 | `GET` (sin sufijo) | cualquier miembro | → 200 `BusinessDto` | — |
-| `PATCH` (sin sufijo) | `settings.manage` | `UpdateBusinessRequest` → 200 `BusinessDto` | `BUSINESS_CHANGED`, `INVALID_RUT` |
-| `PUT /modules/:module` | `settings.manage` | `SetModuleRequest` → 200 `BusinessModuleDto` | — |
+| `PATCH` (sin sufijo) | `settings.manage`, `account` | `UpdateBusinessRequest` → 200 `BusinessDto` | `BUSINESS_CHANGED`, `INVALID_RUT` |
+| `PUT /modules/:module` | `settings.manage`, `account` | `SetModuleRequest` → 200 `BusinessModuleDto` | — |
 | `GET /stores` | cualquier miembro | → 200 `StoreDto[]` (solo los de sus locales; el dueño ve también los inactivos) | — |
-| `POST /stores` | `settings.manage` | `CreateStoreRequest` → 201 `StoreDto` | `STORE_NAME_TAKEN`, `INVALID_TIMEZONE` |
-| `PATCH /stores/:storeId` | `settings.manage`, `store` | `UpdateStoreRequest` → 200 `StoreDto` | `STORE_CHANGED`, `STORE_NAME_TAKEN`, `INVALID_TIMEZONE`, `LAST_STORE` |
+| `POST /stores` | `settings.manage`, `account` | `CreateStoreRequest` → 201 `StoreDto` | `STORE_NAME_TAKEN`, `INVALID_TIMEZONE` |
+| `PATCH /stores/:storeId` | `settings.manage`, `store`, `account` | `UpdateStoreRequest` → 200 `StoreDto` | `STORE_CHANGED`, `STORE_NAME_TAKEN`, `INVALID_TIMEZONE`, `LAST_STORE` |
 | `GET /members` | `members.manage` | → 200 `MemberDto[]` | — |
-| `PATCH /members/:membershipId` | `members.manage` | `UpdateMemberRequest` → 200 `MemberDto` | `MEMBER_NOT_FOUND`, `MEMBER_CHANGED`, `MEMBER_SELF_CHANGE`, `LAST_OWNER` |
+| `PATCH /members/:membershipId` | `members.manage`, `account` | `UpdateMemberRequest` → 200 `MemberDto` | `MEMBER_NOT_FOUND`, `MEMBER_CHANGED`, `MEMBER_SELF_CHANGE`, `LAST_OWNER` |
 | `GET /invitations` | `members.manage` | → 200 `InvitationDto[]` (abiertas) | — |
-| `POST /invitations` | `members.manage` | `CreateInvitationRequest` → 201 `InvitationSentResponse` | `ALREADY_MEMBER`, `INVITATION_PENDING`, `STORE_NOT_FOUND` |
-| `POST /invitations/:invitationId/resend` | `members.manage` | — → 200 `InvitationSentResponse` | `INVITATION_NOT_FOUND`, `INVITATION_UNAVAILABLE` |
-| `POST /invitations/:invitationId/revoke` | `members.manage` | — → 204 | `INVITATION_NOT_FOUND`, `INVITATION_UNAVAILABLE` |
+| `POST /invitations` | `members.manage`, `account` | `CreateInvitationRequest` → 201 `InvitationSentResponse` | `ALREADY_MEMBER`, `INVITATION_PENDING`, `STORE_NOT_FOUND` |
+| `POST /invitations/:invitationId/resend` | `members.manage`, `account` | — → 200 `InvitationSentResponse` | `INVITATION_NOT_FOUND`, `INVITATION_UNAVAILABLE` |
+| `POST /invitations/:invitationId/revoke` | `members.manage`, `account` | — → 204 | `INVITATION_NOT_FOUND`, `INVITATION_UNAVAILABLE` |
 | `PUT /stores/:storeId/pin` | cualquier miembro, `store`, `account` | `SetPinRequest` → 204 | `CURRENT_PASSWORD_INVALID`, `WEAK_PIN`, `ACCOUNT_REQUIRED` |
-| `DELETE /stores/:storeId/members/:membershipId/pin` | `members.manage`, `store` | — → 204 | `MEMBER_NOT_FOUND` |
+| `DELETE /stores/:storeId/members/:membershipId/pin` | `members.manage`, `store`, `account` | — → 204 | `MEMBER_NOT_FOUND` |
 | `GET /stores/:storeId/cashiers` | cualquier miembro, `store` | → 200 `CashierCandidate[]` | — |
 | `POST /stores/:storeId/cashier` | cualquier miembro, `store` | `SwitchCashierRequest` → 200 `SwitchCashierResponse` | `MEMBER_NOT_FOUND`, `PIN_NOT_SET`, `INVALID_PIN`, `PIN_LOCKED` |
 | `GET /audit` | `audit.view` | `AuditQuery` → 200 `Page<AuditEntryDto>` | — |
@@ -865,6 +871,8 @@ Lectura: el dueño ve todo el negocio, incluidas las acciones de la plataforma s
 
 ## 12. Pantallas (T1.12)
 
+Con un cajero activo (D5), `/equipo` y `/ajustes` se pueden consultar y avisan que cambiar algo exige ingresar con la cuenta: «Invitar persona», los datos del negocio, los locales y los módulos quedan deshabilitados, y no se ofrecen editar, desactivar, reenviar, revocar ni restablecer un PIN.
+
 | Pantalla | Qué se conecta |
 | --- | --- |
 | `lib/api.ts`, `AuthProvider`, `lib/safe-next.ts` | Cliente con `ApiError` tipado, renovación con un solo vuelo entre pestañas (Web Locks), `/api/auth/me`, redirección a `/ingresar?next=…` |
@@ -915,7 +923,7 @@ Dependencias nuevas que hay que aprobar en su tarea (ninguna se agrega en T1.0):
 | Un PIN de 4 dígitos se descifra fácil si se filtra la base | El bloqueo en línea es la protección real; los PIN no protegen nada fuera de la caja |
 | Enlaces vigentes en Valkey | Valkey sin puertos publicados y con clave; enlaces de 24 h; completados borrados a la hora |
 | Cookie `Secure` en `http://localhost` con Safari | Probar en T1.5; si falla, desarrollar con Chrome o Firefox o con el stack local en HTTPS |
-| Cambiar de cajero deja la sesión con permisos de cajero: la dueña necesita PIN para volver | Es lo buscado (D5); la dueña también puede cerrar sesión y entrar con su clave |
+| Cambiar de cajero deja la sesión con permisos de cajero: la dueña necesita PIN para volver, y para gestionar el negocio, su cuenta | Es lo buscado (D5): con PIN la dueña consulta; para cambiar el equipo o los ajustes cierra sesión y entra con su clave |
 | El operador ve el correo y el nombre del dueño | Necesario para dar soporte; no ve nada más |
 
 ---

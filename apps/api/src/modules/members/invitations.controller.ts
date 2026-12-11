@@ -16,6 +16,8 @@ import type { InvitationsService } from './invitations.service';
 
 const BASE = '/businesses/:businessId/invitations' as const;
 const MANAGE = { action: 'members.manage' } as const;
+/** Cambiar algo exige la cuenta, no un cajero con PIN (D5). */
+const CHANGE = { ...MANAGE, account: true } as const;
 
 export function invitationRoutes(
   invitations: InvitationsService,
@@ -25,7 +27,7 @@ export function invitationRoutes(
     {
       method: 'get',
       path: BASE,
-      policy: { business: MANAGE },
+      policy: { business: CHANGE },
       handler: async (_request, response, context) => {
         response.status(200).json(await invitations.list(businessOf(context)));
       },
@@ -33,7 +35,7 @@ export function invitationRoutes(
     {
       method: 'post',
       path: BASE,
-      policy: { business: MANAGE, limit: 'invitations' },
+      policy: { business: CHANGE, limit: 'invitations' },
       handler: async (request, response, context) => {
         const body = parseBody(CreateInvitationDto, request.body);
         response
@@ -50,7 +52,7 @@ export function invitationRoutes(
     {
       method: 'post',
       path: `${BASE}/:invitationId/resend`,
-      policy: { business: MANAGE, limit: 'invitations' },
+      policy: { business: CHANGE, limit: 'invitations' },
       handler: async (request, response, context) => {
         response
           .status(200)
@@ -66,7 +68,7 @@ export function invitationRoutes(
     {
       method: 'post',
       path: `${BASE}/:invitationId/revoke`,
-      policy: { business: MANAGE },
+      policy: { business: CHANGE },
       handler: async (request, response, context) => {
         await invitations.revoke(
           businessOf(context),

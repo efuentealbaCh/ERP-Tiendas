@@ -28,7 +28,7 @@ Antes de usuarios reales. Cada punto va en la tarea indicada.
 - [x] (T1.12) **No publicar en un dominio público la web actual:** el ingreso de la plantilla acepta cualquier contraseña. Definir también una política CSP. Resuelto en T1.12 (ingreso real y CSP con nonce).
 - [x] (T1.14) Red `backend` interna más una red de salida solo para los workers; superusuario de PostgreSQL solo por socket local. Resuelto con la red `egress` y con `infra/postgres/pg_hba.conf` (se carga con `hba_file`, así que vale también para volúmenes ya creados; por TCP solo entran los tres roles de la aplicación, con clave). El humo comprueba ambas cosas. La api, la web, Garage y Caddy conservan salida a internet por `edge`.
 - [ ] (Antes del primer despliegue) Respaldos cifrados y autenticados fuera del VPS. `pg_restore` corre como superusuario: restaurar **solo** copias de confianza. Los archivos de Garage no se respaldan.
-- [ ] (Antes del primer despliegue) Auditoría de dependencias en CI y despliegue de imágenes por digest.
+- [ ] (Antes del primer despliegue) Auditoría de dependencias en CI (hecha en `chore/dependency-audit-ci`, 2026-12-03) y despliegue de imágenes por digest (pendiente).
 
 ## Hallazgos abiertos de las revisiones (2026-11-30)
 
@@ -36,14 +36,15 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 
 **Por decidir (cambian una regla aprobada):**
 
-- [ ] Con un cajero activo se puede invitar (también dueños), cambiar miembros y editar el negocio, sus locales y módulos. Así, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia, aunque el PIN «no reemplaza la clave». Propuesta: exigir la cuenta (`account: true`) en esas rutas.
-- [ ] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes.
+- [x] Con un cajero activo se puede invitar (también dueños), cambiar miembros y editar el negocio, sus locales y módulos. Así, quien conozca el PIN de un dueño puede crearse una cuenta de dueño con clave propia, aunque el PIN «no reemplaza la clave». Aprobado el 2026-12-03 y resuelto en `fix/account-required-management`: esas rutas, y restablecer un PIN ajeno, exigen la cuenta (`account: true`); la web las deja solo para consultar. Las invitaciones que se hayan creado antes así siguen valiendo: revisarlas en «Equipo» y en la auditoría.
+- [x] El contador por IP sube antes de comprobar `Origin`: otro sitio abierto en un local puede agotar el límite de ingreso de esa IP. Propuesta: comprobar `Origin` y el tipo de contenido antes. Aprobado el 2026-12-03 y resuelto en `fix/origin-before-rate-limit` (sección 6.6 del diseño).
 - [ ] El límite de ingreso por correo es global y cuenta también los ingresos correctos: quien conozca un correo puede impedir que su dueño entre. Propuesta: contar los fallos por correo e IP, con un tope global más alto.
-- [ ] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`).
+- [x] Cookie de acceso con prefijo `__Host-` (cambia el nombre `erp_at`). Aprobado el 2026-12-03 y resuelto en `fix/host-prefix-cookie`: la cookie es `__Host-erp_at`; las sesiones abiertas se renuevan solas (sección 6.1 del diseño). Safari sigue sin verificar.
 - [ ] Operador que invita como dueño a quien ya es miembro con otro rol: la invitación no se puede aceptar.
 
 **Para más adelante:**
 
+- [ ] La cookie de renovación `erp_rt` no admite `__Host-` (su `Path` es `/api/auth`): quien controle un subdominio podría fijar una propia con un `Path` más largo y, al vencer el acceso, dejar a la persona dentro de la sesión de quien la fijó (deducido de las reglas de cookies, sin probar). Opciones: rechazar solicitudes con `erp_rt` repetida, o pasarla a `Path=/` con el prefijo (viajaría en todas las solicitudes).
 - [ ] `write` no vuelve a leer la sesión: una revocación o cambio de cajero entre la autorización y la escritura no se nota (ventana de milisegundos).
 - [ ] Si encolar falla al recuperar la clave, el enlace anterior ya quedó invalidado.
 - [ ] Un miembro puede bloquear a propósito los PIN del local; falta un límite por persona o un aviso al dueño.
@@ -53,9 +54,10 @@ Las revisiones de código y seguridad de T1.2 a T1.11 no encontraron hallazgos g
 - [ ] El token de invitación o recuperación queda en la barra y en el historial hasta usarse: quitarlo de la URL al leerlo (`use-link-token.ts`).
 - [ ] En el stack local, el Mailpit de `127.0.0.1:8025` no pide clave ni valida `Host`, y Caddy publica 80 y 443 en toda la red local.
 - [ ] `pg_hba.conf` deja a los tres roles de la aplicación conectarse a cualquier base: fijar el nombre.
-- [ ] Dos vulnerabilidades moderadas en dependencias de desarrollo (`glob`); `pnpm audit --prod` no reporta ninguna.
+- [ ] Cuatro vulnerabilidades moderadas en dependencias de desarrollo (dos de `glob` y dos de `minimatch`, todas vía Jest; al 2026-12-03). Corregirlas exige forzar versiones mayores; `pnpm audit --prod` no reporta ninguna.
+- [ ] Otro sitio abierto en un local todavía puede gastar los límites por IP de las rutas `GET` (por ejemplo, con imágenes que apunten a `/api/auth/me` o `/api/health`): en ellas no se comprueba `Origin`. Opción: no contar ni atender las que el navegador marque con `Sec-Fetch-Site: cross-site` (deducido del código, sin probar en un navegador).
 
-La auditoría final de seguridad (T1.14) no encontró hallazgos críticos ni altos. El primero de la lista «Por decidir» es de severidad media y conviene resolverlo antes de tener usuarios reales.
+La auditoría final de seguridad (T1.14) no encontró hallazgos críticos ni altos. El primero de la lista «Por decidir», de severidad media, se resolvió el 2026-12-03.
 
 ## Tareas
 

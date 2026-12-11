@@ -14,6 +14,9 @@ function moduleOrThrow(value: unknown): ModuleKey {
   return module;
 }
 
+/** Cambiar algo exige la cuenta, no un cajero con PIN (D5). */
+const CHANGE = { action: 'settings.manage', account: true } as const;
+
 export function businessRoutes(businesses: BusinessesService): Route[] {
   return [
     {
@@ -27,7 +30,7 @@ export function businessRoutes(businesses: BusinessesService): Route[] {
     {
       method: 'patch',
       path: '/businesses/:businessId',
-      policy: { business: { action: 'settings.manage' } },
+      policy: { business: CHANGE },
       handler: async (request, response, context) => {
         const body = parseBody(UpdateBusinessDto, request.body);
         response
@@ -44,7 +47,7 @@ export function businessRoutes(businesses: BusinessesService): Route[] {
     {
       method: 'put',
       path: '/businesses/:businessId/modules/:module',
-      policy: { business: { action: 'settings.manage' } },
+      policy: { business: CHANGE },
       handler: async (request, response, context) => {
         const module = moduleOrThrow(request.params.module);
         const { enabled } = parseBody(SetModuleDto, request.body);
