@@ -204,7 +204,7 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     ).toBeVisible();
   });
 
-  await test.step('with a PIN the owner can only consult the team and the settings', async () => {
+  await test.step('with a PIN the owner can only consult the settings; the team needs the account', async () => {
     const pin = '8642';
     await ownerPage.goto('/cuenta');
     await field(ownerPage, 'PIN nuevo (4 a 6 dígitos)').fill(pin);
@@ -229,7 +229,7 @@ test('the operator creates a business, the owner invites a cashier and the cashi
       roles: [role],
       storeIds: [storeId],
     });
-    // Una invitación pendiente que el cajero dueño alcanza a ver.
+    // Una invitación pendiente: con el cajero activo ya no se ve.
     const pending = `e2e-pendiente-${run}@example.com`;
     const sent = await callApi(
       ownerPage,
@@ -249,13 +249,23 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await ownerPage.setViewportSize({ width: 360, height: 740 });
     await ownerPage.goto('/equipo');
     await expect(ownerPage.getByText('Hay un cajero activo.')).toBeVisible();
-    await expect(ownerPage.getByText(pending)).toBeVisible();
-    await expect(button(ownerPage, 'Invitar persona')).toBeDisabled();
+    // Leer el equipo y las invitaciones también exige la cuenta (2026-12-09).
     await expect(
-      ownerPage.getByRole('button', {
-        name: /^(Editar a|Desactivar a|Reenviar|Revocar|Restablecer)/,
-      }),
-    ).toHaveCount(0);
+      ownerPage.getByText('se ve solo con tu cuenta', { exact: false }),
+    ).toBeVisible();
+    await expect(ownerPage.getByText(pending)).toHaveCount(0);
+    await expect(button(ownerPage, 'Invitar persona')).toHaveCount(0);
+    const teamRead = await callApi(ownerPage, 'GET', `${base}/members`);
+    expect(teamRead).toMatchObject({
+      status: 403,
+      body: { code: 'ACCOUNT_REQUIRED' },
+    });
+    const invitationsRead = await callApi(
+      ownerPage,
+      'GET',
+      `${base}/invitations`,
+    );
+    expect(invitationsRead.status).toBe(403);
     expect(await fitsTheScreen(ownerPage)).toBe(true);
 
     await ownerPage.goto('/ajustes');
