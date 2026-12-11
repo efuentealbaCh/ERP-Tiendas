@@ -52,7 +52,7 @@ Las tareas marcadas **«Requiere decisión»** no se empiezan sin ella. Cada arc
 
 | Pieza | Tarea | Asignación |
 | ----- | ----- | ---------- |
-| Acceso de la api a Garage y procesamiento de imágenes | T2.5 | Fase de las fotos |
+| Acceso de la api a Garage y procesamiento de imágenes | T2.5a | Fase de las fotos |
 | Gateway Socket.IO, adaptador de Valkey y emisor de los workers | T3.3 | Propuesta |
 | Cola `notif` y avisos push (VAPID) | T3.5 | Propuesta |
 | Cola `pdf` y PDF en el bucket privado | T4.9 | Propuesta |

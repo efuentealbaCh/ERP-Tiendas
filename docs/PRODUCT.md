@@ -30,7 +30,8 @@ No hay registro público.
 | 2026-11-30 | El **segundo factor de autenticación** se omite por ahora: no forma parte de la fase 1 |
 | 2026-11-30 | Se aprueba el [diseño de la fase 1](design/phase-1.md), decisiones D1 a D8: invitación con el negocio en el enlace; tablas cerradas por defecto; contraseña de 15 caracteres; sesión de 7 días sin uso y 30 como máximo; con PIN la caja usa solo los permisos del cajero; PIN de 4 a 6 dígitos con bloqueo tras 5 fallos; el negocio nace vacío; solo el dueño administra locales |
 | 2026-11-30 | La ñ se distingue de la n; por ahora solo teléfonos chilenos |
-| 2026-12-03 | **Gestionar el negocio exige la cuenta**: con un cajero activo (PIN), también si es el dueño, el equipo, las invitaciones, el negocio, los locales y los módulos solo se consultan |
+| 2026-12-03 | **Gestionar el negocio exige la cuenta**: con un cajero activo (PIN), también si es el dueño, el negocio, los locales y los módulos solo se consultan; desde el 2026-12-09, el equipo, las invitaciones y la auditoría ni siquiera se consultan |
+| 2026-12-11 | Se aprueba el [diseño de la fase 2](design/phase-2.md), decisiones D1 a D22: solo IVA (19 % o exento); columna de venta restringida creada sin uso; el catálogo lo cambian dueño y administradores con todos los locales, y el administrador limitado solo los precios de sus locales; **el catálogo también se cambia desde la caja con un PIN**, según los roles del cajero (riesgo aceptado; el logo y la gestión del negocio siguen con la cuenta); costo neto digitado, visible para dueño, administrador y bodega; **sin códigos de balanza**: el peso se digita en la venta; orden alfabético con la ñ en su lugar; códigos EAN-8, UPC-A y EAN-13 si cubren lo que se vende en Chile (en investigación); lectura por teclado, lector y **cámara del teléfono**; una foto por ítem con imagen por defecto; **logo del negocio en la fase 2**; historial de precios para la exportación a contabilidad de la fase 7 |
 
 ## Alcance rescatado del diseño anterior
 
@@ -83,10 +84,13 @@ Las columnas de las tablas de abajo son el punto de partida. Los tipos exactos s
 
 | Tabla | Contenido principal |
 | ----- | ------------------- |
-| `categories` | Nombre único por negocio |
-| `catalog_items` | `kind` (producto o servicio), nombre, categoría, `price` (nulo solo en servicios a cotizar), `tax_rate`, activo. Producto: `sku`, `unit`, `min_stock`, `cost`, `tracks_expiry`. Servicio: duración, márgenes, `requires_deposit` |
+| `categories` | Nombre único por negocio; orden alfabético con la ñ (`sort_key`) |
+| `catalog_items` | `kind` (producto o servicio), nombre, categoría, `price` (nulo solo en servicios a cotizar), `tax_rate` (19 o 0), activo, foto. Producto: `sku`, `unit`, `min_stock`, `cost`, `tracks_expiry`, `restricted_sale` (sin uso). Servicio: duración, márgenes antes y después, `requires_deposit` |
 | `item_barcodes` | Código único por negocio |
 | `store_prices` | Precio propio de un local |
+| `price_history` | Solo inserción: precio, impuesto y costo del catálogo, y precios por local, con fecha y autor. Para la exportación a contabilidad (fase 7) |
+
+Además, en la fase 2: `businesses.logo_key` (logo) y `audit_log.acting_store_id` (el cambio se hizo con un PIN en ese local).
 | `stock_levels` | Negocio, local, producto, cantidad |
 | `stock_movements` | Tipo, `delta`, `quantity_after`, `unit_cost`, documento de origen, autor. Preparada para agregar `lot_id` |
 
