@@ -12,7 +12,20 @@ const valid = {
   VALKEY_URL: 'redis://:valkey-secret@localhost:6379',
   APP_URL: 'http://localhost:3100',
   JWT_ACCESS_SECRET: 'jwt-secret-of-at-least-32-characters',
+  S3_ENDPOINT: 'http://garage:3900',
+  S3_REGION: 'garage',
+  S3_MEDIA_BUCKET: 'erp-media',
+  S3_MEDIA_ACCESS_KEY_ID: 'GK0123456789abcdef01234567',
+  S3_MEDIA_SECRET_ACCESS_KEY: 'media-secret',
 };
+
+const S3_VARIABLES = [
+  'S3_ENDPOINT',
+  'S3_REGION',
+  'S3_MEDIA_BUCKET',
+  'S3_MEDIA_ACCESS_KEY_ID',
+  'S3_MEDIA_SECRET_ACCESS_KEY',
+] as const;
 
 function errorMessage(run: () => unknown): string {
   try {
@@ -89,8 +102,48 @@ describe('parseApiEnv', () => {
       'JWT_ACCESS_SECRET',
       'LOG_LEVEL',
       'NODE_ENV',
+      'S3_ENDPOINT',
+      'S3_MEDIA_ACCESS_KEY_ID',
+      'S3_MEDIA_BUCKET',
+      'S3_MEDIA_SECRET_ACCESS_KEY',
+      'S3_REGION',
       'VALKEY_URL',
     ]);
+  });
+
+  it.each(S3_VARIABLES)('does not start without %s, and names it', (name) => {
+    for (const value of [undefined, '']) {
+      const message = errorMessage(() =>
+        parseApiEnv({ ...valid, [name]: value }),
+      );
+      expect(message).toContain(`${name}:`);
+      expect(message).not.toContain('media-secret');
+    }
+  });
+
+  it.each([
+    ['credentials', 'http://user:s3cret@garage:3900'],
+    ['another protocol', 's3://s3cret'],
+    ['not a URL', 's3cret'],
+  ])('rejects S3_ENDPOINT with %s without printing it', (_case, url) => {
+    const message = errorMessage(() =>
+      parseApiEnv({ ...valid, S3_ENDPOINT: url }),
+    );
+    expect(message).toContain('S3_ENDPOINT');
+    expect(message).not.toContain('s3cret');
+  });
+
+  it('does not take the key that can also reach the private bucket', () => {
+    const env = parseApiEnv({
+      ...valid,
+      S3_ACCESS_KEY_ID: 'GKshared',
+      S3_SECRET_ACCESS_KEY: 'shared-secret',
+      S3_BUCKET: 'erp-private',
+    });
+    expect(Object.keys(env)).not.toEqual(
+      expect.arrayContaining(['S3_ACCESS_KEY_ID']),
+    );
+    expect(JSON.stringify(env)).not.toMatch(/shared|erp-private/);
   });
 
   it('names every missing variable', () => {

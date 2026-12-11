@@ -93,6 +93,18 @@ services:
       # from .env, which points to the development server.
       APP_URL: https://${DOMAIN:?run pnpm env:init}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?run pnpm env:init}
+      # Photos. This key only reaches the media bucket; the one in
+      # S3_ACCESS_KEY_ID, which also reaches the private bucket, stays out.
+      S3_ENDPOINT: http://garage:3900
+      S3_REGION: ${S3_REGION:?run pnpm env:init}
+      S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:?run pnpm env:init}
+      S3_MEDIA_ACCESS_KEY_ID: ${S3_MEDIA_ACCESS_KEY_ID:?add it to .env, see .env.example}
+      S3_MEDIA_SECRET_ACCESS_KEY: ${S3_MEDIA_SECRET_ACCESS_KEY:?add it to .env, see .env.example}
+    # Re-encoding photos is what uses memory; the api alone stays near 90 MiB.
+    # Measured with four uploads at once (two are encoded at a time): 400 MiB
+    # with 40 MP JPEGs and 1.2 GiB with the worst input found, a 40 MP 16-bit
+    # interlaced PNG that weighs under 2 MB.
+    mem_limit: 1536m
     networks: [edge, backend]
     depends_on:
       migrate:

@@ -28,15 +28,19 @@ SECRET_JWT_ACCESS_SECRET=$(random_hex 32)
 SECRET_SALE_TOKEN_SECRET=$(random_hex 32)
 SECRET_BOOKING_TOKEN_SECRET=$(random_hex 32)
 # Garage formats: the RPC secret is 32 bytes; a key id is "GK" plus 12 bytes and
-# its secret 32 bytes. `pnpm infra:init` imports this key into Garage.
+# its secret 32 bytes. `pnpm infra:init` imports both keys into Garage; the
+# `MEDIA` one is the api's and only reaches the media bucket.
 SECRET_GARAGE_RPC_SECRET=$(random_hex 32)
 SECRET_GARAGE_ADMIN_TOKEN=$(random_hex 32)
 SECRET_S3_ACCESS_KEY_ID=GK$(random_hex 12)
 SECRET_S3_SECRET_ACCESS_KEY=$(random_hex 32)
+SECRET_S3_MEDIA_ACCESS_KEY_ID=GK$(random_hex 12)
+SECRET_S3_MEDIA_SECRET_ACCESS_KEY=$(random_hex 32)
 export SECRET_POSTGRES_PASSWORD SECRET_ERP_OWNER_PASSWORD SECRET_ERP_APP_PASSWORD \
 	SECRET_ERP_PLATFORM_PASSWORD SECRET_VALKEY_PASSWORD SECRET_JWT_ACCESS_SECRET \
 	SECRET_SALE_TOKEN_SECRET SECRET_BOOKING_TOKEN_SECRET SECRET_GARAGE_RPC_SECRET \
-	SECRET_GARAGE_ADMIN_TOKEN SECRET_S3_ACCESS_KEY_ID SECRET_S3_SECRET_ACCESS_KEY
+	SECRET_GARAGE_ADMIN_TOKEN SECRET_S3_ACCESS_KEY_ID SECRET_S3_SECRET_ACCESS_KEY \
+	SECRET_S3_MEDIA_ACCESS_KEY_ID SECRET_S3_MEDIA_SECRET_ACCESS_KEY
 
 content=$(awk '
 	# Replaces the placeholder password of a connection URL, keeping host and database.

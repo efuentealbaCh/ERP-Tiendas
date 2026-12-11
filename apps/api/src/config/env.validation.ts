@@ -73,6 +73,22 @@ const appUrl = z
   )
   .transform((value) => new URL(value).origin);
 
+const required = z.string({ error: 'es obligatoria' }).min(1, 'es obligatoria');
+
+/** API S3 de Garage. Las claves van en sus variables, nunca en la URL. */
+const s3Endpoint = z.string({ error: 'es obligatoria' }).refine(
+  (value) => {
+    const url = parseUrl(value);
+    return (
+      url !== null &&
+      ['http:', 'https:'].includes(url.protocol) &&
+      url.username === '' &&
+      url.password === ''
+    );
+  },
+  { error: 'debe ser una URL http(s):// sin credenciales' },
+);
+
 const MIN_SECRET_LENGTH = 32;
 const secret = z
   .string({ error: 'es obligatoria' })
@@ -111,6 +127,16 @@ export const apiEnvSchema = z.object({
   APP_URL: appUrl,
   /** Firma el token de acceso (HS256). Cambiarlo invalida los ya emitidos. */
   JWT_ACCESS_SECRET: secret,
+  S3_ENDPOINT: s3Endpoint,
+  S3_REGION: required,
+  /** Bucket público: fotos. Es el único que la api puede leer y escribir. */
+  S3_MEDIA_BUCKET: required,
+  /**
+   * Llave propia de la api, con permiso solo sobre `S3_MEDIA_BUCKET`. No es
+   * `S3_ACCESS_KEY_ID`, que además llega al bucket privado.
+   */
+  S3_MEDIA_ACCESS_KEY_ID: required,
+  S3_MEDIA_SECRET_ACCESS_KEY: required,
 });
 
 /**

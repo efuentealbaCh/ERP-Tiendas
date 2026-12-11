@@ -17,6 +17,12 @@ import { waitFor } from '../test/support/wait-for';
 const AUTH_ENV = {
   APP_URL: 'https://erp.test',
   JWT_ACCESS_SECRET: 'integration-secret-of-at-least-32-characters',
+  // La api no consulta Garage al arrancar ni en su salud: basta con que estén.
+  S3_ENDPOINT: 'http://127.0.0.1:1',
+  S3_REGION: 'garage',
+  S3_MEDIA_BUCKET: 'erp-media',
+  S3_MEDIA_ACCESS_KEY_ID: 'GKintegration',
+  S3_MEDIA_SECRET_ACCESS_KEY: 'integration-media-secret',
 };
 
 let postgres: TestPostgres;
@@ -85,6 +91,7 @@ function expectOnlyJsonWithoutSecrets(output: string) {
   for (const password of [
     ...Object.values(PASSWORDS),
     AUTH_ENV.JWT_ACCESS_SECRET,
+    AUTH_ENV.S3_MEDIA_SECRET_ACCESS_KEY,
   ]) {
     expect(output).not.toContain(password);
   }
