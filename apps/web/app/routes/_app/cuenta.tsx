@@ -14,6 +14,7 @@ import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
+import { authClient, toBetterAuthApiError } from '@/lib/auth-client';
 import {
   businessPath,
   useOptionalBusiness,
@@ -75,12 +76,12 @@ function ChangePassword({ email }: { email: string }) {
     setFailure(null);
     setDone(false);
     try {
-      await api.request('/auth/password', {
-        method: 'POST',
-        body: { currentPassword, newPassword },
-        // Rota el token de renovación: va con el mismo candado que renovar.
-        sessionLock: true,
+      const result = await authClient.changePassword({
+        currentPassword,
+        newPassword,
+        revokeOtherSessions: true,
       });
+      if (result.error) throw toBetterAuthApiError(result.error);
       reset(EMPTY_PASSWORDS);
       setDone(true);
     } catch (error) {

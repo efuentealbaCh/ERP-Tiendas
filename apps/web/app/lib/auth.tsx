@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, ApiError } from './api';
+import { authClient, toBetterAuthApiError } from './auth-client';
 
 export type AuthState =
   /** Nadie ha preguntado todavía: las páginas públicas no consultan la sesión. */
@@ -110,7 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh,
       signIn: (me) => replace({ status: 'ready', me }),
       signOut: async () => {
-        await api.request('/auth/logout', { method: 'POST' });
+        const result = await authClient.signOut();
+        if (result.error) throw toBetterAuthApiError(result.error);
         replace({ status: 'signed_out' });
       },
       forget: () => replace({ status: 'signed_out' }),

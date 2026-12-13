@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  ApiError,
-  createApiClient,
-  createSessionLock,
-  type Fetch,
-} from './api';
+import { ApiError, createApiClient, type Fetch } from './api';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -22,30 +17,6 @@ const fail = (status: number, code: string, details?: unknown) =>
 const empty = (status = 204) => new Response(null, { status });
 const always = (response: () => Response) =>
   vi.fn<Fetch>(async () => response());
-
-/**
- * Api falsa con cookies compartidas entre pestañas: el acceso está vencido y la
- * renovación lo recupera.
- */
-function fakeApi(refresh?: () => Response | Promise<Response>) {
-  const state = { accessValid: false, urls: [] as string[] };
-  const fetch = vi.fn<Fetch>(async (input) => {
-    const url = String(input);
-    state.urls.push(url);
-    await Promise.resolve();
-    if (url === '/api/auth/refresh') {
-      if (refresh) return refresh();
-      state.accessValid = true;
-      return empty();
-    }
-    return state.accessValid
-      ? json(200, { url })
-      : fail(401, 'UNAUTHENTICATED');
-  });
-  const refreshes = () =>
-    state.urls.filter((url) => url === '/api/auth/refresh').length;
-  return { state, fetch, refreshes };
-}
 
 describe('request', () => {
   it('envía JSON al mismo origen y devuelve la respuesta', async () => {
@@ -132,159 +103,48 @@ describe('request', () => {
   });
 });
 
-describe('renovación de la sesión', () => {
-  it('renueva ante UNAUTHENTICATED y repite la solicitud', async () => {
-    const server = fakeApi();
-
-    await expect(
-      createApiClient({ fetch: server.fetch }).request('/auth/me'),
-    ).resolves.toEqual({ url: '/api/auth/me' });
-    expect(server.refreshes()).toBe(1);
-  });
-
-  it('renueva una sola vez con varias solicitudes simultáneas', async () => {
-    const server = fakeApi();
-    const client = createApiClient({ fetch: server.fetch });
-
-    await Promise.all(['/a', '/b', '/c'].map((p) => client.request(p)));
-
-    expect(server.refreshes()).toBe(1);
-  });
-
-  it('renueva una sola vez entre dos pestañas con el mismo candado', async () => {
-    const server = fakeApi();
-    const lock = createSessionLock(undefined);
-    const tabs = [1, 2].map(() =>
-      createApiClient({ fetch: server.fetch, lock }),
-    );
-
-    await Promise.all(tabs.map((tab) => tab.request('/a')));
-
-    expect(server.refreshes()).toBe(1);
-  });
-
-  it('no renueva si otra pestaña ya lo hizo mientras esperaba', async () => {
-    const server = fakeApi();
+describe('eventos de sesión y cajero', () => {
+  it('avisa que se perdió la sesión ante UNAUTHENTICATED en rutas protegidas', async () => {
     const client = createApiClient({
-      fetch: server.fetch,
-      lock: (work) => {
-        server.state.accessValid = true;
-        return work();
-      },
+      fetch: always(() => fail(401, 'UNAUTHENTICATED')),
     });
-
-    await client.request('/a');
-
-    expect(server.refreshes()).toBe(0);
-  });
-
-  it.each([
-    '/auth/login',
-    '/auth/logout',
-    '/auth/refresh',
-    '/auth/invitations/accept',
-    '/auth/password-reset/confirm',
-  ])('no renueva en %s', async (path) => {
-    const fetch = always(() => fail(401, 'UNAUTHENTICATED'));
-
-    await expect(
-      createApiClient({ fetch }).request(path, { method: 'POST' }),
-    ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('no renueva con INVALID_CREDENTIALS', async () => {
-    const fetch = always(() => fail(401, 'INVALID_CREDENTIALS'));
-
-    await expect(
-      createApiClient({ fetch }).request('/x'),
-    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('avisa que se perdió la sesión si la renovación responde 401', async () => {
-    const server = fakeApi(() => fail(401, 'UNAUTHENTICATED'));
-    const client = createApiClient({ fetch: server.fetch });
     const lost = vi.fn();
     client.onSessionLost(lost);
 
-    await expect(client.request('/a')).rejects.toMatchObject({
+    await expect(client.request('/businesses/1')).rejects.toMatchObject({
       code: 'UNAUTHENTICATED',
     });
     expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '/auth/sign-in/email',
+    '/auth/sign-out',
+    '/auth/invitations/accept',
+    '/auth/password-reset/confirm',
+  ])('no emite sessionLost en ruta pública %s', async (path) => {
+    const client = createApiClient({
+      fetch: always(() => fail(401, 'UNAUTHENTICATED')),
+    });
+    const lost = vi.fn();
+    client.onSessionLost(lost);
+
+    await expect(
+      client.request(path, { method: 'POST' }),
+    ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    expect(lost).not.toHaveBeenCalled();
   });
 
   it.each([
     [503, 'SERVICE_UNAVAILABLE'],
     [429, 'TOO_MANY_REQUESTS'],
-  ])('no pierde la sesión si renovar responde %i', async (status, code) => {
-    const server = fakeApi(() => fail(status, code));
-    const client = createApiClient({ fetch: server.fetch });
+  ])('no pierde la sesión si la api responde %i', async (status, code) => {
+    const client = createApiClient({ fetch: always(() => fail(status, code)) });
     const lost = vi.fn();
     client.onSessionLost(lost);
 
     await expect(client.request('/a')).rejects.toMatchObject({ code });
     expect(lost).not.toHaveBeenCalled();
-  });
-
-  it('no pierde la sesión si la renovación falla por la red', async () => {
-    const server = fakeApi(() => Promise.reject(new TypeError('offline')));
-    const client = createApiClient({ fetch: server.fetch });
-    const lost = vi.fn();
-    client.onSessionLost(lost);
-
-    await expect(client.request('/a')).rejects.toMatchObject({
-      code: 'NETWORK_ERROR',
-    });
-    expect(lost).not.toHaveBeenCalled();
-  });
-
-  it('avisa si tras renovar sigue sin sesión, sin insistir', async () => {
-    const server = fakeApi(() => empty());
-    const client = createApiClient({ fetch: server.fetch });
-    const lost = vi.fn();
-    client.onSessionLost(lost);
-
-    await expect(client.request('/a')).rejects.toMatchObject({
-      code: 'UNAUTHENTICATED',
-    });
-    expect(lost).toHaveBeenCalledTimes(1);
-    expect(server.refreshes()).toBe(1);
-  });
-
-  it('con sessionLock ejecuta la solicitud entera bajo el candado', async () => {
-    const server = fakeApi();
-    const events: string[] = [];
-    const lock = createSessionLock(undefined);
-    const client = createApiClient({
-      fetch: async (input, init) => {
-        events.push(String(input));
-        return server.fetch(input, init);
-      },
-      lock: (work) =>
-        lock(async () => {
-          events.push('lock');
-          try {
-            return await work();
-          } finally {
-            events.push('unlock');
-          }
-        }),
-    });
-
-    await client.request('/auth/password', {
-      method: 'POST',
-      body: {},
-      sessionLock: true,
-    });
-
-    expect(events).toEqual([
-      'lock',
-      '/api/auth/password',
-      '/api/auth/refresh',
-      '/api/auth/password',
-      'unlock',
-    ]);
   });
 
   it('avisa cuando un cajero debe entrar con su PIN', async () => {
@@ -299,34 +159,5 @@ describe('renovación de la sesión', () => {
     await client.request('/a').catch((e: unknown) => e);
 
     expect(required).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('createSessionLock', () => {
-  it('usa Web Locks con el nombre erp-refresh', async () => {
-    const request = vi.fn((_name: string, work: () => Promise<unknown>) =>
-      work(),
-    );
-    const lock = createSessionLock({ request } as unknown as LockManager);
-
-    await expect(lock(async () => 7)).resolves.toBe(7);
-    expect(request.mock.calls[0]?.[0]).toBe('erp-refresh');
-  });
-
-  it('sin Web Locks ejecuta de a uno, también tras un fallo', async () => {
-    const lock = createSessionLock(undefined);
-    const events: string[] = [];
-    const step =
-      (name: string, error = false) =>
-      async () => {
-        events.push(`start ${name}`);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        events.push(`end ${name}`);
-        if (error) throw new Error(name);
-      };
-
-    await Promise.allSettled([lock(step('a', true)), lock(step('b'))]);
-
-    expect(events).toEqual(['start a', 'end a', 'start b', 'end b']);
   });
 });

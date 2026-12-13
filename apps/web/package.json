@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev --port 3100",
     "build": "vite build",
-    "start": "node .output/server/index.mjs",
+    "start": "bun --no-env-file .output/server/index.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:web": "playwright test"
@@ -17,6 +17,7 @@
     "@hookform/resolvers": "7.0.9",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.170.0",
+    "better-auth": "1.7.30",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "lucide-react": "1.84.0",
