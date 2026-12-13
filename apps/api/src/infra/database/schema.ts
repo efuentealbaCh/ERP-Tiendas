@@ -1,0 +1,189 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  customType,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+const time = (name: string) => timestamp(name, { withTimezone: true });
+const created = () => time('created_at').notNull().defaultNow();
+const updated = () => time('updated_at').notNull().defaultNow();
+
+export const users = pgTable('users', {
+  id: id(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash'),
+  passwordChangedAt: time('password_changed_at'),
+  emailVerifiedAt: time('email_verified_at'),
+  active: boolean('active').notNull().default(true),
+  isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+export const businesses = pgTable('businesses', {
+  id: id(),
+  name: text('name').notNull(),
+  rut: text('rut'),
+  status: text('status').notNull().default('active'),
+  statusChangedAt: time('status_changed_at'),
+  createdByUserId: uuid('created_by_user_id').references(() => users.id),
+  revision: integer('revision').notNull().default(1),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+export const stores = pgTable('stores', {
+  id: id(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id),
+  name: text('name').notNull(),
+  nameKey: text('name_key').notNull(),
+  address: text('address'),
+  timezone: text('timezone').notNull().default('America/Santiago'),
+  active: boolean('active').notNull().default(true),
+  revision: integer('revision').notNull().default(1),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+export const memberships = pgTable('memberships', {
+  id: id(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  roles: text('roles').array().notNull(),
+  storeIds: uuid('store_ids')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  active: boolean('active').notNull().default(true),
+  deactivatedAt: time('deactivated_at'),
+  revision: integer('revision').notNull().default(1),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+export const invitations = pgTable('invitations', {
+  id: id(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id),
+  email: text('email').notNull(),
+  roles: text('roles').array().notNull(),
+  storeIds: uuid('store_ids')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  tokenHash: bytea('token_hash').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  sentCount: integer('sent_count').notNull().default(1),
+  lastSentAt: time('last_sent_at').notNull(),
+  invitedByUserId: uuid('invited_by_user_id')
+    .notNull()
+    .references(() => users.id),
+  invitedByName: text('invited_by_name').notNull(),
+  acceptedAt: time('accepted_at'),
+  acceptedUserId: uuid('accepted_user_id').references(() => users.id),
+  revokedAt: time('revoked_at'),
+  revokedByUserId: uuid('revoked_by_user_id').references(() => users.id),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+export const memberPins = pgTable(
+  'member_pins',
+  {
+    businessId: uuid('business_id').notNull(),
+    storeId: uuid('store_id').notNull(),
+    membershipId: uuid('membership_id').notNull(),
+    pinHash: text('pin_hash').notNull(),
+    failedAttempts: smallint('failed_attempts').notNull().default(0),
+    lockedAt: time('locked_at'),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.storeId, t.membershipId] })],
+);
+export const businessModules = pgTable(
+  'business_modules',
+  {
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id),
+    module: text('module').notNull(),
+    enabled: boolean('enabled').notNull(),
+    createdAt: created(),
+    updatedAt: updated(),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.module] })],
+);
+export const sessions = pgTable('sessions', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: created(),
+  lastUsedAt: time('last_used_at').notNull().defaultNow(),
+  idleExpiresAt: time('idle_expires_at').notNull(),
+  absoluteExpiresAt: time('absolute_expires_at').notNull(),
+  revokedAt: time('revoked_at'),
+  revokedReason: text('revoked_reason'),
+  actingBusinessId: uuid('acting_business_id'),
+  actingStoreId: uuid('acting_store_id'),
+  actingMembershipId: uuid('acting_membership_id'),
+  actingSince: time('acting_since'),
+});
+export const sessionTokens = pgTable('session_tokens', {
+  id: id(),
+  sessionId: uuid('session_id')
+    .notNull()
+    .references(() => sessions.id, { onDelete: 'cascade' }),
+  tokenHash: bytea('token_hash').notNull(),
+  createdAt: created(),
+  usedAt: time('used_at'),
+});
+export const oneTimeTokens = pgTable('one_time_tokens', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  purpose: text('purpose').notNull(),
+  tokenHash: bytea('token_hash').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  usedAt: time('used_at'),
+  createdAt: created(),
+});
+export const auditLog = pgTable('audit_log', {
+  id: id(),
+  businessId: uuid('business_id').references(() => businesses.id),
+  storeId: uuid('store_id'),
+  at: time('at').notNull().defaultNow(),
+  actorKind: text('actor_kind').notNull(),
+  actorUserId: uuid('actor_user_id'),
+  actorName: text('actor_name').notNull(),
+  authorizedByUserId: uuid('authorized_by_user_id'),
+  authorizedByName: text('authorized_by_name'),
+  action: text('action').notNull(),
+  entity: text('entity').notNull(),
+  entityId: uuid('entity_id'),
+  before: jsonb('before'),
+  after: jsonb('after'),
+  reason: text('reason'),
+  requestId: text('request_id'),
+});

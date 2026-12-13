@@ -1,6 +1,8 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
+import * as schema from '../../src/infra/database/schema';
 /**
  * La api completa contra PostgreSQL y Valkey reales, para probar las rutas de
- * un negocio. Los datos de partida los escribe el superusuario; lo demás pasa
+ * un negocio. Los datos de partida los escribe el administrador; lo demás pasa
  * por HTTP, como en el navegador.
  */
 import { EMAIL_QUEUE, type EmailJobName } from '@app/types';
@@ -77,7 +79,7 @@ export class BusinessApi {
   private constructor(
     readonly postgres: TestPostgres,
     readonly valkey: TestValkey,
-    /** Superusuario: se salta la seguridad por filas. */
+    /** Administrador: se salta la seguridad por filas. */
     readonly admin: Client,
     private readonly api: Api,
     readonly base: string,
@@ -214,11 +216,12 @@ export class BusinessApi {
   }
 
   /**
-   * Una transacción del superusuario, sin RLS: para probar que cada consulta
+   * Una transacción del administrador, sin RLS: para probar que cada consulta
    * filtra además por `business_id`.
    */
   unguardedTx(): Tx {
     return {
+      db: drizzle(this.admin, { schema }),
       query: async <R extends object>(
         text: string,
         params?: readonly unknown[],
@@ -413,7 +416,7 @@ export class BusinessApi {
   }
 
   /**
-   * Lanza las solicitudes mientras el superusuario tiene abierta una
+   * Lanza las solicitudes mientras el administrador tiene abierta una
    * transacción que bloquea lo que indique `hold`; cuando todas esperan ese
    * bloqueo, confirma. Así la carrera ocurre siempre.
    */

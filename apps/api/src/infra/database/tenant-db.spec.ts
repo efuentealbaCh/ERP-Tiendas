@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test';
+import { Effect, Exit } from 'effect';
 import type { PoolClient } from 'pg';
 import {
   InvalidContextIdError,
@@ -204,5 +205,16 @@ describe.each<[string, Runner]>([
     ).rejects.toThrow('x');
     expect(texts()).toEqual(['BEGIN', 'ROLLBACK']);
     expect(state.released).toEqual([undefined]);
+  });
+});
+
+describe('TenantDb.runEffect', () => {
+  it('rolls back and preserves a typed failure', async () => {
+    const { pool, texts } = fakePool();
+    const result = await Effect.runPromiseExit(
+      new TenantDb(pool).runEffect(BUSINESS, () => Effect.fail('conflict')),
+    );
+    expect(result).toEqual(Exit.fail('conflict'));
+    expect(texts()).toEqual(['BEGIN', SET_CONFIG, 'ROLLBACK']);
   });
 });

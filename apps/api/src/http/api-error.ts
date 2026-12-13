@@ -1,18 +1,24 @@
 import type { ApiErrorBody } from '@app/types';
+import { Data } from 'effect';
 
 /** Error que se responde tal cual al cliente: nada en él puede ser sensible. */
-export class ApiError extends Error {
+export class ApiError extends Data.TaggedError('ApiError')<{
+  readonly statusCode: number;
+  readonly code: string;
+  readonly message: string;
+  readonly details?: unknown;
+}> {
   override readonly name = 'ApiError';
 
   constructor(
-    readonly statusCode: number,
+    statusCode: number,
     /** Código estable en inglés: el cliente decide a partir de él. */
-    readonly code: string,
+    code: string,
     /** Mensaje en español que se muestra a la persona. */
     message: string,
-    readonly details?: unknown,
+    details?: unknown,
   ) {
-    super(message);
+    super({ statusCode, code, message, details });
   }
 
   toBody(): ApiErrorBody {
