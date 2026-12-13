@@ -267,6 +267,17 @@ describe('sign-in, cookies and /auth/me', () => {
     const login = await client.signIn(`  ${account.email.toUpperCase()}  `);
     expect(login.status).toBe(200);
     expect(login.headers.get('cache-control')).toBe('no-store');
+    expect(login.body?.token).toBeUndefined();
+    expect(login.body?.session?.token).toBeUndefined();
+
+    const sessionRes = await client.getSession();
+    expect(sessionRes.status).toBe(200);
+    expect(sessionRes.body?.token).toBeUndefined();
+    expect(sessionRes.body?.session?.token).toBeUndefined();
+    expect(sessionRes.body?.user).toMatchObject({
+      id: account.id,
+      email: account.email,
+    });
 
     const cookie = sessionCookieOf(login.setCookies);
     expect(cookie).toBeDefined();
@@ -357,14 +368,18 @@ describe('sign-out and user deactivation', () => {
     expect((await client.me()).status).toBe(401);
   });
 
-  it('cuts access immediately when an account is deactivated', async () => {
+  it('cuts access immediately on both /auth/me and /auth/get-session when an account is deactivated', async () => {
     const account = await createUser();
     const client = browser();
     await client.signIn(account.email);
     expect((await client.me()).status).toBe(200);
+    expect((await client.getSession()).body).not.toBeNull();
 
     await sql('UPDATE users SET active = false WHERE id = $1', [account.id]);
     expect((await client.me()).status).toBe(401);
+    const afterDeactivation = await client.getSession();
+    expect(afterDeactivation.status).toBe(200);
+    expect(afterDeactivation.body).toBeNull();
   });
 });
 
@@ -378,6 +393,8 @@ describe('change password', () => {
 
     const changed = await first.changePassword(PASSWORD, NEW_PASSWORD);
     expect(changed.status).toBe(200);
+    expect(changed.body?.token).toBeUndefined();
+    expect(changed.body?.session?.token).toBeUndefined();
 
     // Current session stays valid, other session is revoked.
     expect((await first.me()).status).toBe(200);
@@ -398,6 +415,59 @@ describe('change password', () => {
     const weak = await client.changePassword(PASSWORD, account.email);
     expect(weak.status).toBe(400);
     expect(weak.body).toMatchObject({ code: 'WEAK_PASSWORD' });
+  });
+
+  it('accepts a 128-code-point password with emoji (129 UTF-16 units) for change and sign-in', async () => {
+    const account = await createUser();
+    const emojiPassword = `${'a'.repeat(127)}🌵`;
+    const client = browser();
+    await client.signIn(account.email);
+
+    const changed = await client.changePassword(PASSWORD, emojiPassword);
+    expect(changed.status).toBe(200);
+
+    const signedIn = await browser().signIn(account.email, emojiPassword);
+    expect(signedIn.status).toBe(200);
+  });
+
+  it('rejects a sign-in whose credential changed while it was being verified', async () => {
+    const account = await createUser();
+    const client = browser();
+
+    // Bloquea la fila de `users` con FOR UPDATE: el snapshot inicial de sign-in
+    // lee sin bloqueo (t0), verifica argon2id y luego `session.create.before`
+    // (FOR SHARE) espera a que confirmemos el cambio de `password_changed_at`.
+    await admin.query('BEGIN');
+    let signInPromise: Promise<Reply>;
+    try {
+      await admin.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [
+        account.id,
+      ]);
+      signInPromise = client.signIn(account.email, PASSWORD);
+      await waitFor('sign-in hook to wait on users row lock', async () => {
+        const rows = await sql(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE application_name = 'erp-api' AND wait_event_type = 'Lock'`,
+        );
+        return rows.length > 0 ? true : undefined;
+      });
+      await admin.query(
+        `UPDATE users SET password_changed_at = now() + interval '1 second' WHERE id = $1`,
+        [account.id],
+      );
+      await admin.query('COMMIT');
+    } catch (error) {
+      await admin.query('ROLLBACK');
+      throw error;
+    }
+
+    const reply = await signInPromise;
+    expect(reply.status).toBe(401);
+    const openSessions = await sql(
+      'SELECT id FROM sessions WHERE user_id = $1 AND revoked_at IS NULL',
+      [account.id],
+    );
+    expect(openSessions).toEqual([]);
   });
 
   it('blocks change-password with ACCOUNT_REQUIRED while a PIN cashier is active', async () => {

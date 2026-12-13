@@ -2,7 +2,7 @@
  * Las capas de la api: la infraestructura, los servicios del dominio y lo que
  * sale de ellos (rutas, controles de acceso y tareas).
  */
-import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
+import { fromNodeHeaders } from 'better-auth/node';
 import { Context, Effect, Layer } from 'effect';
 import type { Pool } from 'pg';
 import type { ApiEnv } from './config/env.validation';
@@ -159,7 +159,7 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
         },
         routes: [
           ...healthRoutes(yield* HealthService),
-          ...authRoutes(auth, toNodeHandler(betterAuth)),
+          ...authRoutes(auth, betterAuth),
           ...passwordResetRoutes(yield* PasswordResetService),
           ...invitationRoutes(
             yield* InvitationsService,

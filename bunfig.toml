@@ -1,0 +1,5 @@
+# Desactiva la carga automática de `.env` en Bun para todo el repositorio.
+# Cada proceso de aplicación y prueba carga únicamente su lista permitida de
+# variables mediante `loadEnvFile` (`--preload`), evitando que credenciales de
+# `erp_owner` o del superusuario lleguen a la API o a los tests.
+env = false

@@ -8,7 +8,7 @@ FROM oven/bun:1.4.5-alpine AS build
 # not a secret, and changing it needs a new image.
 ARG VITE_APP_URL
 WORKDIR /repo
-COPY package.json bun.lock tsconfig.base.json tsconfig.package.json ./
+COPY package.json bun.lock bunfig.toml tsconfig.base.json tsconfig.package.json ./
 COPY packages ./packages
 COPY apps/web ./apps/web
 RUN bun install --frozen-lockfile

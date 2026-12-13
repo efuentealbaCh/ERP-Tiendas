@@ -9,7 +9,7 @@ WORKDIR /repo
 FROM base AS build
 ARG APP
 RUN test -n "$APP" || { echo 'Build argument APP is required (api or workers)' >&2; exit 1; }
-COPY package.json bun.lock tsconfig.base.json tsconfig.package.json ./
+COPY package.json bun.lock bunfig.toml tsconfig.base.json tsconfig.package.json ./
 COPY packages ./packages
 COPY apps/${APP} ./apps/${APP}
 RUN bun install --frozen-lockfile
@@ -22,9 +22,11 @@ ENV NODE_ENV=production
 WORKDIR /app
 ARG APP
 COPY --from=build /repo/package.json ./package.json
+COPY --from=build /repo/bunfig.toml ./bunfig.toml
 COPY --from=build /repo/node_modules ./node_modules
 COPY --from=build /repo/packages ./packages
 COPY --from=build /repo/apps/${APP}/package.json ./apps/${APP}/package.json
+COPY --from=build /repo/apps/${APP}/node_modules ./apps/${APP}/node_modules
 COPY --from=build /repo/apps/${APP}/dist ./apps/${APP}/dist
 WORKDIR /app/apps/${APP}
 USER bun
