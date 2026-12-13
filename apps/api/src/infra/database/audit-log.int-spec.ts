@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * `audit_log` (migración 0011): de solo inserción, con los permisos, políticas,
  * triggers y restricciones de la sección 3.4 del diseño de la fase 1, contra

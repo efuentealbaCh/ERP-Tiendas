@@ -125,13 +125,17 @@ function emitter() {
   };
 }
 
+export type Fetch = (
+  ...args: Parameters<typeof fetch>
+) => ReturnType<typeof fetch>;
+
 export interface ApiClientDependencies {
-  fetch?: typeof fetch;
+  fetch?: Fetch;
   lock?: SessionLock;
 }
 
 export function createApiClient(dependencies: ApiClientDependencies = {}) {
-  const doFetch: typeof fetch =
+  const doFetch: Fetch =
     dependencies.fetch ?? ((input, init) => globalThis.fetch(input, init));
   let lock = dependencies.lock;
   const withLock: SessionLock = (work) => {

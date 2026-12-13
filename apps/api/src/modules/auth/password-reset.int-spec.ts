@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Recuperación de clave y activación de operadores (diseño de la fase 1,
  * secciones 7.3 y 9.1), por HTTP contra PostgreSQL y Valkey reales.

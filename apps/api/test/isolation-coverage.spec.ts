@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 /**
  * Toda ruta con política `business` tiene su caso de aislamiento. Corre sin
  * Docker, así una ruta nueva sin caso hace fallar CI enseguida.

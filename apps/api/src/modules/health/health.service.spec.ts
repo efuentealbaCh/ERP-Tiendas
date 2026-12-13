@@ -1,3 +1,4 @@
+import { describe, expect, it, afterEach } from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import { Effect } from 'effect';
 import { captureLogger } from '../../../test/support/capture-logger';

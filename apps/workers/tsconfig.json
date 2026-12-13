@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.package.json",
-  "compilerOptions": { "types": ["node", "jest"] },
+  "compilerOptions": { "types": ["node", "bun"] },
   "include": ["src"]
 }

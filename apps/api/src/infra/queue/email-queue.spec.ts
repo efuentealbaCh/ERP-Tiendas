@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { EMAIL_JOB_OPTIONS } from '@app/types';
 import { captureLogger } from '../../../test/support/capture-logger';
 import { EmailQueue, type EmailJob } from './email-queue';

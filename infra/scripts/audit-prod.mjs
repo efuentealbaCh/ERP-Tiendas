@@ -1,20 +1,15 @@
-// Auditoría de las dependencias de producción (`pnpm audit:prod` y trabajo
+// Auditoría de las dependencias de producción (`bun run audit:prod` y trabajo
 // `audit` de CI). Envía la lista de paquetes y versiones al registro de npm.
 //
 // Sale con 0 si no hay avisos que bloqueen, 1 si los hay y 2 si no se pudo
 // comprobar (registro caído, respuesta rara o excepciones mal escritas). Nunca
 // aprueba lo que no pudo revisar.
-//
-// El filtro se hace aquí y no con `--audit-level` ni `auditConfig` de pnpm: los
-// ignorados de pnpm no se imprimen ni vencen, y `pnpm audit --ignore` los
-// escribe en `pnpm-workspace.yaml`. Solo usa Node, sin `node_modules`.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Severidades que no rompen la construcción; cualquier otra, también una desconocida, sí. */
 const TOLERATED = new Set(['info', 'low']);
-const BLOCKING = ['moderate', 'high', 'critical'];
 /** Plazo máximo de una excepción: obliga a volver a mirar el aviso. */
 export const MAX_IGNORE_DAYS = 90;
 const IGNORE_FIELDS = ['id', 'package', 'reason', 'reviewedBy', 'expiresOn'];
@@ -65,10 +60,18 @@ export function parseIgnores(entries, today) {
   return { active, expired };
 }
 
+function extractGhsaId(url, fallbackId) {
+  if (typeof url === 'string') {
+    const match = url.match(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/i);
+    if (match) return match[0];
+  }
+  return String(fallbackId ?? '');
+}
+
 /**
- * Interpreta la salida de `pnpm audit --json`.
- * @param {string} output Salida estándar de pnpm.
- * @returns {object[]} Avisos informados.
+ * Interpreta la salida de `bun audit --prod --json`.
+ * @param {string} output Salida estándar de bun.
+ * @returns {object[]} Avisos normalizados.
  * @throws {AuditUnavailableError} Si no es un informe completo.
  */
 export function parseReport(output) {
@@ -76,28 +79,37 @@ export function parseReport(output) {
   try {
     report = JSON.parse(output);
   } catch {
-    throw new AuditUnavailableError('pnpm did not return a JSON report.');
+    throw new AuditUnavailableError('bun did not return a JSON report.');
   }
-  const counts = report?.metadata?.vulnerabilities;
-  if (
-    !counts ||
-    typeof report.advisories !== 'object' ||
-    report.advisories === null
-  ) {
+  if (typeof report !== 'object' || report === null || Array.isArray(report)) {
     throw new AuditUnavailableError(
-      'pnpm returned JSON that is not an audit report.',
+      'bun returned JSON that is not an audit report.',
     );
   }
-  const advisories = Object.values(report.advisories);
-  // `auditConfig` quita avisos de la lista, pero no de los totales.
-  for (const severity of BLOCKING) {
-    const listed = advisories.filter(
-      (advisory) => advisory.severity === severity,
-    ).length;
-    if ((counts[severity] ?? 0) > listed) {
+  const advisories = [];
+  for (const [moduleName, entries] of Object.entries(report)) {
+    if (!Array.isArray(entries)) {
       throw new AuditUnavailableError(
-        `pnpm hid ${severity} advisories. Remove "auditConfig" from the pnpm settings and use infra/audit-ignore.json.`,
+        `bun returned an unexpected entry for "${moduleName}".`,
       );
+    }
+    for (const item of entries) {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        typeof item.severity !== 'string'
+      ) {
+        throw new AuditUnavailableError(
+          `bun returned a malformed advisory for "${moduleName}".`,
+        );
+      }
+      advisories.push({
+        github_advisory_id: extractGhsaId(item.url, item.id),
+        module_name: moduleName,
+        severity: item.severity,
+        vulnerable_versions: item.vulnerable_versions ?? 'unknown',
+        url: item.url ?? '',
+      });
     }
   }
   return advisories;
@@ -150,7 +162,7 @@ const annotate = (kind, message) =>
 
 const describe = (advisory) =>
   `${advisory.severity} ${advisory.module_name} ${advisory.vulnerable_versions} ` +
-  `(patched: ${advisory.patched_versions}) ${advisory.github_advisory_id} ${advisory.url}`;
+  `${advisory.github_advisory_id} ${advisory.url}`.trim();
 
 /** @returns {number} Código de salida. */
 function main() {
@@ -168,25 +180,32 @@ function main() {
     return 2;
   }
 
-  // Texto fijo y con shell: en Windows `pnpm` puede ser un `.cmd`.
-  const run = spawnSync('pnpm audit --prod --json', {
+  const run = spawnSync('bun', ['audit', '--prod', '--json'], {
     cwd: root,
-    shell: true,
     encoding: 'utf8',
     timeout: 180_000,
     maxBuffer: 64 * 1024 * 1024,
   });
+
+  if (run.error || (run.status !== 0 && run.status !== 1)) {
+    process.stderr.write(run.stderr ?? '');
+    if (run.error) process.stderr.write(`${run.error.message}\n`);
+    annotate(
+      'error',
+      `Dependency audit could NOT run (exit ${run.status ?? 'error'}). This is not a vulnerability finding. ` +
+        'If bun reported a network or registry error above, run it again later.',
+    );
+    return 2;
+  }
 
   let advisories;
   try {
     advisories = parseReport(run.stdout ?? '');
   } catch (error) {
     process.stderr.write(run.stderr ?? '');
-    if (run.error) process.stderr.write(`${run.error.message}\n`);
     annotate(
       'error',
-      `Dependency audit could NOT run: ${error.message} This is not a vulnerability finding. ` +
-        'If pnpm reported a network or registry error above, run it again later.',
+      `Dependency audit could NOT run: ${error.message} This is not a vulnerability finding.`,
     );
     return 2;
   }

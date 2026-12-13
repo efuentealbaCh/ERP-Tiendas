@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * PIN y cambio de cajero (diseño de la fase 1, secciones 7.4 y 9.3, decisiones
  * D5 y D6), por HTTP contra PostgreSQL y Valkey reales.

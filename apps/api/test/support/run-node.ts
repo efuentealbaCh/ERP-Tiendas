@@ -3,7 +3,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { waitFor } from './wait-for';
 
-export const API_ROOT = path.resolve(__dirname, '../..');
+export const API_ROOT = path.resolve(import.meta.dirname, '../..');
 const SIGNAL_FIXTURE = path.join(
   API_ROOT,
   'test/fixtures/signal-from-stdin.cjs',
@@ -32,7 +32,8 @@ export function runNode(
   const child = spawn(
     process.execPath,
     [
-      ...(useStdinSignal ? ['--require', SIGNAL_FIXTURE] : []),
+      '--no-env-file',
+      ...(useStdinSignal ? ['--preload', SIGNAL_FIXTURE] : []),
       path.join(API_ROOT, script),
       ...args,
     ],

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { cleanLine, cleanText } from './text.js';
 
 describe('cleanLine', () => {

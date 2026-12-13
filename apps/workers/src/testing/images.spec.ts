@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAILPIT_IMAGE, VALKEY_IMAGE } from './images';
@@ -10,7 +11,7 @@ describe('integration test images', () => {
     ['compose.local.yaml', MAILPIT_IMAGE],
   ])('%s pins %s too', (file, image) => {
     const compose = readFileSync(
-      path.resolve(__dirname, '../../../..', file),
+      path.resolve(import.meta.dirname, '../../../..', file),
       'utf8',
     );
     const pinned = [...compose.matchAll(/^\s+image:\s*(\S+)/gm)].map(

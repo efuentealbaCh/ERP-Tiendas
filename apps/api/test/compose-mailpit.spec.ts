@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 /**
  * Mailpit guarda todos los correos, con sus enlaces de un solo uso: su puerto
  * existe solo en el stack local (para `pnpm test:web`), atado a 127.0.0.1, y los
@@ -7,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const read = (name: string) =>
-  readFileSync(path.resolve(__dirname, '../../..', name), 'utf8');
+  readFileSync(path.resolve(import.meta.dirname, '../../..', name), 'utf8');
 
 /** Las líneas de un servicio: su clave y todo lo que está más adentro. */
 function serviceBlock(compose: string, service: string): string[] {

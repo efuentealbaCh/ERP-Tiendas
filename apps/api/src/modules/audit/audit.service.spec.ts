@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { AUDIT_ALLOWED_FIELDS, AUDIT_ENTITIES } from '@app/types';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { AuditRow } from './audit.repository';
@@ -44,7 +45,7 @@ const SECRETS = {
 };
 
 describe('AuditService.record', () => {
-  it.each(AUDIT_ENTITIES)(
+  it.each([...AUDIT_ENTITIES])(
     'keeps no secret or personal data of a %s',
     async (entity) => {
       const row = await recorded({

@@ -10,7 +10,7 @@ import { POSTGRES_IMAGE, VALKEY_IMAGE } from './images';
 
 /** El mismo script de primer arranque que usa Compose: roles y permisos. */
 const INIT_DIRECTORY = path.resolve(
-  __dirname,
+  import.meta.dirname,
   '../../../../infra/postgres/init',
 );
 const DATABASE = 'erp_test';

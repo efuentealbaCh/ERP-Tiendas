@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Invitaciones (diseño de la fase 1, secciones 7.2, 9.1 y 9.3, decisión D1-B),
  * por HTTP contra PostgreSQL y Valkey reales. Los dos negocios usan los mismos

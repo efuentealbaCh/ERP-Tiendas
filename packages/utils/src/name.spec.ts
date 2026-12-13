@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { isNameTaken, nameKey } from './name.js';
 
 describe('nameKey', () => {

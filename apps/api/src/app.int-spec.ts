@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll, afterEach } from 'bun:test';
 import { captureLogger } from '../test/support/capture-logger';
 import {
   PASSWORDS,

@@ -1,10 +1,11 @@
+import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { apiEnvSchema, migrationsEnvSchema } from './env.validation';
 import { loadEnvFile, ROOT_ENV_FILE } from './load-env-file';
 
-const EXAMPLE = path.resolve(__dirname, '../../../../.env.example');
+const EXAMPLE = path.resolve(import.meta.dirname, '../../../../.env.example');
 
 describe('loadEnvFile', () => {
   let directory: string;

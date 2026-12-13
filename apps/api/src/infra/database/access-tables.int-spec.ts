@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Tablas de acceso y negocios (migraciones 0002 a 0010): permisos, políticas y
  * restricciones de la sección 3 del diseño de la fase 1, como `erp_app` y

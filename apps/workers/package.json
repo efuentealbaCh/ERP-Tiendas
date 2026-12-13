@@ -2,19 +2,19 @@
   "name": "@app/workers",
   "private": true,
   "version": "0.0.0",
-  "type": "commonjs",
+  "type": "module",
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json && pnpm run \"/^dev:/\"",
+    "dev": "bun run build && bun run --parallel \"dev:*\"",
     "dev:compile": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
-    "dev:run": "node --require ./dist/config/preload-env.js --enable-source-maps --watch dist/main.js",
-    "start": "node --enable-source-maps dist/main.js",
+    "dev:run": "bun --no-env-file --watch --preload ./dist/config/preload-env.js dist/main.js",
+    "start": "bun --no-env-file dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:int": "tsc -p tsconfig.build.json && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.int.config.cjs --runInBand"
+    "test": "bun --no-env-file test $(find src -name '*.spec.ts' -print)",
+    "test:int": "bun run build && bun --no-env-file test --timeout 60000 $(find ./src ./src/email -name '*.int-spec.ts' -print | sort -u)"
   },
   "dependencies": {
     "@app/types": "workspace:*",
@@ -26,10 +26,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/jest": "30.0.0",
     "@types/node": "24.19.4",
-    "jest": "30.5.2",
-    "testcontainers": "12.2.2",
-    "ts-jest": "29.4.15"
+    "testcontainers": "12.2.2"
   }
 }

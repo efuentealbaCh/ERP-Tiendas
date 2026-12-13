@@ -14,7 +14,7 @@ name: erp-tiendas
 
 # Shared by the application containers: they need no Linux capability.
 x-app-security: &app-security
-  user: node
+  user: bun
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
   read_only: true
@@ -116,7 +116,7 @@ services:
     # The api image, built by the `api` service: run `docker compose build` before
     # `up` (`pnpm stack:up` does).
     image: erp-tiendas/api:local
-    command: [node, --enable-source-maps, dist/infra/database/migrate.js]
+    command: [bun, --no-env-file, dist/infra/database/migrate.js]
     environment:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}

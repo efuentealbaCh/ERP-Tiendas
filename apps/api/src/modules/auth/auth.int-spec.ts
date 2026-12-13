@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Sesiones de punta a punta (diseño de la fase 1, secciones 6 y 8): la api
  * completa contra PostgreSQL y Valkey reales. Los datos de partida los escribe
@@ -422,7 +423,7 @@ describe('sign in', () => {
     });
     expect(reply.setCookies).toEqual({});
     await expect(sql('SELECT count(*) FROM sessions')).resolves.toEqual([
-      before,
+      before!,
     ]);
   });
 
@@ -644,8 +645,8 @@ describe('refresh', () => {
       () => client.refresh(),
       // Mientras espera la sesión, no puede tener tomado ningún token: el
       // cambio de clave, que bloquea la sesión primero, quedaría trabado.
-      () =>
-        expect(
+      async () =>
+        await expect(
           admin.query(
             `SELECT 1 FROM session_tokens WHERE session_id = $1
              FOR UPDATE NOWAIT`,
@@ -838,7 +839,7 @@ describe('password change', () => {
     // La que pierde ve su sesión revocada o la clave ya cambiada.
     const statuses = replies.map((reply) => reply.status);
     expect(statuses.filter((status) => status === 204)).toHaveLength(1);
-    expect([401, 403]).toContain(statuses.find((status) => status !== 204));
+    expect([401, 403]).toContain(statuses.find((status) => status !== 204)!);
     const reasons = await reasonsOf(account.id);
     expect(reasons.filter((reason) => reason === null)).toHaveLength(1);
   });

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import {
   EnvValidationError,
   parseApiEnv,
@@ -28,6 +29,7 @@ describe('parseApiEnv', () => {
   it('applies the defaults', () => {
     expect(parseApiEnv(valid)).toEqual({
       ...valid,
+      NODE_ENV: 'test',
       LOG_LEVEL: 'info',
       API_PORT: 3000,
     });

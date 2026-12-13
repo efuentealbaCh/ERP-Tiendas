@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { UnrecoverableError } from 'bullmq';
 import { createEmailProcessor, type EmailJobInput } from './email.processor';
 import type { OutgoingEmail } from './mailer';
@@ -41,7 +42,7 @@ describe('email processor', () => {
     expect(sent).toEqual([
       {
         to: 'persona@ejemplo.cl',
-        id: job.id,
+        id: job.id!,
         subject: 'Cambia tu clave',
         text: expect.stringContaining('secreto-del-enlace'),
         html: expect.stringContaining('secreto-del-enlace'),

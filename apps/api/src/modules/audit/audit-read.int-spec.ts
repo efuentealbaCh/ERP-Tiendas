@@ -1,3 +1,11 @@
+import {
+  describe,
+  expect,
+  it,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from 'bun:test';
 /**
  * Lectura del registro de auditoría (diseño de la fase 1, sección 10): quién ve
  * qué, filtros y paginación por cursor, por HTTP contra PostgreSQL real.

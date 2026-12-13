@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { captureLogger } from '../../../test/support/capture-logger';
 import { serializeError } from './logger';
 

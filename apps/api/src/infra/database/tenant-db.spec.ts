@@ -1,3 +1,4 @@
+import { describe, expect, it, mock } from 'bun:test';
 import type { PoolClient } from 'pg';
 import {
   InvalidContextIdError,
@@ -131,7 +132,7 @@ describe('TenantDb.run', () => {
   it('does not run the work if the context cannot be set', async () => {
     const failure = new Error('connection lost');
     const { pool, texts } = fakePool({ 'SELECT set_config': failure });
-    const work = jest.fn(() => Promise.resolve());
+    const work = mock(() => Promise.resolve());
 
     await expect(new TenantDb(pool).run(BUSINESS, work)).rejects.toBe(failure);
     expect(work).not.toHaveBeenCalled();

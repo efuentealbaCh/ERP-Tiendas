@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { SYSTEM_PING_JOB, systemPingJobId } from '@app/types';
 import { UnrecoverableError } from 'bullmq';
 import { processSystemPing } from './system-ping.processor';

@@ -382,7 +382,7 @@ check_networks() {
 	for ip in $(service_ips postgres); do blocked="$blocked $ip:5432"; done
 	for ip in $(service_ips valkey); do blocked="$blocked $ip:6379"; done
 	if output=$(docker compose -f compose.yaml exec -T -e "BLOCKED=$blocked" web \
-		node -e "$(cat infra/scripts/smoke/tcp-isolation.js)" </dev/null 2>&1); then
+		bun -e "$(cat infra/scripts/smoke/tcp-isolation.js)" </dev/null 2>&1); then
 		pass "$name"
 	else
 		flunk "$name" "$(printf '%s' "$output" | tail -n 1)"
@@ -708,7 +708,7 @@ check_s3() {
 	if ! urls=$(printf '%s\n' "$s3_url" "$region" "$key_id" "$key_secret" \
 		"PUT $private_bucket/$object" "GET $private_bucket/$object" "DELETE $private_bucket/$object" \
 		"PUT $media_bucket/$object" "DELETE $media_bucket/$object" |
-		docker compose -f compose.yaml exec -T api node -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
+		docker compose -f compose.yaml exec -T api bun -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
 		flunk 'signed S3 upload and download' 'could not sign the URLs in the api container'
 		return
 	fi
@@ -789,7 +789,7 @@ check_s3() {
 check_job() {
 	if output=$(docker compose -f compose.yaml exec -T \
 		-e "SMOKE_JOB_TIMEOUT_MS=${SMOKE_JOB_TIMEOUT_MS:-20000}" \
-		workers node -e "$(cat infra/scripts/smoke/job-round-trip.js)" </dev/null 2>&1); then
+		workers bun -e "$(cat infra/scripts/smoke/job-round-trip.js)" </dev/null 2>&1); then
 		pass 'a job round trip through the workers'
 	else
 		flunk 'a job round trip through the workers' "$(printf '%s' "$output" | tail -n 2 | tr '\n' ' ')"

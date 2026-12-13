@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { captureLogger } from '../testing/helpers';
 import { serializeError } from './logger';

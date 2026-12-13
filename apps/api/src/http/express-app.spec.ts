@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import { captureLogger } from '../../test/support/capture-logger';
 import { APP_ORIGIN, fakeAccess } from '../../test/support/fake-access';
@@ -194,7 +195,7 @@ describe('closeHttpServer', () => {
     const { port } = await listen(first, 0, '127.0.0.1');
 
     await expect(listen(slowServer(0), port, '127.0.0.1')).rejects.toThrow(
-      'EADDRINUSE',
+      /EADDRINUSE|port .* in use/,
     );
     await closeHttpServer(first, 10);
   });

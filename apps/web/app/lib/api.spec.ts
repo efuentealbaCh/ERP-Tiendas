@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, createSessionLock } from './api';
+import {
+  ApiError,
+  createApiClient,
+  createSessionLock,
+  type Fetch,
+} from './api';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -16,7 +21,7 @@ const fail = (status: number, code: string, details?: unknown) =>
   });
 const empty = (status = 204) => new Response(null, { status });
 const always = (response: () => Response) =>
-  vi.fn<typeof fetch>(async () => response());
+  vi.fn<Fetch>(async () => response());
 
 /**
  * Api falsa con cookies compartidas entre pestañas: el acceso está vencido y la
@@ -24,7 +29,7 @@ const always = (response: () => Response) =>
  */
 function fakeApi(refresh?: () => Response | Promise<Response>) {
   const state = { accessValid: false, urls: [] as string[] };
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+  const fetch = vi.fn<Fetch>(async (input) => {
     const url = String(input);
     state.urls.push(url);
     await Promise.resolve();

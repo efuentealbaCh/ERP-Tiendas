@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { formatRut, normalizeRut } from './rut.js';
 
 // RUT ficticios; los dígitos verificadores se calcularon aparte.

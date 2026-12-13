@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll, afterEach } from 'bun:test';
 /**
  * El proceso real (`dist/main.js`): arranque, entorno y apagado con SIGTERM.
  * En Windows la señal se simula (ver `test/fixtures/signal-from-stdin.cjs`).

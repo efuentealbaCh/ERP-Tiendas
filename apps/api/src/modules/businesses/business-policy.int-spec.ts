@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Requisitos de la política `business` que ninguna ruta de la fase usa todavía
  * (módulo apagado, local inactivo al escribir y exigir la cuenta). Se prueban

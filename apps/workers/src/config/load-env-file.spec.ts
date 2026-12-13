@@ -1,8 +1,9 @@
+import { describe, expect, it } from 'bun:test';
 import path from 'node:path';
 import { envSchema } from './env.validation';
 import { loadEnvFile, ROOT_ENV_FILE } from './load-env-file';
 
-const EXAMPLE = path.resolve(__dirname, '../../../../.env.example');
+const EXAMPLE = path.resolve(import.meta.dirname, '../../../../.env.example');
 
 describe('loadEnvFile', () => {
   it('gives the workers only the variables of their schema', () => {

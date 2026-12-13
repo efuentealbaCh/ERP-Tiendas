@@ -1,3 +1,11 @@
+import {
+  describe,
+  expect,
+  it,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from 'bun:test';
 /**
  * `pnpm platform:create` y `pnpm business:create`: los archivos compilados, en
  * otro proceso y solo con sus variables, como dentro de la imagen de la api.

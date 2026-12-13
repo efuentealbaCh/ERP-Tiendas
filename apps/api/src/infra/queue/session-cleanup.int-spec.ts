@@ -1,3 +1,4 @@
+import { expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * La limpieza diaria (cola `schedule`, consumida por la api) contra PostgreSQL y
  * Valkey reales.

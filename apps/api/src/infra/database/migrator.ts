@@ -5,7 +5,10 @@ import { Client } from 'pg';
 import type { Logger } from '../logger/logger';
 import { findTablesWithoutRls } from './rls-guard';
 
-export const MIGRATIONS_DIRECTORY = path.join(__dirname, 'migrations');
+export const MIGRATIONS_DIRECTORY = path.join(
+  import.meta.dirname,
+  'migrations',
+);
 
 const MIGRATION_NAME = /^(\d{4})_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$/;
 const REQUIRED_ROLE = 'erp_owner';
