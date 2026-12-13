@@ -1,8 +1,42 @@
-import { Data } from 'effect';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { Data, Effect } from 'effect';
 
 export class DatabaseError extends Data.TaggedError('DatabaseError')<{
   readonly cause: unknown;
 }> {}
+
+/**
+ * El error de PostgreSQL sin la envoltura de Drizzle, que copia en el mensaje y
+ * en la traza la consulta y sus parámetros (correos, hashes) y acabaría en los
+ * registros. Sin causa no se conserva nada de la envoltura.
+ */
+export function unwrapDrizzleError(error: unknown): unknown {
+  let current = error;
+  while (current instanceof DrizzleQueryError) {
+    current = current.cause ?? new Error('Database query failed');
+  }
+  return current;
+}
+
+/** Una consulta como Effect: su fallo es un `DatabaseError` sin parámetros. */
+export function dbEffect<A>(
+  thunk: () => Promise<A>,
+): Effect.Effect<A, DatabaseError> {
+  return Effect.tryPromise({
+    try: thunk,
+    catch: (error) => new DatabaseError({ cause: unwrapDrizzleError(error) }),
+  });
+}
+
+/** Traduce la violación de esa restricción única a un error del dominio. */
+export const onUniqueViolation =
+  <Conflict>(constraint: string, conflict: () => Conflict) =>
+  <A, R>(
+    write: Effect.Effect<A, DatabaseError, R>,
+  ): Effect.Effect<A, DatabaseError | Conflict, R> =>
+    Effect.mapError(write, (error) =>
+      isUniqueViolation(error, constraint) ? conflict() : error,
+    );
 
 function postgresError(
   error: unknown,

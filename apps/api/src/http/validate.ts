@@ -1,7 +1,7 @@
 /** Validación de cuerpos y consultas con los esquemas Zod compartidos. */
 import type { ValidationFailedDetails } from '@app/types';
 import type { z } from 'zod';
-import { apiError } from './api-error';
+import { apiError, apiTry } from './api-error';
 
 type Field = ValidationFailedDetails['fields'][number];
 
@@ -57,3 +57,7 @@ export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   }
   return result.data;
 }
+
+/** `parseBody` para un controlador con Effect: el rechazo es un error tipado. */
+export const parseBodyEffect = <T>(schema: z.ZodType<T>, body: unknown) =>
+  apiTry(() => parseBody(schema, body));

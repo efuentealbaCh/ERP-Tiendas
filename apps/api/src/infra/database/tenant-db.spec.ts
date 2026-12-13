@@ -1,7 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
-import { Effect, Exit } from 'effect';
+import { Cause, Effect, Exit } from 'effect';
 import type { PoolClient } from 'pg';
+import { dbEffect } from './errors';
 import {
   InvalidContextIdError,
   PlatformDb,
@@ -228,5 +229,63 @@ describe('TenantDb.runEffect', () => {
     );
     expect(result).toEqual(Exit.fail('conflict'));
     expect(texts()).toEqual(['BEGIN', SET_CONFIG, 'ROLLBACK']);
+  });
+});
+
+describe('Drizzle errors in Effect', () => {
+  const EMAIL = 'ana@example.cl';
+  const driver = new Error('duplicate key value');
+  const failed = () => new DrizzleQueryError('insert', [EMAIL], driver);
+
+  /** Lo que un registro podría escribir de ese fallo. */
+  async function written<E>(effect: Effect.Effect<unknown, E>) {
+    const exit = await Effect.runPromiseExit(effect);
+    if (!Exit.isFailure(exit)) throw new Error('Expected a failure');
+    const error = Cause.squash(exit.cause) as { cause?: unknown };
+    return {
+      error,
+      text: `${Cause.pretty(exit.cause)} ${JSON.stringify(exit.cause)}`,
+    };
+  }
+
+  const db = () => new TenantDb(fakePool().pool);
+  const platform = () => new PlatformDb(fakePool().pool);
+
+  it.each<[string, () => Effect.Effect<unknown, unknown>]>([
+    ['dbEffect', () => dbEffect(() => Promise.reject(failed()))],
+    [
+      'runEffect with a failed query',
+      () =>
+        db().runEffect(BUSINESS, () =>
+          dbEffect(() => Promise.reject(failed())),
+        ),
+    ],
+    [
+      'runEffect with the raw error',
+      () => db().runEffect(BUSINESS, () => Effect.fail(failed())),
+    ],
+    [
+      'runAsUserEffect with a defect',
+      () =>
+        db().runAsUserEffect(USER, () =>
+          Effect.promise(() => Promise.reject(failed())),
+        ),
+    ],
+    [
+      'runGlobalEffect with a thrown error',
+      () =>
+        db().runGlobalEffect(() => {
+          throw failed();
+        }),
+    ],
+    [
+      'PlatformDb.runEffect with a defect',
+      () => platform().runEffect(() => Effect.die(failed())),
+    ],
+  ])('%s never exposes the query parameters', async (_case, effect) => {
+    const { error, text } = await written(effect());
+
+    expect(text).not.toContain(EMAIL);
+    expect(error === driver || error.cause === driver).toBe(true);
   });
 });

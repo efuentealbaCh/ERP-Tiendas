@@ -9,21 +9,25 @@ import type {
   LoginRequest,
   MeResponse,
 } from '@app/types';
-import { apiError } from '../../http/api-error';
+import { Context, Effect, Layer } from 'effect';
+import { apiError, apiTry } from '../../http/api-error';
 import { normalizeEmail } from '../../http/email';
 import type { SessionIdentity } from '../../http/routes';
-import type { TenantDb, Tx } from '../../infra/database/tenant-db';
-import type { Logger } from '../../infra/logger/logger';
-import type { BusinessAccessService } from '../businesses/business-access.service';
-import type { MembershipsService } from '../members/memberships.service';
-import type { Account, AccountRepository } from './account.repository';
-import { assertStrongPassword, type PasswordHasher } from './password';
-import type { SessionRepository } from './session.repository';
 import {
-  createRefreshToken,
-  hashRefreshToken,
-  type AccessTokens,
-} from './tokens';
+  AccessTokensService,
+  LoggerService,
+  PasswordHasherService,
+  TenantDbService,
+} from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import type { ServiceError } from '../../infra/effect';
+import { BusinessAccessService } from '../businesses/business-access.service';
+import { MembershipsService } from '../members/memberships.service';
+import { AccountRepository, type Account } from './account.repository';
+import { assertStrongPassword } from './password';
+import { SessionRepository } from './session.repository';
+import { createRefreshToken, hashRefreshToken } from './tokens';
 
 /** Lo que va en las cookies. Nunca en el cuerpo de una respuesta. */
 export interface IssuedSession {
@@ -71,252 +75,331 @@ function currentPasswordInvalid() {
   );
 }
 
-export interface AuthDependencies {
-  readonly db: TenantDb;
-  readonly accounts: AccountRepository;
-  readonly sessions: SessionRepository;
-  readonly memberships: Pick<MembershipsService, 'listOwn'>;
-  /** Quien sabe describir al cajero activo de una sesión. */
-  readonly cashiers: Pick<BusinessAccessService, 'describeCashier'>;
-  readonly hasher: PasswordHasher;
-  readonly accessTokens: AccessTokens;
-  readonly logger: Logger;
-}
+type Profile = Pick<Account, 'id' | 'name' | 'email' | 'isPlatformAdmin'>;
 
-export class AuthService {
-  constructor(private readonly deps: AuthDependencies) {}
+export class AuthService extends Context.Service<AuthService>()(
+  '@app/api/AuthService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const memberships = yield* MembershipsService;
+      const cashiers = yield* BusinessAccessService;
+      const hasher = yield* PasswordHasherService;
+      const accessTokens = yield* AccessTokensService;
+      const logger = yield* LoggerService;
+      const accounts = new AccountRepository();
+      const sessions = new SessionRepository();
 
-  /**
-   * @throws {ApiError} 401 `INVALID_CREDENTIALS`, también si la cuenta no
-   * existe, está desactivada o no tiene clave.
-   */
-  async login(
-    { email, password }: LoginRequest,
-    requestId: string,
-  ): Promise<{ me: MeResponse; session: IssuedSession }> {
-    const { db, accounts, hasher, logger } = this.deps;
-    const found = await db.runGlobal((tx) =>
-      accounts.findByEmail(tx, normalizeEmail(email)),
-    );
-    const account = found?.active ? found : null;
-    // Fuera de la transacción: el hash tarda y no debe retener una conexión.
-    const matches = await hasher.verify(
-      account?.passwordHash ?? null,
-      password,
-    );
-    if (!account || !matches) {
-      logger.info({ requestId, userId: found?.id }, 'Sign-in rejected');
-      throw invalidCredentials();
-    }
+      const addToken = Effect.fnUntraced(function* (
+        tx: Tx,
+        sessionId: string,
+        absoluteExpiresAt: Date,
+      ): Effect.fn.Return<Opened, ServiceError> {
+        const { token, hash } = createRefreshToken();
+        yield* dbEffect(() => sessions.insertToken(tx, sessionId, hash));
+        return { sessionId, refreshToken: token, absoluteExpiresAt };
+      });
 
-    const opened = await db.runGlobal(async (tx) => {
-      const current = await accounts.lock(tx, account.id, 'share');
-      // La clave pudo cambiar mientras se comprobaba.
-      if (!current?.active || current.passwordHash !== account.passwordHash) {
-        throw invalidCredentials();
-      }
-      return this.openSession(tx, account.id);
-    });
-    logger.info({ requestId, userId: account.id }, 'Signed in');
-    return this.signedIn(account, opened);
-  }
+      const issue = (
+        userId: string,
+        opened: Opened,
+      ): Effect.Effect<IssuedSession> =>
+        Effect.map(
+          Effect.promise(() =>
+            accessTokens.sign({ userId, sessionId: opened.sessionId }),
+          ),
+          (accessToken) => ({
+            accessToken,
+            refreshToken: opened.refreshToken,
+            refreshExpiresAt: opened.absoluteExpiresAt,
+          }),
+        );
 
-  /** La respuesta y las cookies de una sesión abierta y ya confirmada. */
-  async signedIn(
-    account: Pick<Account, 'id' | 'name' | 'email' | 'isPlatformAdmin'>,
-    opened: Opened,
-  ): Promise<{ me: MeResponse; session: IssuedSession }> {
-    return {
-      me: await this.describe(account),
-      session: await this.issue(account.id, opened),
-    };
-  }
+      const describe = Effect.fnUntraced(function* (
+        account: Profile,
+      ): Effect.fn.Return<MeResponse, ServiceError> {
+        const { id, name, email, isPlatformAdmin } = account;
+        return {
+          user: { id, name, email, isPlatformAdmin },
+          memberships: yield* memberships.listOwn(id),
+          acting: null,
+        };
+      });
 
-  /**
-   * Rota el token de renovación. Si el token ya se había usado, alguien tiene una
-   * copia: se revoca la sesión entera.
-   *
-   * @throws {ApiError} 401 `UNAUTHENTICATED` ante cualquier problema.
-   */
-  async refresh(
-    refreshToken: string | undefined,
-    requestId: string,
-  ): Promise<IssuedSession> {
-    if (!refreshToken) throw unauthenticated();
-    const { db, accounts, sessions, logger } = this.deps;
-    const hash = hashRefreshToken(refreshToken);
+      /**
+       * Abre una sesión en la transacción de quien llama, que ya comprobó quién
+       * es la persona y dejó su cuenta fija.
+       */
+      const openSession = Effect.fn('AuthService.openSession')(function* (
+        tx: Tx,
+        userId: string,
+      ): Effect.fn.Return<Opened, ServiceError> {
+        const session = yield* dbEffect(() => sessions.insert(tx, userId));
+        return yield* addToken(tx, session.id, session.absoluteExpiresAt);
+      });
 
-    // La transacción devuelve el resultado en vez de lanzar: la revocación tiene
-    // que quedar guardada aunque la respuesta sea 401.
-    const outcome = await db.runGlobal(async (tx) => {
-      const sessionId = await sessions.findIdByToken(tx, hash);
-      const session = sessionId ? await sessions.lock(tx, sessionId) : null;
-      if (!session) return { kind: 'unknown' as const };
-      const { userId } = session;
+      /** La respuesta y las cookies de una sesión abierta y ya confirmada. */
+      const signedIn = Effect.fn('AuthService.signedIn')(function* (
+        account: Profile,
+        opened: Opened,
+      ): Effect.fn.Return<
+        { me: MeResponse; session: IssuedSession },
+        ServiceError
+      > {
+        return {
+          me: yield* describe(account),
+          session: yield* issue(account.id, opened),
+        };
+      });
 
-      if (!(await sessions.consumeToken(tx, hash))) {
-        const revoked = await sessions.revoke(tx, session.id, 'reuse');
-        return { kind: 'reused' as const, userId, revoked: revoked !== null };
-      }
-      if (!session.open) return { kind: 'closed' as const, userId };
+      /**
+       * Falla con 401 `INVALID_CREDENTIALS`, también si la cuenta no existe,
+       * está desactivada o no tiene clave.
+       */
+      const login = Effect.fn('AuthService.login')(function* (
+        { email, password }: LoginRequest,
+        requestId: string,
+      ): Effect.fn.Return<
+        { me: MeResponse; session: IssuedSession },
+        ServiceError
+      > {
+        const found = yield* db.runGlobalEffect((tx) =>
+          dbEffect(() => accounts.findByEmail(tx, normalizeEmail(email))),
+        );
+        const account = found?.active ? found : null;
+        // Fuera de la transacción: el hash tarda y no debe retener una
+        // conexión.
+        const matches = yield* Effect.promise(() =>
+          hasher.verify(account?.passwordHash ?? null, password),
+        );
+        if (!account || !matches) {
+          logger.info({ requestId, userId: found?.id }, 'Sign-in rejected');
+          return yield* invalidCredentials();
+        }
 
-      const account = await accounts.findById(tx, userId);
-      if (!account?.active) {
-        await sessions.revoke(tx, session.id, 'user_deactivated');
-        return { kind: 'closed' as const, userId };
-      }
-      await sessions.touch(tx, session.id);
+        const opened = yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            const current = yield* dbEffect(() =>
+              accounts.lock(tx, account.id, 'share'),
+            );
+            // La clave pudo cambiar mientras se comprobaba.
+            if (
+              !current?.active ||
+              current.passwordHash !== account.passwordHash
+            ) {
+              return yield* invalidCredentials();
+            }
+            return yield* openSession(tx, account.id);
+          }),
+        );
+        logger.info({ requestId, userId: account.id }, 'Signed in');
+        return yield* signedIn(account, opened);
+      });
+
+      /**
+       * Rota el token de renovación. Si el token ya se había usado, alguien
+       * tiene una copia: se revoca la sesión entera. Falla con 401
+       * `UNAUTHENTICATED` ante cualquier problema.
+       */
+      const refresh = Effect.fn('AuthService.refresh')(function* (
+        refreshToken: string | undefined,
+        requestId: string,
+      ): Effect.fn.Return<IssuedSession, ServiceError> {
+        if (!refreshToken) return yield* unauthenticated();
+        const hash = hashRefreshToken(refreshToken);
+
+        // La transacción devuelve el resultado en vez de fallar: la revocación
+        // tiene que quedar guardada aunque la respuesta sea 401.
+        const outcome = yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            const sessionId = yield* dbEffect(() =>
+              sessions.findIdByToken(tx, hash),
+            );
+            const session = sessionId
+              ? yield* dbEffect(() => sessions.lock(tx, sessionId))
+              : null;
+            if (!session) return { kind: 'unknown' as const };
+            const { userId } = session;
+
+            if (!(yield* dbEffect(() => sessions.consumeToken(tx, hash)))) {
+              const revoked = yield* dbEffect(() =>
+                sessions.revoke(tx, session.id, 'reuse'),
+              );
+              return {
+                kind: 'reused' as const,
+                userId,
+                revoked: revoked !== null,
+              };
+            }
+            if (!session.open) return { kind: 'closed' as const, userId };
+
+            const account = yield* dbEffect(() =>
+              accounts.findById(tx, userId),
+            );
+            if (!account?.active) {
+              yield* dbEffect(() =>
+                sessions.revoke(tx, session.id, 'user_deactivated'),
+              );
+              return { kind: 'closed' as const, userId };
+            }
+            yield* dbEffect(() => sessions.touch(tx, session.id));
+            return {
+              kind: 'rotated' as const,
+              userId,
+              opened: yield* addToken(
+                tx,
+                session.id,
+                session.absoluteExpiresAt,
+              ),
+            };
+          }),
+        );
+
+        if (outcome.kind === 'reused') {
+          logger.warn(
+            { requestId, userId: outcome.userId },
+            outcome.revoked
+              ? 'Refresh token reused; session revoked'
+              : 'Refresh token reused on a closed session',
+          );
+        }
+        if (outcome.kind !== 'rotated') return yield* unauthenticated();
+        return yield* issue(outcome.userId, outcome.opened);
+      });
+
+      /**
+       * Revoca la sesión de cualquiera de las dos cookies. No falla si no hay
+       * ninguna.
+       */
+      const logout = Effect.fn('AuthService.logout')(function* (
+        tokens: PresentedTokens,
+        requestId: string,
+      ): Effect.fn.Return<void, ServiceError> {
+        const { accessToken } = tokens;
+        const claims = accessToken
+          ? yield* Effect.promise(() => accessTokens.verify(accessToken))
+          : null;
+
+        const signedOut = yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            const ids = new Set<string>();
+            if (claims) ids.add(claims.sessionId);
+            if (tokens.refreshToken) {
+              const hash = hashRefreshToken(tokens.refreshToken);
+              const id = yield* dbEffect(() =>
+                sessions.findIdByToken(tx, hash),
+              );
+              if (id) ids.add(id);
+            }
+            const users = new Set<string>();
+            for (const id of ids) {
+              const userId = yield* dbEffect(() =>
+                sessions.revoke(tx, id, 'logout'),
+              );
+              if (userId) users.add(userId);
+            }
+            return users;
+          }),
+        );
+        for (const userId of signedOut) {
+          logger.info({ requestId, userId }, 'Signed out');
+        }
+      });
+
+      /** La persona de un token de acceso, si su sesión sigue vigente. */
+      const authenticate = Effect.fn('AuthService.authenticate')(function* (
+        accessToken: string | undefined,
+      ): Effect.fn.Return<SessionIdentity | null, ServiceError> {
+        if (!accessToken) return null;
+        const claims = yield* Effect.promise(() =>
+          accessTokens.verify(accessToken),
+        );
+        if (!claims) return null;
+        return yield* db.runGlobalEffect((tx) =>
+          dbEffect(() =>
+            sessions.findIdentity(tx, claims.sessionId, claims.userId),
+          ),
+        );
+      });
+
+      /**
+       * Con un cajero activo, `user` sigue siendo quien abrió la sesión, pero
+       * sin lo que el cajero no puede usar: no es operador y solo ve el negocio
+       * del dispositivo, con los roles del cajero.
+       */
+      const me = Effect.fn('AuthService.me')(function* (
+        identity: SessionIdentity,
+      ): Effect.fn.Return<MeResponse, ServiceError> {
+        const { acting, userId: id, name, email } = identity;
+        if (!acting) return yield* describe({ ...identity, id });
+        return {
+          user: { id, name, email, isPlatformAdmin: false },
+          ...(yield* cashiers.describeCashier(identity, acting)),
+        };
+      });
+
+      /**
+       * Cambia la clave, revoca las demás sesiones y rota la propia. Falla con
+       * 403 `CURRENT_PASSWORD_INVALID`, 400 `WEAK_PASSWORD` o 401
+       * `UNAUTHENTICATED` si la sesión se cerró mientras tanto.
+       */
+      const changePassword = Effect.fn('AuthService.changePassword')(function* (
+        identity: SessionIdentity,
+        { currentPassword, newPassword }: ChangePasswordRequest,
+        requestId: string,
+      ): Effect.fn.Return<IssuedSession, ServiceError> {
+        const { userId, sessionId } = identity;
+        const account = yield* db.runGlobalEffect((tx) =>
+          dbEffect(() => accounts.findById(tx, userId)),
+        );
+        const stored = account?.passwordHash ?? null;
+        const matches = yield* Effect.promise(() =>
+          hasher.verify(stored, currentPassword),
+        );
+        if (!matches || !account) return yield* currentPasswordInvalid();
+        yield* apiTry(() => assertStrongPassword(newPassword, account));
+        const newHash = yield* Effect.promise(() => hasher.hash(newPassword));
+
+        const opened = yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            const current = yield* dbEffect(() =>
+              accounts.lock(tx, userId, 'update'),
+            );
+            const session = yield* dbEffect(() => sessions.lock(tx, sessionId));
+            // Otro cambio simultáneo pudo cerrar esta sesión o cambiar la
+            // clave.
+            if (!session?.open || !current?.active) {
+              return yield* unauthenticated();
+            }
+            if (current.passwordHash !== stored) {
+              return yield* currentPasswordInvalid();
+            }
+
+            yield* dbEffect(() => accounts.updatePassword(tx, userId, newHash));
+            yield* dbEffect(() =>
+              sessions.revokeOthers(tx, userId, sessionId, 'password_changed'),
+            );
+            yield* dbEffect(() => sessions.consumeAllTokens(tx, sessionId));
+            yield* dbEffect(() => sessions.touch(tx, sessionId));
+            return yield* addToken(tx, sessionId, session.absoluteExpiresAt);
+          }),
+        );
+        logger.info({ requestId, userId }, 'Password changed');
+        return yield* issue(userId, opened);
+      });
+
       return {
-        kind: 'rotated' as const,
-        userId,
-        opened: await this.addToken(tx, session.id, session.absoluteExpiresAt),
+        login,
+        signedIn,
+        refresh,
+        logout,
+        authenticate,
+        me,
+        changePassword,
+        openSession,
       };
-    });
-
-    if (outcome.kind === 'reused') {
-      logger.warn(
-        { requestId, userId: outcome.userId },
-        outcome.revoked
-          ? 'Refresh token reused; session revoked'
-          : 'Refresh token reused on a closed session',
-      );
-    }
-    if (outcome.kind !== 'rotated') throw unauthenticated();
-    return this.issue(outcome.userId, outcome.opened);
-  }
-
-  /**
-   * Revoca la sesión de cualquiera de las dos cookies. No falla si no hay
-   * ninguna.
-   */
-  async logout(tokens: PresentedTokens, requestId: string): Promise<void> {
-    const { db, sessions, accessTokens, logger } = this.deps;
-    const claims = tokens.accessToken
-      ? await accessTokens.verify(tokens.accessToken)
-      : null;
-
-    const signedOut = await db.runGlobal(async (tx) => {
-      const ids = new Set<string>();
-      if (claims) ids.add(claims.sessionId);
-      if (tokens.refreshToken) {
-        const hash = hashRefreshToken(tokens.refreshToken);
-        const id = await sessions.findIdByToken(tx, hash);
-        if (id) ids.add(id);
-      }
-      const users = new Set<string>();
-      for (const id of ids) {
-        const userId = await sessions.revoke(tx, id, 'logout');
-        if (userId) users.add(userId);
-      }
-      return users;
-    });
-    for (const userId of signedOut) {
-      logger.info({ requestId, userId }, 'Signed out');
-    }
-  }
-
-  /** La persona de un token de acceso, si su sesión sigue vigente. */
-  async authenticate(
-    accessToken: string | undefined,
-  ): Promise<SessionIdentity | null> {
-    if (!accessToken) return null;
-    const claims = await this.deps.accessTokens.verify(accessToken);
-    if (!claims) return null;
-    return this.deps.db.runGlobal((tx) =>
-      this.deps.sessions.findIdentity(tx, claims.sessionId, claims.userId),
-    );
-  }
-
-  /**
-   * Con un cajero activo, `user` sigue siendo quien abrió la sesión, pero sin lo
-   * que el cajero no puede usar: no es operador y solo ve el negocio del
-   * dispositivo, con los roles del cajero.
-   */
-  async me(identity: SessionIdentity): Promise<MeResponse> {
-    const { acting, userId: id, name, email } = identity;
-    if (!acting) return this.describe({ ...identity, id });
-    return {
-      user: { id, name, email, isPlatformAdmin: false },
-      ...(await this.deps.cashiers.describeCashier(identity, acting)),
-    };
-  }
-
-  /**
-   * Cambia la clave, revoca las demás sesiones y rota la propia.
-   *
-   * @throws {ApiError} 403 `CURRENT_PASSWORD_INVALID`, 400 `WEAK_PASSWORD` o 401
-   * `UNAUTHENTICATED` si la sesión se cerró mientras tanto.
-   */
-  async changePassword(
-    identity: SessionIdentity,
-    { currentPassword, newPassword }: ChangePasswordRequest,
-    requestId: string,
-  ): Promise<IssuedSession> {
-    const { db, accounts, sessions, hasher, logger } = this.deps;
-    const { userId, sessionId } = identity;
-    const account = await db.runGlobal((tx) => accounts.findById(tx, userId));
-    const stored = account?.passwordHash ?? null;
-    if (!(await hasher.verify(stored, currentPassword)) || !account) {
-      throw currentPasswordInvalid();
-    }
-    assertStrongPassword(newPassword, account);
-    const newHash = await hasher.hash(newPassword);
-
-    const opened = await db.runGlobal(async (tx) => {
-      const current = await accounts.lock(tx, userId, 'update');
-      const session = await sessions.lock(tx, sessionId);
-      // Otro cambio simultáneo pudo cerrar esta sesión o cambiar la clave.
-      if (!session?.open || !current?.active) throw unauthenticated();
-      if (current.passwordHash !== stored) throw currentPasswordInvalid();
-
-      await accounts.updatePassword(tx, userId, newHash);
-      await sessions.revokeOthers(tx, userId, sessionId, 'password_changed');
-      await sessions.consumeAllTokens(tx, sessionId);
-      await sessions.touch(tx, sessionId);
-      return this.addToken(tx, sessionId, session.absoluteExpiresAt);
-    });
-    logger.info({ requestId, userId }, 'Password changed');
-    return this.issue(userId, opened);
-  }
-
-  /**
-   * Abre una sesión en la transacción de quien llama, que ya comprobó quién es la
-   * persona y dejó su cuenta fija.
-   */
-  async openSession(tx: Tx, userId: string): Promise<Opened> {
-    const session = await this.deps.sessions.insert(tx, userId);
-    return this.addToken(tx, session.id, session.absoluteExpiresAt);
-  }
-
-  private async addToken(
-    tx: Tx,
-    sessionId: string,
-    absoluteExpiresAt: Date,
-  ): Promise<Opened> {
-    const { token, hash } = createRefreshToken();
-    await this.deps.sessions.insertToken(tx, sessionId, hash);
-    return { sessionId, refreshToken: token, absoluteExpiresAt };
-  }
-
-  private async issue(userId: string, opened: Opened): Promise<IssuedSession> {
-    return {
-      accessToken: await this.deps.accessTokens.sign({
-        userId,
-        sessionId: opened.sessionId,
-      }),
-      refreshToken: opened.refreshToken,
-      refreshExpiresAt: opened.absoluteExpiresAt,
-    };
-  }
-
-  private async describe(
-    account: Pick<Account, 'id' | 'name' | 'email' | 'isPlatformAdmin'>,
-  ): Promise<MeResponse> {
-    const { id, name, email, isPlatformAdmin } = account;
-    return {
-      user: { id, name, email, isPlatformAdmin },
-      memberships: await this.deps.memberships.listOwn(id),
-      acting: null,
-    };
-  }
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

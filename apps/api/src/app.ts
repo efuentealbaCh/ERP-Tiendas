@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Context, Effect, Layer, ManagedRuntime } from 'effect';
+import type { Pool } from 'pg';
 import type { ApiEnv } from './config/env.validation';
 import { createExpressApp } from './http/express-app';
 import { closeHttpServer, listen } from './http/http-server';
@@ -11,8 +12,12 @@ import {
 import { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import type { Logger } from './infra/logger/logger';
 import { createApiQueues } from './infra/queue/api-queues';
-import { closeValkeyClient, createValkeyClient } from './infra/valkey/valkey';
-import { createServices } from './services';
+import {
+  closeValkeyClient,
+  createValkeyClient,
+  type ValkeyClient,
+} from './infra/valkey/valkey';
+import { ApiWiring, apiWiringLayer } from './services';
 
 /** Plazos en milisegundos. */
 export interface ApiTimeouts {
@@ -67,12 +72,29 @@ async function closeAll(closings: readonly Promise<void>[]): Promise<void> {
   if (failure) throw failure.reason;
 }
 
-class ApiServer extends Context.Service<ApiServer, Server>()('ApiServer') {}
+/** Pools de `erp_app` y `erp_platform`. */
+class Postgres extends Context.Service<
+  Postgres,
+  { readonly app: Pool; readonly platform: Pool }
+>()('@app/api/Postgres') {}
+
+/** El cliente de Valkey y las colas que lo usan. */
+class Valkey extends Context.Service<
+  Valkey,
+  {
+    readonly client: ValkeyClient;
+    readonly queues: ReturnType<typeof createApiQueues>;
+  }
+>()('@app/api/Valkey') {}
+
+class ApiServer extends Context.Service<ApiServer, Server>()(
+  '@app/api/ApiServer',
+) {}
 
 /**
- * Capa dueña de los recursos. Todos se adquieren en el mismo scope, uno tras
- * otro, así que se liberan en orden inverso: primero el servidor HTTP (deja de
- * entrar trabajo), luego Valkey con sus colas y al final PostgreSQL.
+ * Capa dueña de los recursos. Cada uno depende del anterior, así que se liberan
+ * en orden inverso: primero el servidor HTTP (deja de entrar trabajo), luego
+ * Valkey con sus colas y al final PostgreSQL.
  */
 function apiLayer({ env, logger, timeouts }: ApiOptions) {
   const limits = { ...DEFAULT_TIMEOUTS, ...timeouts };
@@ -94,65 +116,87 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
       }),
     );
 
-  return Layer.effect(
+  // Los dos pools se cierran juntos y en paralelo, con el mismo plazo: así el
+  // apagado sigue cabiendo en `SHUTDOWN_DEADLINE_MS`.
+  const postgresLayer = Layer.effect(
+    Postgres,
+    resource(
+      'postgres',
+      () => ({
+        app: createPostgresPool(env.DATABASE_URL, logger),
+        platform: createPostgresPool(env.DATABASE_URL_PLATFORM, logger, {
+          applicationName: 'erp-api-platform',
+          max: PLATFORM_POOL_MAX,
+        }),
+      }),
+      (pools) =>
+        closeAll(
+          Object.values(pools).map((pool) =>
+            closePostgresPool(pool, limits.postgresCloseMs),
+          ),
+        ),
+    ),
+  );
+
+  // Las colas usan Valkey: se cierran con él y en paralelo, con el mismo plazo,
+  // para que el apagado siga cabiendo en `SHUTDOWN_DEADLINE_MS`.
+  const valkeyLayer = Layer.effect(
+    Valkey,
+    resource(
+      'valkey',
+      () => {
+        const client = createValkeyClient(env.VALKEY_URL, logger);
+        return {
+          client,
+          queues: createApiQueues(client, env.VALKEY_URL, logger),
+        };
+      },
+      ({ client, queues }) =>
+        closeAll([
+          queues.close(limits.valkeyCloseMs),
+          closeValkeyClient(client, limits.valkeyCloseMs),
+        ]),
+    ),
+  );
+
+  const wiringLayer = Layer.unwrap(
+    Effect.gen(function* () {
+      const postgres = yield* Postgres;
+      const valkey = yield* Valkey;
+      return apiWiringLayer({
+        env,
+        postgres: postgres.app,
+        tenantDb: new TenantDb(postgres.app),
+        platformDb: new PlatformDb(postgres.platform),
+        valkey: valkey.client,
+        emails: valkey.queues.emails,
+        logger,
+        healthTimeoutMs: limits.healthMs,
+        rateLimitTimeoutMs: limits.rateLimitMs,
+      });
+    }),
+  );
+
+  const serverLayer = Layer.effect(
     ApiServer,
     Effect.gen(function* () {
-      // Los dos pools se cierran juntos y en paralelo, con el mismo plazo: así
-      // el apagado sigue cabiendo en `SHUTDOWN_DEADLINE_MS`.
-      const postgres = yield* resource(
-        'postgres',
-        () => ({
-          app: createPostgresPool(env.DATABASE_URL, logger),
-          platform: createPostgresPool(env.DATABASE_URL_PLATFORM, logger, {
-            applicationName: 'erp-api-platform',
-            max: PLATFORM_POOL_MAX,
-          }),
-        }),
-        (pools) =>
-          closeAll(
-            Object.values(pools).map((pool) =>
-              closePostgresPool(pool, limits.postgresCloseMs),
-            ),
-          ),
-      );
-      // Las colas usan Valkey: se cierran con él y en paralelo, con el mismo
-      // plazo, para que el apagado siga cabiendo en `SHUTDOWN_DEADLINE_MS`.
-      const valkey = yield* resource(
-        'valkey',
-        () => {
-          const client = createValkeyClient(env.VALKEY_URL, logger);
-          return {
-            client,
-            queues: createApiQueues(client, env.VALKEY_URL, logger),
-          };
-        },
-        ({ client, queues }) =>
-          closeAll([
-            queues.close(limits.valkeyCloseMs),
-            closeValkeyClient(client, limits.valkeyCloseMs),
-          ]),
-      );
+      const { queues } = yield* Valkey;
+      const { routes, access, schedules } = yield* ApiWiring;
       return yield* resource(
         'http',
         () => {
-          const { routes, access, schedules } = createServices({
-            env,
-            postgres: postgres.app,
-            tenantDb: new TenantDb(postgres.app),
-            platformDb: new PlatformDb(postgres.platform),
-            valkey: valkey.client,
-            emails: valkey.queues.emails,
-            logger,
-            healthTimeoutMs: limits.healthMs,
-            rateLimitTimeoutMs: limits.rateLimitMs,
-          });
           const server = createServer(createExpressApp(routes, logger, access));
-          valkey.queues.startSchedules(schedules);
+          queues.startSchedules(schedules);
           return server;
         },
         (server) => closeHttpServer(server, limits.httpDrainMs),
       );
     }),
+  );
+
+  return serverLayer.pipe(
+    Layer.provide(wiringLayer),
+    Layer.provide(valkeyLayer.pipe(Layer.provideMerge(postgresLayer))),
   );
 }
 

@@ -4,6 +4,7 @@ import {
   type SystemPingResult,
 } from '@app/types';
 import { UnrecoverableError } from 'bullmq';
+import { Effect } from 'effect';
 import { z } from 'zod';
 
 const payloadSchema = z.object({
@@ -19,20 +20,23 @@ export interface SystemPingJob {
 
 /**
  * Devuelve el mismo ping que recibe. No tiene efectos, así que es seguro
- * ejecutarlo varias veces.
- *
- * @throws UnrecoverableError si el trabajo o su payload no son válidos: no se
- * reintenta y queda en `failed`. El mensaje no repite el payload.
+ * ejecutarlo varias veces. Falla con `UnrecoverableError` si el trabajo o su
+ * payload no son válidos: no se reintenta y queda en `failed`. El mensaje no
+ * repite el payload.
  */
-export async function processSystemPing(
+export const processSystemPing = Effect.fn('processSystemPing')(function* (
   job: SystemPingJob,
-): Promise<SystemPingResult> {
+): Effect.fn.Return<SystemPingResult, UnrecoverableError> {
   if (job.name !== SYSTEM_PING_JOB) {
-    throw new UnrecoverableError('Unknown job name in the system ping queue');
+    return yield* Effect.fail(
+      new UnrecoverableError('Unknown job name in the system ping queue'),
+    );
   }
   const payload = payloadSchema.safeParse(job.data);
   if (!payload.success) {
-    throw new UnrecoverableError('Invalid system ping payload');
+    return yield* Effect.fail(
+      new UnrecoverableError('Invalid system ping payload'),
+    );
   }
   return payload.data;
-}
+});

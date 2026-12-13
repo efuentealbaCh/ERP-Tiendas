@@ -17,8 +17,8 @@
  */
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { Effect, Exit, type Cause } from 'effect';
-import { DatabaseError } from './errors';
+import { Cause, Effect, Exit } from 'effect';
+import { DatabaseError, unwrapDrizzleError } from './errors';
 import type { PoolClient, QueryResultRow } from 'pg';
 import * as schema from './schema';
 
@@ -64,14 +64,6 @@ function contextId(kind: 'business' | 'user', id: string): string {
 }
 
 /**
- * El error de PostgreSQL sin la envoltura de Drizzle, que copia en el mensaje la
- * consulta y sus parámetros (correos, hashes) y acabaría en los registros.
- */
-function withoutParams(error: unknown): unknown {
-  return error instanceof DrizzleQueryError ? (error.cause ?? error) : error;
-}
-
-/**
  * Abre una transacción, fija el contexto y ejecuta `work`. Si algo falla hace
  * `ROLLBACK`; si el `ROLLBACK` también falla, la conexión se descarta en vez de
  * volver al pool con una transacción a medias.
@@ -113,7 +105,7 @@ async function inTransaction<T>(
           ? rollbackError
           : new Error('ROLLBACK failed');
     }
-    throw withoutParams(error);
+    throw unwrapDrizzleError(error);
   } finally {
     open = false;
     client.release(broken);
@@ -122,6 +114,29 @@ async function inTransaction<T>(
 
 class WorkFailure<E> {
   constructor(readonly cause: Cause.Cause<E>) {}
+}
+
+/** Una consulta fallida no sale con sus parámetros, ni como error ni defecto. */
+function safeFailure(error: unknown): unknown {
+  return error instanceof DrizzleQueryError
+    ? new DatabaseError({ cause: unwrapDrizzleError(error) })
+    : error;
+}
+
+function safeCause<E>(cause: Cause.Cause<E>): Cause.Cause<E | DatabaseError> {
+  return Cause.fromReasons(
+    cause.reasons.map((reason) => {
+      if (Cause.isFailReason(reason)) {
+        return Cause.makeFailReason(
+          safeFailure(reason.error) as E | DatabaseError,
+        );
+      }
+      if (Cause.isDieReason(reason)) {
+        return Cause.makeDieReason(safeFailure(reason.defect));
+      }
+      return reason;
+    }),
+  );
 }
 
 function transactionEffect<A, E>(
@@ -142,12 +157,13 @@ function transactionEffect<A, E>(
         (
           error,
         ): Effect.Effect<never, E | InvalidContextIdError | DatabaseError> => {
-          if (error instanceof WorkFailure)
-            return Effect.failCause(error.cause as Cause.Cause<E>);
+          if (error instanceof WorkFailure) {
+            return Effect.failCause(safeCause(error.cause as Cause.Cause<E>));
+          }
           return Effect.fail(
             error instanceof InvalidContextIdError
               ? error
-              : new DatabaseError({ cause: error }),
+              : new DatabaseError({ cause: unwrapDrizzleError(error) }),
           );
         },
       ),

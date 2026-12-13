@@ -8,24 +8,30 @@ import type {
   InvitationPreviewResponse,
   MeResponse,
 } from '@app/types';
-import { apiError } from '../../http/api-error';
-import { isUniqueViolation } from '../../infra/database/errors';
-import type { TenantDb, Tx } from '../../infra/database/tenant-db';
-import type { Logger } from '../../infra/logger/logger';
-import type { AuditService } from '../audit/audit.service';
-import type { Account, AccountRepository } from '../auth/account.repository';
+import { Context, Effect, Layer } from 'effect';
+import { apiError, apiTry } from '../../http/api-error';
 import {
+  LoggerService,
+  PasswordHasherService,
+  TenantDbService,
+} from '../../infra/context';
+import { dbEffect, onUniqueViolation } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import type { ServiceError } from '../../infra/effect';
+import { AuditService } from '../audit/audit.service';
+import { AccountRepository, type Account } from '../auth/account.repository';
+import {
+  AuthService,
   invalidCredentials,
-  type AuthService,
   type IssuedSession,
 } from '../auth/auth.service';
-import { assertStrongPassword, type PasswordHasher } from '../auth/password';
-import type { BusinessRepository } from '../businesses/business.repository';
-import type { StoreRepository } from '../stores/store.repository';
-import type { Invitation, InvitationRepository } from './invitation.repository';
+import { assertStrongPassword } from '../auth/password';
+import { BusinessRepository } from '../businesses/business.repository';
+import { StoreRepository } from '../stores/store.repository';
+import { InvitationRepository, type Invitation } from './invitation.repository';
 import { invitationUnavailable } from './invitation-issuer';
 import { invitationNotFound, parseInvitationToken } from './invitation-token';
-import type { MembershipsService } from './memberships.service';
+import { MembershipsService } from './memberships.service';
 
 function nameRequired() {
   return apiError(400, 'VALIDATION_FAILED', 'Revisa los datos enviados.', {
@@ -38,201 +44,227 @@ type Identity =
   | { readonly existing: Account }
   | { readonly name: string; readonly passwordHash: string };
 
-export interface InvitationAcceptanceDependencies {
-  readonly db: TenantDb;
-  readonly invitations: InvitationRepository;
-  readonly businesses: Pick<BusinessRepository, 'find' | 'lock'>;
-  readonly stores: Pick<StoreRepository, 'list'>;
-  readonly accounts: AccountRepository;
-  readonly memberships: Pick<MembershipsService, 'join'>;
-  readonly hasher: PasswordHasher;
-  readonly audit: Pick<AuditService, 'record'>;
-  readonly auth: Pick<AuthService, 'openSession' | 'signedIn'>;
-  readonly logger: Logger;
-}
+export class InvitationAcceptanceService extends Context.Service<InvitationAcceptanceService>()(
+  '@app/api/InvitationAcceptanceService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const memberships = yield* MembershipsService;
+      const hasher = yield* PasswordHasherService;
+      const audit = yield* AuditService;
+      const auth = yield* AuthService;
+      const logger = yield* LoggerService;
+      const invitations = new InvitationRepository();
+      const businesses = new BusinessRepository();
+      const stores = new StoreRepository();
+      const accounts = new AccountRepository();
 
-export class InvitationAcceptanceService {
-  constructor(private readonly deps: InvitationAcceptanceDependencies) {}
-
-  /**
-   * @throws {ApiError} 404 `INVITATION_NOT_FOUND` o 410
-   * `INVITATION_UNAVAILABLE`.
-   */
-  async preview(token: string): Promise<InvitationPreviewResponse> {
-    const { db, businesses, stores, accounts } = this.deps;
-    const { businessId, secretHash } = parseInvitationToken(token);
-    return db.run(businessId, async (tx) => {
-      const invitation = await this.requirePending(tx, businessId, secretHash);
-      const business = (await businesses.find(tx, businessId))!;
-      const names =
-        invitation.storeIds.length === 0
-          ? []
-          : (await stores.list(tx, businessId))
-              .filter(({ id }) => invitation.storeIds.includes(id))
-              .map(({ name }) => name);
-      return {
-        businessName: business.name,
-        email: invitation.email,
-        roles: invitation.roles,
-        storeNames: names,
-        accountExists:
-          (await accounts.findByEmail(tx, invitation.email)) !== null,
-        expiresAt: invitation.expiresAt.toISOString(),
-      };
-    });
-  }
-
-  /**
-   * Con cuenta nueva la crea con su clave; con una existente exige su clave y no
-   * le cambia nada. Deja a la persona con la sesión iniciada.
-   *
-   * @throws {ApiError} 404 `INVITATION_NOT_FOUND`, 410
-   * `INVITATION_UNAVAILABLE`, 403 `BUSINESS_SUSPENDED`, 401
-   * `INVALID_CREDENTIALS`, 400 `WEAK_PASSWORD` o `VALIDATION_FAILED`, o 409
-   * `ALREADY_MEMBER`.
-   */
-  async accept(
-    request: AcceptInvitationRequest,
-    requestId: string,
-  ): Promise<{ me: MeResponse; session: IssuedSession }> {
-    const { db, businesses, auth, logger } = this.deps;
-    const { businessId, secretHash } = parseInvitationToken(request.token);
-    const found = await db.run(businessId, async (tx) => {
-      const invitation = await this.requirePending(tx, businessId, secretHash);
-      await this.assertActiveBusiness(tx, businessId);
-      return {
-        email: invitation.email,
-        account: await this.deps.accounts.findByEmail(tx, invitation.email),
-      };
-    });
-    // Fuera de la transacción: el hash tarda y no debe retener una conexión.
-    const identity = await this.identify(found, request);
-
-    const joined = await db.run(businessId, async (tx) => {
-      // El mismo orden que las escrituras del negocio: primero su fila.
-      await businesses.lock(tx, businessId);
-      const invitation = await this.requirePending(tx, businessId, secretHash, {
-        lock: true,
+      const requirePending = Effect.fnUntraced(function* (
+        tx: Tx,
+        businessId: string,
+        secretHash: Buffer,
+        options?: { lock: boolean },
+      ): Effect.fn.Return<Invitation, ServiceError> {
+        const invitation = yield* dbEffect(() =>
+          invitations.findByTokenHash(tx, businessId, secretHash, options),
+        );
+        if (!invitation) return yield* invitationNotFound();
+        if (invitation.status !== 'pending') {
+          return yield* invitationUnavailable(invitation.status);
+        }
+        return invitation;
       });
-      await this.assertActiveBusiness(tx, businessId);
-      const account = await this.resolveAccount(tx, invitation, identity);
-      const membership = await this.deps.memberships.join(
-        tx,
-        businessId,
-        account.id,
-        invitation,
-      );
-      if (
-        !(await this.deps.invitations.accept(
-          tx,
-          businessId,
-          invitation.id,
-          account.id,
-        ))
+
+      const assertActiveBusiness = Effect.fnUntraced(function* (
+        tx: Tx,
+        businessId: string,
       ) {
-        throw invitationUnavailable('expired');
-      }
-      await this.deps.audit.record(tx, {
-        businessId,
-        actor: { kind: 'member', userId: account.id, name: account.name },
-        action: 'member.joined',
-        entity: 'membership',
-        entityId: membership.membershipId,
-        after: {
-          userId: account.id,
-          roles: membership.roles,
-          storeIds: membership.storeIds,
-          active: true,
-          invitationId: invitation.id,
-        },
-        requestId,
+        const business = yield* dbEffect(() => businesses.find(tx, businessId));
+        if (business?.status !== 'active') {
+          return yield* apiError(
+            403,
+            'BUSINESS_SUSPENDED',
+            'El negocio está suspendido: por ahora nadie puede sumarse.',
+          );
+        }
       });
-      return { account, session: await auth.openSession(tx, account.id) };
-    });
-    logger.info(
-      { requestId, userId: joined.account.id, businessId },
-      'Invitation accepted',
-    );
-    return auth.signedIn(joined.account, joined.session);
-  }
 
-  /** @throws {ApiError} Si la clave no sirve para esa cuenta o es débil. */
-  private async identify(
-    { email, account }: { email: string; account: Account | null },
-    { name, password }: AcceptInvitationRequest,
-  ): Promise<Identity> {
-    const { hasher } = this.deps;
-    if (account) {
-      // Una cuenta desactivada se rechaza igual que una clave equivocada.
-      const matches = await hasher.verify(
-        account.active ? account.passwordHash : null,
-        password,
+      /** Falla si la clave no sirve para esa cuenta o es débil. */
+      const identify = Effect.fnUntraced(function* (
+        { email, account }: { email: string; account: Account | null },
+        { name, password }: AcceptInvitationRequest,
+      ): Effect.fn.Return<Identity, ServiceError> {
+        if (account) {
+          // Una cuenta desactivada se rechaza igual que una clave equivocada.
+          const matches = yield* Effect.promise(() =>
+            hasher.verify(
+              account.active ? account.passwordHash : null,
+              password,
+            ),
+          );
+          if (!matches) return yield* invalidCredentials();
+          return { existing: account };
+        }
+        if (!name) return yield* nameRequired();
+        yield* apiTry(() => assertStrongPassword(password, { email, name }));
+        const passwordHash = yield* Effect.promise(() => hasher.hash(password));
+        return { name, passwordHash };
+      });
+
+      /** La cuenta que se une, comprobada de nuevo o creada aquí. */
+      const resolveAccount = Effect.fnUntraced(function* (
+        tx: Tx,
+        { email }: Invitation,
+        identity: Identity,
+      ): Effect.fn.Return<Account, ServiceError> {
+        if ('existing' in identity) {
+          const { existing } = identity;
+          const current = yield* dbEffect(() =>
+            accounts.lock(tx, existing.id, 'share'),
+          );
+          // La clave pudo cambiar mientras se comprobaba.
+          if (
+            !current?.active ||
+            current.passwordHash !== existing.passwordHash
+          ) {
+            return yield* invalidCredentials();
+          }
+          return current;
+        }
+        // Si se creó mientras tanto, ahora hace falta su clave.
+        return yield* dbEffect(() =>
+          accounts.createVerified(tx, { email, ...identity }),
+        ).pipe(onUniqueViolation('users_email_key', invalidCredentials));
+      });
+
+      /**
+       * Falla con 404 `INVITATION_NOT_FOUND` o 410 `INVITATION_UNAVAILABLE`.
+       */
+      const preview = Effect.fn('InvitationAcceptanceService.preview')(
+        function* (
+          token: string,
+        ): Effect.fn.Return<InvitationPreviewResponse, ServiceError> {
+          const { businessId, secretHash } = yield* apiTry(() =>
+            parseInvitationToken(token),
+          );
+          return yield* db.runEffect(businessId, (tx) =>
+            Effect.gen(function* () {
+              const invitation = yield* requirePending(
+                tx,
+                businessId,
+                secretHash,
+              );
+              const business = (yield* dbEffect(() =>
+                businesses.find(tx, businessId),
+              ))!;
+              const names =
+                invitation.storeIds.length === 0
+                  ? []
+                  : (yield* dbEffect(() => stores.list(tx, businessId)))
+                      .filter(({ id }) => invitation.storeIds.includes(id))
+                      .map(({ name }) => name);
+              const account = yield* dbEffect(() =>
+                accounts.findByEmail(tx, invitation.email),
+              );
+              return {
+                businessName: business.name,
+                email: invitation.email,
+                roles: invitation.roles,
+                storeNames: names,
+                accountExists: account !== null,
+                expiresAt: invitation.expiresAt.toISOString(),
+              };
+            }),
+          );
+        },
       );
-      if (!matches) throw invalidCredentials();
-      return { existing: account };
-    }
-    if (!name) throw nameRequired();
-    assertStrongPassword(password, { email, name });
-    return { name, passwordHash: await hasher.hash(password) };
-  }
 
-  /** La cuenta que se une, comprobada de nuevo o creada en la transacción. */
-  private async resolveAccount(
-    tx: Tx,
-    { email }: Invitation,
-    identity: Identity,
-  ): Promise<Account> {
-    const { accounts } = this.deps;
-    if ('existing' in identity) {
-      const { existing } = identity;
-      const current = await accounts.lock(tx, existing.id, 'share');
-      // La clave pudo cambiar mientras se comprobaba.
-      if (!current?.active || current.passwordHash !== existing.passwordHash) {
-        throw invalidCredentials();
-      }
-      return current;
-    }
-    try {
-      return await accounts.createVerified(tx, { email, ...identity });
-    } catch (error) {
-      // Se creó mientras tanto: ahora hace falta su clave.
-      if (isUniqueViolation(error, 'users_email_key')) {
-        throw invalidCredentials();
-      }
-      throw error;
-    }
-  }
+      /**
+       * Con cuenta nueva la crea con su clave; con una existente exige su clave
+       * y no le cambia nada. Deja a la persona con la sesión iniciada. Falla con
+       * 404 `INVITATION_NOT_FOUND`, 410 `INVITATION_UNAVAILABLE`, 403
+       * `BUSINESS_SUSPENDED`, 401 `INVALID_CREDENTIALS`, 400 `WEAK_PASSWORD` o
+       * `VALIDATION_FAILED`, o 409 `ALREADY_MEMBER`.
+       */
+      const accept = Effect.fn('InvitationAcceptanceService.accept')(function* (
+        request: AcceptInvitationRequest,
+        requestId: string,
+      ): Effect.fn.Return<
+        { me: MeResponse; session: IssuedSession },
+        ServiceError
+      > {
+        const { businessId, secretHash } = yield* apiTry(() =>
+          parseInvitationToken(request.token),
+        );
+        const found = yield* db.runEffect(businessId, (tx) =>
+          Effect.gen(function* () {
+            const invitation = yield* requirePending(
+              tx,
+              businessId,
+              secretHash,
+            );
+            yield* assertActiveBusiness(tx, businessId);
+            const account = yield* dbEffect(() =>
+              accounts.findByEmail(tx, invitation.email),
+            );
+            return { email: invitation.email, account };
+          }),
+        );
+        // Fuera de la transacción: el hash tarda y no debe retener una
+        // conexión.
+        const identity = yield* identify(found, request);
 
-  private async requirePending(
-    tx: Tx,
-    businessId: string,
-    secretHash: Buffer,
-    options?: { lock: boolean },
-  ): Promise<Invitation> {
-    const invitation = await this.deps.invitations.findByTokenHash(
-      tx,
-      businessId,
-      secretHash,
-      options,
-    );
-    if (!invitation) throw invitationNotFound();
-    if (invitation.status !== 'pending') {
-      throw invitationUnavailable(invitation.status);
-    }
-    return invitation;
-  }
+        const joined = yield* db.runEffect(businessId, (tx) =>
+          Effect.gen(function* () {
+            // El mismo orden que las escrituras del negocio: primero su fila.
+            yield* dbEffect(() => businesses.lock(tx, businessId));
+            const invitation = yield* requirePending(
+              tx,
+              businessId,
+              secretHash,
+              { lock: true },
+            );
+            yield* assertActiveBusiness(tx, businessId);
+            const account = yield* resolveAccount(tx, invitation, identity);
+            const membership = yield* memberships.join(
+              tx,
+              businessId,
+              account.id,
+              invitation,
+            );
+            const accepted = yield* dbEffect(() =>
+              invitations.accept(tx, businessId, invitation.id, account.id),
+            );
+            if (!accepted) return yield* invitationUnavailable('expired');
+            yield* audit.record(tx, {
+              businessId,
+              actor: { kind: 'member', userId: account.id, name: account.name },
+              action: 'member.joined',
+              entity: 'membership',
+              entityId: membership.membershipId,
+              after: {
+                userId: account.id,
+                roles: membership.roles,
+                storeIds: membership.storeIds,
+                active: true,
+                invitationId: invitation.id,
+              },
+              requestId,
+            });
+            const session = yield* auth.openSession(tx, account.id);
+            return { account, session };
+          }),
+        );
+        logger.info(
+          { requestId, userId: joined.account.id, businessId },
+          'Invitation accepted',
+        );
+        return yield* auth.signedIn(joined.account, joined.session);
+      });
 
-  private async assertActiveBusiness(
-    tx: Tx,
-    businessId: string,
-  ): Promise<void> {
-    const business = await this.deps.businesses.find(tx, businessId);
-    if (business?.status !== 'active') {
-      throw apiError(
-        403,
-        'BUSINESS_SUSPENDED',
-        'El negocio está suspendido: por ahora nadie puede sumarse.',
-      );
-    }
-  }
+      return { preview, accept };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

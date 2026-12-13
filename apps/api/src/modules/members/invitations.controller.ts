@@ -8,8 +8,9 @@ import {
   createInvitationRequestSchema,
   invitationPreviewRequestSchema,
 } from '@app/utils';
+import { Effect } from 'effect';
 import { businessOf, type Route } from '../../http/routes';
-import { parseBody } from '../../http/validate';
+import { parseBodyEffect } from '../../http/validate';
 import { setSessionCookies } from '../auth/cookies';
 import type { InvitationAcceptanceService } from './invitation-acceptance.service';
 import type { InvitationsService } from './invitations.service';
@@ -20,86 +21,100 @@ const MANAGE = { action: 'members.manage' } as const;
 const CHANGE = { ...MANAGE, account: true } as const;
 
 export function invitationRoutes(
-  invitations: InvitationsService,
-  acceptance: InvitationAcceptanceService,
+  invitations: InvitationsService['Service'],
+  acceptance: InvitationAcceptanceService['Service'],
 ): Route[] {
   return [
     {
       method: 'get',
       path: BASE,
       policy: { business: CHANGE },
-      handler: async (_request, response, context) => {
-        response.status(200).json(await invitations.list(businessOf(context)));
-      },
+      handler: (_request, response, context) =>
+        Effect.gen(function* () {
+          response
+            .status(200)
+            .json(yield* invitations.list(businessOf(context)));
+        }),
     },
     {
       method: 'post',
       path: BASE,
       policy: { business: CHANGE, limit: 'invitations' },
-      handler: async (request, response, context) => {
-        const body = parseBody(createInvitationRequestSchema, request.body);
-        response
-          .status(201)
-          .json(
-            await invitations.create(
-              businessOf(context),
-              body,
-              context.requestId,
-            ),
+      handler: (request, response, context) =>
+        Effect.gen(function* () {
+          const body = yield* parseBodyEffect(
+            createInvitationRequestSchema,
+            request.body,
           );
-      },
+          response
+            .status(201)
+            .json(
+              yield* invitations.create(
+                businessOf(context),
+                body,
+                context.requestId,
+              ),
+            );
+        }),
     },
     {
       method: 'post',
       path: `${BASE}/:invitationId/resend`,
       policy: { business: CHANGE, limit: 'invitations' },
-      handler: async (request, response, context) => {
-        response
-          .status(200)
-          .json(
-            await invitations.resend(
-              businessOf(context),
-              String(request.params.invitationId),
-              context.requestId,
-            ),
-          );
-      },
+      handler: (request, response, context) =>
+        Effect.gen(function* () {
+          response
+            .status(200)
+            .json(
+              yield* invitations.resend(
+                businessOf(context),
+                String(request.params.invitationId),
+                context.requestId,
+              ),
+            );
+        }),
     },
     {
       method: 'post',
       path: `${BASE}/:invitationId/revoke`,
       policy: { business: CHANGE },
-      handler: async (request, response, context) => {
-        await invitations.revoke(
-          businessOf(context),
-          String(request.params.invitationId),
-          context.requestId,
-        );
-        response.status(204).end();
-      },
+      handler: (request, response, context) =>
+        Effect.gen(function* () {
+          yield* invitations.revoke(
+            businessOf(context),
+            String(request.params.invitationId),
+            context.requestId,
+          );
+          response.status(204).end();
+        }),
     },
     {
       method: 'post',
       path: '/auth/invitations/preview',
       policy: { public: true, limit: 'token' },
-      handler: async (request, response) => {
-        const { token } = parseBody(
-          invitationPreviewRequestSchema,
-          request.body,
-        );
-        response.status(200).json(await acceptance.preview(token));
-      },
+      handler: (request, response) =>
+        Effect.gen(function* () {
+          const { token } = yield* parseBodyEffect(
+            invitationPreviewRequestSchema,
+            request.body,
+          );
+          response.status(200).json(yield* acceptance.preview(token));
+        }),
     },
     {
       method: 'post',
       path: '/auth/invitations/accept',
       policy: { public: true, limit: 'token' },
-      handler: async (request, response, { requestId }) => {
-        const body = parseBody(acceptInvitationRequestSchema, request.body);
-        const { me, session } = await acceptance.accept(body, requestId);
-        setSessionCookies(response, session);
-        response.status(200).json(me);
-      },
+      handler: (request, response, { requestId }) =>
+        Effect.gen(function* () {
+          const body = yield* parseBodyEffect(
+            acceptInvitationRequestSchema,
+            request.body,
+          );
+          const { me, session } = yield* acceptance.accept(body, requestId);
+          setSessionCookies(response, session);
+          response.status(200).json(me);
+        }),
     },
   ];
 }

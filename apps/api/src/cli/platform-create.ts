@@ -2,8 +2,10 @@
  * `pnpm platform:create <email>`: hace operador de la plataforma a esa persona.
  * En la imagen de la api: `node dist/cli/platform-create.js <email>`.
  */
+import { Effect } from 'effect';
 import { parseArgs } from 'node:util';
 import { parseEmail } from '../http/email';
+import { OperatorsService } from '../modules/platform/operators.service';
 import { describeDelivery, print, runCommand, UsageError } from './run-command';
 
 runCommand({
@@ -16,8 +18,9 @@ runCommand({
     }
     return email;
   },
-  async run({ operators }, email) {
-    const { userId, granted, delivery } = await operators.grant(email);
+  run: Effect.fnUntraced(function* (email: string) {
+    const operators = yield* OperatorsService;
+    const { userId, granted, delivery } = yield* operators.grant(email);
     print(
       granted
         ? `Operador creado (usuario ${userId}).`
@@ -31,7 +34,7 @@ runCommand({
     if (delivery === 'not_queued') {
       print('Vuelve a ejecutar el comando para enviar otro enlace.');
     }
-  },
+  }),
 });
 
 /** @throws {UsageError} Si trae una opción desconocida. */

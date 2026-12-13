@@ -1,5 +1,5 @@
 import type { ApiErrorBody } from '@app/types';
-import { Data } from 'effect';
+import { Data, Effect } from 'effect';
 
 /** Error que se responde tal cual al cliente: nada en él puede ser sensible. */
 export class ApiError extends Data.TaggedError('ApiError')<{
@@ -39,4 +39,18 @@ export function apiError(
   details?: unknown,
 ): ApiError {
   return new ApiError(statusCode, code, message, details);
+}
+
+/**
+ * Una regla síncrona que lanza `ApiError`, dentro de un Effect: su rechazo queda
+ * como error tipado y cualquier otra excepción, como defecto.
+ */
+export function apiTry<A>(rule: () => A): Effect.Effect<A, ApiError> {
+  return Effect.suspend(() => {
+    try {
+      return Effect.succeed(rule());
+    } catch (error) {
+      return error instanceof ApiError ? Effect.fail(error) : Effect.die(error);
+    }
+  });
 }

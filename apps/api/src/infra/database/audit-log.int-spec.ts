@@ -14,9 +14,10 @@ import {
 } from '../../../test/support/containers';
 import { AuditRepository } from '../../modules/audit/audit.repository';
 import {
-  AuditService,
+  makeAuditService,
   type AuditEntry,
 } from '../../modules/audit/audit.service';
+import { runDomain } from '../effect';
 import { runMigrations } from './migrator';
 import { PlatformDb, TenantDb } from './tenant-db';
 
@@ -437,7 +438,11 @@ describe('constraints', () => {
 });
 
 describe('AuditService.record on the real table', () => {
-  const service = new AuditService(new AuditRepository());
+  const audit = makeAuditService(new AuditRepository());
+  const service = {
+    record: (...args: Parameters<typeof audit.record>) =>
+      runDomain(audit.record(...args)),
+  };
   let appPool: Pool;
   let platformPool: Pool;
   let tenantDb: TenantDb;
