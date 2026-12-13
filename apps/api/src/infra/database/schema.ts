@@ -11,6 +11,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   customType,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -18,6 +19,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -36,9 +38,10 @@ export const users = pgTable('users', {
   id: id(),
   email: text('email').notNull(),
   name: text('name').notNull(),
-  passwordHash: text('password_hash'),
   passwordChangedAt: time('password_changed_at'),
   emailVerifiedAt: time('email_verified_at'),
+  emailVerified: boolean('email_verified').notNull().default(false),
+  image: text('image'),
   active: boolean('active').notNull().default(true),
   isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
   createdAt: created(),
@@ -147,10 +150,15 @@ export const sessions = pgTable('sessions', {
   userId: uuid('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  expiresAt: time('expires_at').notNull(),
+  ipAddress: text('ip_address'),
+  userAgent: text('user_agent'),
   createdAt: created(),
+  updatedAt: updated(),
   lastUsedAt: time('last_used_at').notNull().defaultNow(),
-  idleExpiresAt: time('idle_expires_at').notNull(),
-  absoluteExpiresAt: time('absolute_expires_at').notNull(),
+  idleExpiresAt: time('idle_expires_at'),
+  absoluteExpiresAt: time('absolute_expires_at'),
   revokedAt: time('revoked_at'),
   revokedReason: text('revoked_reason'),
   actingBusinessId: uuid('acting_business_id'),
@@ -158,14 +166,34 @@ export const sessions = pgTable('sessions', {
   actingMembershipId: uuid('acting_membership_id'),
   actingSince: time('acting_since'),
 });
-export const sessionTokens = pgTable('session_tokens', {
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    accessTokenExpiresAt: time('access_token_expires_at'),
+    refreshTokenExpiresAt: time('refresh_token_expires_at'),
+    scope: text('scope'),
+    idToken: text('id_token'),
+    password: text('password'),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [unique().on(t.providerId, t.accountId), index().on(t.userId)],
+);
+export const verifications = pgTable('verifications', {
   id: id(),
-  sessionId: uuid('session_id')
-    .notNull()
-    .references(() => sessions.id, { onDelete: 'cascade' }),
-  tokenHash: bytea('token_hash').notNull(),
+  identifier: text('identifier').notNull(),
+  value: text('value').notNull(),
+  expiresAt: time('expires_at').notNull(),
   createdAt: created(),
-  usedAt: time('used_at'),
+  updatedAt: updated(),
 });
 export const oneTimeTokens = pgTable('one_time_tokens', {
   id: id(),

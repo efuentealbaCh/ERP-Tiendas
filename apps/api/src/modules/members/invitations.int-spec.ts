@@ -646,10 +646,9 @@ describe('accepting with a new account', () => {
       ],
       acting: null,
     });
-    expect(reply.cookies.map((c) => c.split('=')[0]).sort()).toEqual([
-      '__Host-erp_at',
-      'erp_rt',
-    ]);
+    expect(
+      reply.cookies.some((c) => c.includes('better-auth.session_token=')),
+    ).toBe(true);
     const me = await fetch(`${api.base}/auth/me`, {
       headers: {
         cookie: reply.cookies.map((c) => c.split(';')[0]).join('; '),
@@ -810,7 +809,9 @@ describe('accepting with an existing account', () => {
       id: user.id,
       name: 'Nombre Original',
     });
-    expect(reply.cookies).toHaveLength(2);
+    expect(
+      reply.cookies.some((c) => c.includes('better-auth.session_token=')),
+    ).toBe(true);
     expect(await accountOf(user.id)).toEqual(account);
   });
 

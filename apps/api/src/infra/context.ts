@@ -1,7 +1,7 @@
 /** La infraestructura que los servicios del dominio piden a sus capas. */
 import { Context } from 'effect';
 import type { PasswordHasher } from '../modules/auth/password';
-import type { AccessTokens } from '../modules/auth/tokens';
+import type { BetterAuth } from '../modules/auth/better-auth';
 import type { PlatformDb, TenantDb } from './database/tenant-db';
 import type { Logger } from './logger/logger';
 import type { EmailSender } from './queue/email-queue';
@@ -39,7 +39,8 @@ export class PasswordHasherService extends Context.Service<
   PasswordHasher
 >()('@app/api/PasswordHasher') {}
 
-export class AccessTokensService extends Context.Service<
-  AccessTokensService,
-  AccessTokens
->()('@app/api/AccessTokens') {}
+/** Ingreso y sesiones: Better Auth con su base en `erp_app`. */
+export class BetterAuthService extends Context.Service<
+  BetterAuthService,
+  BetterAuth
+>()('@app/api/BetterAuth') {}

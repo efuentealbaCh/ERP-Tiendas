@@ -52,7 +52,7 @@ export class OneTimeTokenRepository {
         expiresAt: oneTimeTokens.expiresAt,
         email: users.email,
         name: users.name,
-        hasPassword: sql<boolean>`${users.passwordHash} IS NOT NULL`,
+        hasPassword: sql<boolean>`${users.passwordChangedAt} IS NOT NULL`,
       })
       .from(oneTimeTokens)
       .innerJoin(users, eq(users.id, oneTimeTokens.userId))

@@ -2,14 +2,15 @@
  * Las capas de la api: la infraestructura, los servicios del dominio y lo que
  * sale de ellos (rutas, controles de acceso y tareas).
  */
+import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { Context, Effect, Layer } from 'effect';
 import type { Pool } from 'pg';
 import type { ApiEnv } from './config/env.validation';
 import { RateLimiter } from './http/rate-limit';
 import type { AccessControl, Route } from './http/routes';
 import {
-  AccessTokensService,
   AppConfigService,
+  BetterAuthService,
   EmailSenderService,
   LoggerService,
   PasswordHasherService,
@@ -32,12 +33,11 @@ import { auditRoutes } from './modules/audit/audit.controller';
 import { AuditService } from './modules/audit/audit.service';
 import { authRoutes } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
-import { readSessionCookies } from './modules/auth/cookies';
+import { createBetterAuth } from './modules/auth/better-auth';
 import { PasswordHasher } from './modules/auth/password';
 import { passwordResetRoutes } from './modules/auth/password-reset.controller';
 import { PasswordResetService } from './modules/auth/password-reset.service';
 import { SessionCleanup } from './modules/auth/session-cleanup';
-import { AccessTokens } from './modules/auth/tokens';
 import { BusinessAccessService } from './modules/businesses/business-access.service';
 import { businessRoutes } from './modules/businesses/businesses.controller';
 import { BusinessesService } from './modules/businesses/businesses.service';
@@ -61,7 +61,7 @@ import { storeRoutes } from './modules/stores/stores.controller';
 import { StoresService } from './modules/stores/stores.service';
 
 export interface ServiceDependencies {
-  readonly env: Pick<ApiEnv, 'APP_URL' | 'JWT_ACCESS_SECRET'>;
+  readonly env: Pick<ApiEnv, 'APP_URL' | 'BETTER_AUTH_SECRET'>;
   /** La cola de correos. */
   readonly emails: EmailSender;
   /** Pool de `erp_app`, solo para la salud. Los datos van por `tenantDb`. */
@@ -93,16 +93,18 @@ function infraLayer({
   logger,
   healthTimeoutMs,
 }: ServiceDependencies) {
+  // Uno solo por proceso: calcula su hash señuelo al crearse, y Better Auth
+  // usa el mismo para verificar claves.
+  const hasher = new PasswordHasher();
   return Layer.mergeAll(
     Layer.succeed(TenantDbService, tenantDb),
     Layer.succeed(PlatformDbService, platformDb),
     Layer.succeed(EmailSenderService, emails),
     Layer.succeed(LoggerService, logger),
     Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
-    Layer.sync(PasswordHasherService, () => new PasswordHasher()),
-    Layer.sync(
-      AccessTokensService,
-      () => new AccessTokens(env.JWT_ACCESS_SECRET),
+    Layer.succeed(PasswordHasherService, hasher),
+    Layer.sync(BetterAuthService, () =>
+      createBetterAuth({ env, pool: postgres, hasher, logger }),
     ),
     Layer.sync(HealthService, () =>
       makeHealthService(
@@ -147,6 +149,7 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
     ApiWiring,
     Effect.gen(function* () {
       const auth = yield* AuthService;
+      const betterAuth = yield* BetterAuthService;
       const businessAccess = yield* BusinessAccessService;
       const cleanup = yield* SessionCleanup;
 
@@ -156,7 +159,7 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
         },
         routes: [
           ...healthRoutes(yield* HealthService),
-          ...authRoutes(auth),
+          ...authRoutes(auth, toNodeHandler(betterAuth)),
           ...passwordResetRoutes(yield* PasswordResetService),
           ...invitationRoutes(
             yield* InvitationsService,
@@ -173,10 +176,16 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
           limiter: new RateLimiter(valkeyRateLimitStore(valkey), logger, {
             timeoutMs: rateLimitTimeoutMs,
           }),
-          authenticate: (request) =>
-            runDomain(
-              auth.authenticate(readSessionCookies(request).accessToken),
-            ),
+          authenticate: async (request, response) => {
+            const authenticated = await runDomain(
+              auth.authenticate(fromNodeHeaders(request.headers)),
+            );
+            if (!authenticated) return null;
+            for (const cookie of authenticated.cookies) {
+              response.append('Set-Cookie', cookie);
+            }
+            return authenticated.identity;
+          },
           authorizeBusiness: (session, target) =>
             runDomain(businessAccess.authorize(session, target)),
         },

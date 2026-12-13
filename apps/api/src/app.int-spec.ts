@@ -49,7 +49,7 @@ async function startApi(urls: { database?: string; valkey?: string } = {}) {
       DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: urls.valkey ?? valkey.url(),
       APP_URL: 'https://erp.test',
-      JWT_ACCESS_SECRET: 'integration-secret-of-at-least-32-characters',
+      BETTER_AUTH_SECRET: 'integration-secret-of-at-least-32-characters',
     },
     logger: log.logger,
     timeouts: { healthMs: HEALTH_TIMEOUT_MS },

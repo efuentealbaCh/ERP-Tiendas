@@ -1,167 +1,23 @@
 /**
- * Sesiones y sus tokens de renovación (tablas globales: van con
- * `TenantDb.runGlobal`). Todo vencimiento se fija y se compara con el reloj de la
+ * Lo que el ERP guarda de las sesiones de Better Auth (tabla global: va con
+ * `TenantDb.runGlobal`). Better Auth abre, renueva y cierra la sesión; aquí
+ * están el cajero con PIN, la revocación por el ERP y la lectura de quién es la
+ * persona en cada solicitud. Todo vencimiento se compara con el reloj de la
  * base.
- *
- * Para no trabarse entre sí, quien toca una sesión y sus tokens bloquea primero
- * la fila de la sesión.
  */
-import { and, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { ActingScope, SessionIdentity } from '../../http/routes';
-import { sessions, sessionTokens, users } from '../../infra/database/schema';
+import { sessions, users } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
-import { SESSION_ABSOLUTE_DAYS, SESSION_IDLE_DAYS } from './session-policy';
 
 /** Motivos que admite la restricción `sessions_revoked_reason_check`. */
-export type RevokedReason =
-  | 'logout'
-  | 'reuse'
-  | 'password_changed'
-  | 'password_reset'
-  | 'user_deactivated';
-
-export interface LockedSession {
-  readonly id: string;
-  readonly userId: string;
-  /** Ni revocada ni vencida. */
-  readonly open: boolean;
-  readonly absoluteExpiresAt: Date;
-}
-
-/** Ni revocada ni vencida. */
-const open = () =>
-  and(
-    isNull(sessions.revokedAt),
-    gt(sessions.idleExpiresAt, sql`now()`),
-    gt(sessions.absoluteExpiresAt, sql`now()`),
-  );
-
-const daysFromNow = (days: number) =>
-  sql`now() + make_interval(days => ${days})`;
+export type RevokedReason = 'password_reset' | 'user_deactivated';
 
 export class SessionRepository {
-  async insert(
-    tx: Tx,
-    userId: string,
-  ): Promise<{ id: string; absoluteExpiresAt: Date }> {
-    const rows = await tx.db
-      .insert(sessions)
-      .values({
-        userId,
-        idleExpiresAt: daysFromNow(SESSION_IDLE_DAYS),
-        absoluteExpiresAt: daysFromNow(SESSION_ABSOLUTE_DAYS),
-      })
-      .returning({
-        id: sessions.id,
-        absoluteExpiresAt: sessions.absoluteExpiresAt,
-      });
-    return rows[0]!;
-  }
-
-  async insertToken(tx: Tx, sessionId: string, hash: Buffer): Promise<void> {
-    await tx.db.insert(sessionTokens).values({ sessionId, tokenHash: hash });
-  }
-
-  /** La sesión de un token, usado o no. No bloquea nada. */
-  async findIdByToken(tx: Tx, hash: Buffer): Promise<string | null> {
-    const rows = await tx.db
-      .select({ sessionId: sessionTokens.sessionId })
-      .from(sessionTokens)
-      .where(eq(sessionTokens.tokenHash, hash));
-    return rows[0]?.sessionId ?? null;
-  }
-
-  async lock(tx: Tx, sessionId: string): Promise<LockedSession | null> {
-    const rows = await tx.db
-      .select({
-        id: sessions.id,
-        userId: sessions.userId,
-        open: sql<boolean>`(${open()})`,
-        absoluteExpiresAt: sessions.absoluteExpiresAt,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
-      .for('update');
-    return rows[0] ?? null;
-  }
-
   /**
-   * Marca el token como usado. Con la sesión bloqueada, dos intentos con el
-   * mismo token no pueden ganar los dos.
-   *
-   * @returns `false` si ya estaba usado: es un reuso.
+   * Revoca todas las sesiones abiertas de la persona. Además las vence: para
+   * Better Auth una sesión vencida no existe, ni siquiera en `get-session`.
    */
-  async consumeToken(tx: Tx, hash: Buffer): Promise<boolean> {
-    const { rowCount } = await tx.db
-      .update(sessionTokens)
-      .set({ usedAt: sql`now()` })
-      .where(
-        and(eq(sessionTokens.tokenHash, hash), isNull(sessionTokens.usedAt)),
-      );
-    return rowCount === 1;
-  }
-
-  /** Marca como usados los tokens vigentes de la sesión. */
-  async consumeAllTokens(tx: Tx, sessionId: string): Promise<void> {
-    await tx.db
-      .update(sessionTokens)
-      .set({ usedAt: sql`now()` })
-      .where(
-        and(
-          eq(sessionTokens.sessionId, sessionId),
-          isNull(sessionTokens.usedAt),
-        ),
-      );
-  }
-
-  /** Corre el vencimiento por falta de uso, sin pasar del absoluto. */
-  async touch(tx: Tx, sessionId: string): Promise<void> {
-    await tx.db
-      .update(sessions)
-      .set({
-        lastUsedAt: sql`now()`,
-        idleExpiresAt: sql`least(${daysFromNow(SESSION_IDLE_DAYS)}, ${sessions.absoluteExpiresAt})`,
-      })
-      .where(eq(sessions.id, sessionId));
-  }
-
-  /**
-   * Revoca la sesión si seguía abierta; una ya revocada conserva su motivo.
-   *
-   * @returns De quién era, o `null` si no se revocó nada.
-   */
-  async revoke(
-    tx: Tx,
-    sessionId: string,
-    reason: RevokedReason,
-  ): Promise<string | null> {
-    const rows = await tx.db
-      .update(sessions)
-      .set({ revokedAt: sql`now()`, revokedReason: reason })
-      .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)))
-      .returning({ userId: sessions.userId });
-    return rows[0]?.userId ?? null;
-  }
-
-  async revokeOthers(
-    tx: Tx,
-    userId: string,
-    keepSessionId: string,
-    reason: RevokedReason,
-  ): Promise<void> {
-    await tx.db
-      .update(sessions)
-      .set({ revokedAt: sql`now()`, revokedReason: reason })
-      .where(
-        and(
-          eq(sessions.userId, userId),
-          ne(sessions.id, keepSessionId),
-          isNull(sessions.revokedAt),
-        ),
-      );
-  }
-
-  /** Todas las sesiones abiertas de la persona. */
   async revokeAll(
     tx: Tx,
     userId: string,
@@ -169,13 +25,17 @@ export class SessionRepository {
   ): Promise<void> {
     await tx.db
       .update(sessions)
-      .set({ revokedAt: sql`now()`, revokedReason: reason })
+      .set({
+        revokedAt: sql`now()`,
+        revokedReason: reason,
+        expiresAt: sql`least(${sessions.expiresAt}, now())`,
+      })
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
   }
 
   /**
    * Borra las sesiones que dejaron de servir (vencidas o revocadas) hace más de
-   * `days` días, junto con sus tokens.
+   * `days` días.
    *
    * @returns Cuántas borró.
    */
@@ -184,7 +44,7 @@ export class SessionRepository {
       .delete(sessions)
       .where(
         lt(
-          sql`least(${sessions.idleExpiresAt}, ${sessions.absoluteExpiresAt}, ${sessions.revokedAt})`,
+          sql`least(${sessions.expiresAt}, ${sessions.revokedAt})`,
           sql`now() - make_interval(days => ${days})`,
         ),
       );
@@ -215,6 +75,7 @@ export class SessionRepository {
         and(
           eq(sessions.id, sessionId),
           isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, sql`now()`),
           or(
             isNull(sessions.actingBusinessId),
             and(
@@ -278,7 +139,8 @@ export class SessionRepository {
           eq(sessions.id, sessionId),
           eq(sessions.userId, userId),
           eq(users.active, true),
-          open(),
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, sql`now()`),
         ),
       );
     const row = rows[0];

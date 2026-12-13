@@ -27,7 +27,7 @@ import {
 } from './one-time-token.repository';
 import { assertStrongPassword } from './password';
 import { SessionRepository } from './session.repository';
-import { createSecretToken, hashSecretToken } from './tokens';
+import { createSecretToken, hashSecretToken } from './secret-token';
 
 /** El mismo error si no existe, venció, ya se usó o la cuenta no sirve. */
 function invalidLink() {

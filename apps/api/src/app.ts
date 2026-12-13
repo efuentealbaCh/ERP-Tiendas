@@ -47,7 +47,7 @@ export interface ApiOptions {
     | 'DATABASE_URL_PLATFORM'
     | 'VALKEY_URL'
     | 'APP_URL'
-    | 'JWT_ACCESS_SECRET'
+    | 'BETTER_AUTH_SECRET'
   >;
   readonly logger: Logger;
   readonly timeouts?: Partial<ApiTimeouts>;

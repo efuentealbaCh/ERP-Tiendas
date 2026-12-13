@@ -1,15 +1,19 @@
-/** Cuentas (`users`, tabla global): va con `TenantDb.runGlobal`. */
+/**
+ * Cuentas (`users`, tabla global): va con `TenantDb.runGlobal`. La clave vive en
+ * `accounts`, que solo lee y escribe `erp_app`: los métodos de la clave no
+ * sirven con `PlatformDb`.
+ */
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { boolean, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
-import { users } from '../../infra/database/schema';
+import { accounts, users } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
 
 export interface Account {
   readonly id: string;
   readonly email: string;
   readonly name: string;
-  /** `null` mientras la cuenta no se activa. */
-  readonly passwordHash: string | null;
+  /** Falso mientras la cuenta no se activa (un operador nuevo). */
+  readonly hasPassword: boolean;
   readonly active: boolean;
   readonly isPlatformAdmin: boolean;
 }
@@ -18,7 +22,8 @@ const COLUMNS = {
   id: users.id,
   email: users.email,
   name: users.name,
-  passwordHash: users.passwordHash,
+  // `accounts` no es de la plataforma: la clave se marca también aquí.
+  hasPassword: sql<boolean>`${users.passwordChangedAt} IS NOT NULL`,
   active: users.active,
   isPlatformAdmin: users.isPlatformAdmin,
 };
@@ -32,15 +37,18 @@ const time = (name: string) => timestamp(name, { withTimezone: true });
 const appInsert = pgTable('users', {
   email: text('email').notNull(),
   name: text('name').notNull(),
-  passwordHash: text('password_hash'),
   passwordChangedAt: time('password_changed_at'),
   emailVerifiedAt: time('email_verified_at'),
+  emailVerified: boolean('email_verified').notNull(),
 });
 const platformInsert = pgTable('users', {
   email: text('email').notNull(),
   name: text('name').notNull(),
   isPlatformAdmin: boolean('is_platform_admin').notNull(),
 });
+
+/** `provider_id` de la clave, como lo nombra Better Auth. */
+const CREDENTIAL = 'credential';
 
 export class AccountRepository {
   async findByEmail(tx: Tx, email: string): Promise<Account | null> {
@@ -79,15 +87,39 @@ export class AccountRepository {
     return rows[0] ?? null;
   }
 
-  async updatePassword(tx: Tx, userId: string, hash: string): Promise<void> {
+  /** El hash de la clave, o `null` si la cuenta no tiene una. */
+  async findPasswordHash(tx: Tx, userId: string): Promise<string | null> {
+    const rows = await tx.db
+      .select({ password: accounts.password })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.userId, userId),
+          eq(accounts.providerId, CREDENTIAL),
+          eq(accounts.accountId, userId),
+        ),
+      );
+    return rows[0]?.password ?? null;
+  }
+
+  /** Como Better Auth: una fila `credential` por cuenta, con su id como `accountId`. */
+  private async saveCredential(
+    tx: Tx,
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
     await tx.db
-      .update(users)
-      .set({
-        passwordHash: hash,
-        passwordChangedAt: sql`now()`,
-        updatedAt: sql`now()`,
+      .insert(accounts)
+      .values({
+        userId,
+        accountId: userId,
+        providerId: CREDENTIAL,
+        password: passwordHash,
       })
-      .where(eq(users.id, userId));
+      .onConflictDoUpdate({
+        target: [accounts.providerId, accounts.accountId],
+        set: { password: passwordHash, updatedAt: sql`now()` },
+      });
   }
 
   /**
@@ -107,12 +139,14 @@ export class AccountRepository {
       .values({
         email: data.email,
         name: data.name,
-        passwordHash: data.passwordHash,
         passwordChangedAt: sql`now()`,
         emailVerifiedAt: sql`now()`,
+        emailVerified: true,
       })
       .returning(COLUMNS);
-    return rows[0]!;
+    const account = rows[0]!;
+    await this.saveCredential(tx, account.id, data.passwordHash);
+    return account;
   }
 
   /**
@@ -127,13 +161,14 @@ export class AccountRepository {
     await tx.db
       .update(users)
       .set({
-        passwordHash: data.passwordHash,
         name: data.name,
         passwordChangedAt: sql`now()`,
         emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`,
+        emailVerified: true,
         updatedAt: sql`now()`,
       })
       .where(eq(users.id, userId));
+    await this.saveCredential(tx, userId, data.passwordHash);
   }
 
   /** Va con `PlatformDb`: solo la plataforma crea o marca operadores. */

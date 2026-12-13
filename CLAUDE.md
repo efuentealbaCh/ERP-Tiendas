@@ -486,7 +486,7 @@ All variables are documented in `.env.example`. The lists below are the target: 
 
 ```
 # api
-NODE_ENV, DATABASE_URL (erp_app), DATABASE_URL_PLATFORM (erp_platform), VALKEY_URL, APP_URL, JWT_ACCESS_SECRET (≥ 32 chars),
+NODE_ENV, DATABASE_URL (erp_app), DATABASE_URL_PLATFORM (erp_platform), VALKEY_URL, APP_URL, BETTER_AUTH_SECRET (≥ 32 chars),
 SALE_TOKEN_SECRET / BOOKING_TOKEN_SECRET (HMAC for public receipt and booking links),
 S3_ENDPOINT, S3_REGION, S3_MEDIA_BUCKET, S3_MEDIA_ACCESS_KEY_ID, S3_MEDIA_SECRET_ACCESS_KEY (key limited to the media bucket),
 MEDIA_PUBLIC_URL (development only), LEGAL_CONTACT_EMAIL

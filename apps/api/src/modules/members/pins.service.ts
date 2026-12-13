@@ -112,10 +112,9 @@ export class PinsService extends Context.Service<PinsService>()(
         { pin, currentPassword }: SetPinRequest,
         requestId: string,
       ): Effect.fn.Return<void, ServiceError> {
-        const account = yield* db.runGlobalEffect((tx) =>
-          dbEffect(() => accounts.findById(tx, actor.userId)),
+        const stored = yield* db.runGlobalEffect((tx) =>
+          dbEffect(() => accounts.findPasswordHash(tx, actor.userId)),
         );
-        const stored = account?.passwordHash ?? null;
         // Los hashes van fuera de la transacción: tardan.
         if (
           !(yield* Effect.promise(() => hasher.verify(stored, currentPassword)))
@@ -134,9 +133,9 @@ export class PinsService extends Context.Service<PinsService>()(
           Effect.gen(function* () {
             // La clave pudo cambiar mientras se comprobaba.
             const latest = yield* dbEffect(() =>
-              accounts.findById(tx, current.userId),
+              accounts.findPasswordHash(tx, current.userId),
             );
-            if (latest?.passwordHash !== stored) {
+            if (latest !== stored) {
               return yield* currentPasswordInvalid();
             }
             const key = keyOf(current, current.membershipId);

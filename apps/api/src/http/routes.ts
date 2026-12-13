@@ -152,8 +152,15 @@ export interface AccessControl {
   /** Origen de `APP_URL`. */
   readonly appOrigin: string;
   readonly limiter: Pick<RateLimiter, 'check'>;
-  /** @returns `null` si la solicitud no trae una sesión vigente. */
-  authenticate(request: Request): Promise<SessionIdentity | null>;
+  /**
+   * Puede renovar la cookie de sesión en `response`.
+   *
+   * @returns `null` si la solicitud no trae una sesión vigente.
+   */
+  authenticate(
+    request: Request,
+    response: Response,
+  ): Promise<SessionIdentity | null>;
   /** @throws {ApiError} Si la persona no puede hacer eso en el negocio. */
   authorizeBusiness(
     session: SessionIdentity,
@@ -290,7 +297,7 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
     }
     await throttle(response, 'ip', request.ip ?? 'unknown');
     if (!('public' in policy)) {
-      const session = await access.authenticate(request);
+      const session = await access.authenticate(request, response);
       if (!session) {
         throw apiError(
           401,

@@ -8,10 +8,10 @@ import {
   createInvitationRequestSchema,
   invitationPreviewRequestSchema,
 } from '@app/utils';
+import { fromNodeHeaders } from 'better-auth/node';
 import { Effect } from 'effect';
 import { businessOf, type Route } from '../../http/routes';
 import { parseBodyEffect } from '../../http/validate';
-import { setSessionCookies } from '../auth/cookies';
 import type { InvitationAcceptanceService } from './invitation-acceptance.service';
 import type { InvitationsService } from './invitations.service';
 
@@ -111,8 +111,12 @@ export function invitationRoutes(
             acceptInvitationRequestSchema,
             request.body,
           );
-          const { me, session } = yield* acceptance.accept(body, requestId);
-          setSessionCookies(response, session);
+          const { me, cookies } = yield* acceptance.accept(
+            body,
+            fromNodeHeaders(request.headers),
+            requestId,
+          );
+          for (const cookie of cookies) response.append('Set-Cookie', cookie);
           response.status(200).json(me);
         }),
     },

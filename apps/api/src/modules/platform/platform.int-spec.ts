@@ -576,7 +576,8 @@ describe('the platform database role', () => {
         'member_pins',
         'audit_log',
         'sessions',
-        'session_tokens',
+        'accounts',
+        'verifications',
       ]) {
         await expect(client.query(`SELECT * FROM ${table}`)).rejects.toThrow(
           'permission denied',

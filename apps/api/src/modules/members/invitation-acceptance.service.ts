@@ -20,11 +20,7 @@ import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
 import { AuditService } from '../audit/audit.service';
 import { AccountRepository, type Account } from '../auth/account.repository';
-import {
-  AuthService,
-  invalidCredentials,
-  type IssuedSession,
-} from '../auth/auth.service';
+import { AuthService, invalidCredentials } from '../auth/auth.service';
 import { assertStrongPassword } from '../auth/password';
 import { BusinessRepository } from '../businesses/business.repository';
 import { StoreRepository } from '../stores/store.repository';
@@ -41,7 +37,7 @@ function nameRequired() {
 
 /** Cómo entra la persona: con la cuenta que ya tiene o con una nueva. */
 type Identity =
-  | { readonly existing: Account }
+  | { readonly existing: Account; readonly passwordHash: string }
   | { readonly name: string; readonly passwordHash: string };
 
 export class InvitationAcceptanceService extends Context.Service<InvitationAcceptanceService>()(
@@ -91,19 +87,24 @@ export class InvitationAcceptanceService extends Context.Service<InvitationAccep
 
       /** Falla si la clave no sirve para esa cuenta o es débil. */
       const identify = Effect.fnUntraced(function* (
-        { email, account }: { email: string; account: Account | null },
+        {
+          email,
+          account,
+          passwordHash: stored,
+        }: {
+          email: string;
+          account: Account | null;
+          passwordHash: string | null;
+        },
         { name, password }: AcceptInvitationRequest,
       ): Effect.fn.Return<Identity, ServiceError> {
         if (account) {
           // Una cuenta desactivada se rechaza igual que una clave equivocada.
           const matches = yield* Effect.promise(() =>
-            hasher.verify(
-              account.active ? account.passwordHash : null,
-              password,
-            ),
+            hasher.verify(account.active ? stored : null, password),
           );
-          if (!matches) return yield* invalidCredentials();
-          return { existing: account };
+          if (!matches || stored === null) return yield* invalidCredentials();
+          return { existing: account, passwordHash: stored };
         }
         if (!name) return yield* nameRequired();
         yield* apiTry(() => assertStrongPassword(password, { email, name }));
@@ -125,7 +126,9 @@ export class InvitationAcceptanceService extends Context.Service<InvitationAccep
           // La clave pudo cambiar mientras se comprobaba.
           if (
             !current?.active ||
-            current.passwordHash !== existing.passwordHash
+            (yield* dbEffect(() =>
+              accounts.findPasswordHash(tx, current.id),
+            )) !== identity.passwordHash
           ) {
             return yield* invalidCredentials();
           }
@@ -181,16 +184,18 @@ export class InvitationAcceptanceService extends Context.Service<InvitationAccep
 
       /**
        * Con cuenta nueva la crea con su clave; con una existente exige su clave
-       * y no le cambia nada. Deja a la persona con la sesión iniciada. Falla con
+       * y no le cambia nada. Deja a la persona con la sesión de Better Auth
+       * iniciada: devuelve sus cookies, que se envían tal cual. Falla con
        * 404 `INVITATION_NOT_FOUND`, 410 `INVITATION_UNAVAILABLE`, 403
        * `BUSINESS_SUSPENDED`, 401 `INVALID_CREDENTIALS`, 400 `WEAK_PASSWORD` o
        * `VALIDATION_FAILED`, o 409 `ALREADY_MEMBER`.
        */
       const accept = Effect.fn('InvitationAcceptanceService.accept')(function* (
         request: AcceptInvitationRequest,
+        headers: Headers,
         requestId: string,
       ): Effect.fn.Return<
-        { me: MeResponse; session: IssuedSession },
+        { me: MeResponse; cookies: readonly string[] },
         ServiceError
       > {
         const { businessId, secretHash } = yield* apiTry(() =>
@@ -207,7 +212,10 @@ export class InvitationAcceptanceService extends Context.Service<InvitationAccep
             const account = yield* dbEffect(() =>
               accounts.findByEmail(tx, invitation.email),
             );
-            return { email: invitation.email, account };
+            const passwordHash = account
+              ? yield* dbEffect(() => accounts.findPasswordHash(tx, account.id))
+              : null;
+            return { email: invitation.email, account, passwordHash };
           }),
         );
         // Fuera de la transacción: el hash tarda y no debe retener una
@@ -251,15 +259,19 @@ export class InvitationAcceptanceService extends Context.Service<InvitationAccep
               },
               requestId,
             });
-            const session = yield* auth.openSession(tx, account.id);
-            return { account, session };
+            return account;
           }),
         );
         logger.info(
-          { requestId, userId: joined.account.id, businessId },
+          { requestId, userId: joined.id, businessId },
           'Invitation accepted',
         );
-        return yield* auth.signedIn(joined.account, joined.session);
+        // Ya confirmado: Better Auth abre la sesión en otra conexión.
+        const cookies = yield* auth.signIn(
+          { email: joined.email, password: request.password },
+          headers,
+        );
+        return { me: yield* auth.describe(joined), cookies };
       });
 
       return { preview, accept };

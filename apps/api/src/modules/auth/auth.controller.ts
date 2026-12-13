@@ -1,15 +1,23 @@
-/** Rutas de acceso bajo `/api/auth` (diseño de la fase 1, sección 9.1). */
-import { changePasswordRequestSchema, loginRequestSchema } from '@app/utils';
+/**
+ * Rutas de acceso bajo `/api/auth` (diseño de la fase 1, sección 9.1).
+ *
+ * Better Auth atiende solo las cuatro que se declaran aquí (ingreso, cierre,
+ * sesión y cambio de clave), y pasan por los mismos controles que las demás
+ * rutas: `Origin`, JSON, límites en Valkey y cuenta sin cajero. Todo lo demás de
+ * Better Auth (registro, correo, proveedores…) queda sin montar: no hay ruta.
+ */
+import { normalizeEmail } from '@app/utils';
 import { Effect } from 'effect';
-import { ApiError } from '../../http/api-error';
+import type { Request, Response } from 'express';
 import type { RequestContext, Route } from '../../http/routes';
-import { parseBodyEffect } from '../../http/validate';
 import { unauthenticated, type AuthService } from './auth.service';
-import {
-  clearSessionCookies,
-  readSessionCookies,
-  setSessionCookies,
-} from './cookies';
+import { assertStrongPassword } from './password';
+
+/** El manejador nativo de Better Auth (`toNodeHandler`). */
+export type BetterAuthHandler = (
+  request: Request,
+  response: Response,
+) => Promise<void>;
 
 /** En las rutas con sesión, el control de acceso ya la dejó en el contexto. */
 function sessionOf({ session }: RequestContext) {
@@ -17,53 +25,59 @@ function sessionOf({ session }: RequestContext) {
   return session;
 }
 
-export function authRoutes(auth: AuthService['Service']): Route[] {
+/** El cuerpo ya leído como JSON, si es un objeto. */
+function bodyOf(request: Request): Record<string, unknown> | null {
+  const body: unknown = request.body;
+  return typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : null;
+}
+
+export function authRoutes(
+  auth: AuthService['Service'],
+  betterAuth: BetterAuthHandler,
+): Route[] {
   return [
     {
       method: 'post',
-      path: '/auth/login',
+      path: '/auth/sign-in/email',
       policy: { public: true, limit: 'login' },
-      handler: (request, response, { requestId }) =>
-        Effect.gen(function* () {
-          const body = yield* parseBodyEffect(loginRequestSchema, request.body);
-          const { me, session } = yield* auth.login(body, requestId);
-          setSessionCookies(response, session);
-          response.status(200).json(me);
-        }),
+      handler: (request, response) => {
+        const body = bodyOf(request);
+        // Los correos se guardan normalizados: ' Ana@X.cl ' es 'ana@x.cl'.
+        if (body && typeof body.email === 'string') {
+          body.email = normalizeEmail(body.email);
+        }
+        return betterAuth(request, response);
+      },
     },
     {
       method: 'post',
-      path: '/auth/refresh',
-      policy: { public: true, limit: 'refresh' },
-      handler: (request, response, { requestId }) =>
-        Effect.gen(function* () {
-          const { refreshToken } = readSessionCookies(request);
-          const session = yield* auth.refresh(refreshToken, requestId).pipe(
-            // Solo si la sesión no sirve: con otro error, la cookie puede
-            // servir.
-            Effect.tapError((error) =>
-              Effect.sync(() => {
-                if (error instanceof ApiError && error.statusCode === 401) {
-                  clearSessionCookies(response);
-                }
-              }),
-            ),
-          );
-          setSessionCookies(response, session);
-          response.status(204).end();
-        }),
-    },
-    {
-      method: 'post',
-      path: '/auth/logout',
-      // Pública: también cierra una sesión cuyo token de acceso ya venció.
+      path: '/auth/sign-out',
+      // Pública: también cierra una sesión que ya no sirve para el ERP.
       policy: { public: true },
-      handler: (request, response, { requestId }) =>
-        Effect.gen(function* () {
-          yield* auth.logout(readSessionCookies(request), requestId);
-          clearSessionCookies(response);
-          response.status(204).end();
-        }),
+      handler: betterAuth,
+    },
+    {
+      method: 'get',
+      path: '/auth/get-session',
+      policy: { public: true },
+      handler: betterAuth,
+    },
+    {
+      method: 'post',
+      path: '/auth/change-password',
+      policy: { session: 'account', limit: 'password' },
+      handler: (request, response, context) => {
+        const { email, name } = sessionOf(context);
+        const body = bodyOf(request);
+        if (body && typeof body.newPassword === 'string') {
+          assertStrongPassword(body.newPassword, { email, name });
+        }
+        // Cambiar la clave cierra siempre las demás sesiones.
+        request.body = { ...body, revokeOtherSessions: true };
+        return betterAuth(request, response);
+      },
     },
     {
       method: 'get',
@@ -72,27 +86,6 @@ export function authRoutes(auth: AuthService['Service']): Route[] {
       handler: (_request, response, context) =>
         Effect.gen(function* () {
           response.status(200).json(yield* auth.me(sessionOf(context)));
-        }),
-    },
-    {
-      method: 'post',
-      path: '/auth/password',
-      policy: { session: 'account', limit: 'password' },
-      handler: (request, response, context) =>
-        Effect.gen(function* () {
-          const body = yield* parseBodyEffect(
-            changePasswordRequestSchema,
-            request.body,
-          );
-          setSessionCookies(
-            response,
-            yield* auth.changePassword(
-              sessionOf(context),
-              body,
-              context.requestId,
-            ),
-          );
-          response.status(204).end();
         }),
     },
   ];

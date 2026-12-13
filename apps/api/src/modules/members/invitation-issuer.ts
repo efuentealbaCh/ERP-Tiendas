@@ -11,7 +11,7 @@ import { dbEffect, onUniqueViolation } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
-import { createSecretToken } from '../auth/tokens';
+import { createSecretToken } from '../auth/secret-token';
 import {
   InvitationRepository,
   type Invitation,

@@ -295,7 +295,8 @@ describe('PUT …/stores/:storeId/pin', () => {
       async () => {
         await lockBusiness(business.id)();
         await api.sql(
-          `UPDATE users SET password_hash = 'changed' WHERE id = $1`,
+          `UPDATE accounts SET password = 'changed'
+           WHERE user_id = $1 AND provider_id = 'credential'`,
           [business.owner.id],
         );
       },
@@ -781,11 +782,11 @@ describe('a cashier that stopped being valid', () => {
 
     const list = await device.get(cashiers(business, business.storeId));
     const back = await enter(business.owner.membershipId, OWNER_PIN);
-    const out = await device.request('POST', '/auth/logout');
+    const out = await device.request('POST', '/auth/sign-out');
 
     expect(list.body).toMatchObject({ code: 'STORE_INACTIVE' });
     expect(back.body).toMatchObject({ code: 'STORE_INACTIVE' });
-    expect(out.status).toBe(204);
+    expect(out.status).toBe(200);
   });
 
   it('stays out after being deactivated, even if reactivated', async () => {

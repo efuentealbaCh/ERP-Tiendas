@@ -15,7 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccountRepository } from '../auth/account.repository';
 import { accountSetupEmail } from '../auth/one-time-link';
 import { OneTimeTokenRepository } from '../auth/one-time-token.repository';
-import { createSecretToken } from '../auth/tokens';
+import { createSecretToken } from '../auth/secret-token';
 import { platformActor } from './platform.service';
 
 /** Nombre mientras la persona no activa su cuenta y pone el suyo. */
@@ -89,7 +89,7 @@ export class OperatorsService extends Context.Service<OperatorsService>()(
                 after: { isPlatformAdmin: true },
               });
             }
-            if (account?.passwordHash) return { userId, granted, link: null };
+            if (account?.hasPassword) return { userId, granted, link: null };
             yield* dbEffect(() =>
               tokens.invalidate(tx, userId, 'account_setup'),
             );
