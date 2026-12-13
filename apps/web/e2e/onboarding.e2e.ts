@@ -176,9 +176,11 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await expect(cashierPage).toHaveURL('/ingresar');
     await signIn(cashierPage, cashier.email, cashier.password);
     await expect(cashierPage).toHaveURL('/inicio');
-    // El navegador guardó la cookie de acceso con lo que exige su prefijo.
+    // El navegador guardó la cookie de sesión de Better Auth con sus atributos de seguridad.
     const cookies = await cashierPage.context().cookies();
-    expect(cookies.find(({ name }) => name === '__Host-erp_at')).toMatchObject({
+    expect(
+      cookies.find(({ name }) => name === '__Secure-better-auth.session_token'),
+    ).toMatchObject({
       domain: 'localhost',
       path: '/',
       secure: true,
@@ -189,12 +191,16 @@ test('the operator creates a business, the owner invites a cashier and the cashi
       'Caja',
       'Clientes',
     ]);
-    // Sin la cookie de acceso, como al vencer: la web renueva la sesión sola.
-    await cashierPage.context().clearCookies({ name: '__Host-erp_at' });
     await cashierPage.goto('/equipo');
     await expect(
       cashierPage.getByText('Tu rol no permite ver esta sección.'),
     ).toBeVisible();
+    // Sin la cookie de sesión, vuelve a pedir ingreso.
+    await cashierPage
+      .context()
+      .clearCookies({ name: '__Secure-better-auth.session_token' });
+    await cashierPage.goto('/equipo');
+    await expect(cashierPage).toHaveURL('/ingresar?next=%2Fequipo');
   });
 
   await test.step('the owner sees the cashier in the team', async () => {
