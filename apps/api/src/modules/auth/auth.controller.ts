@@ -1,4 +1,5 @@
 /** Rutas de acceso bajo `/api/auth` (diseño de la fase 1, sección 9.1). */
+import { changePasswordRequestSchema, loginRequestSchema } from '@app/utils';
 import { ApiError } from '../../http/api-error';
 import type { RequestContext, Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
@@ -8,7 +9,6 @@ import {
   readSessionCookies,
   setSessionCookies,
 } from './cookies';
-import { ChangePasswordDto, LoginDto } from './dto';
 
 /** En las rutas con sesión, el control de acceso ya la dejó en el contexto. */
 function sessionOf({ session }: RequestContext) {
@@ -23,7 +23,7 @@ export function authRoutes(auth: AuthService): Route[] {
       path: '/auth/login',
       policy: { public: true, limit: 'login' },
       handler: async (request, response, { requestId }) => {
-        const body = parseBody(LoginDto, request.body);
+        const body = parseBody(loginRequestSchema, request.body);
         const { me, session } = await auth.login(body, requestId);
         setSessionCookies(response, session);
         response.status(200).json(me);
@@ -74,7 +74,7 @@ export function authRoutes(auth: AuthService): Route[] {
       path: '/auth/password',
       policy: { session: 'account', limit: 'password' },
       handler: async (request, response, context) => {
-        const body = parseBody(ChangePasswordDto, request.body);
+        const body = parseBody(changePasswordRequestSchema, request.body);
         setSessionCookies(
           response,
           await auth.changePassword(

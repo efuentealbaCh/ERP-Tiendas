@@ -1,23 +1,25 @@
 /*
- * Esquemas de los formularios. Reflejan los DTO de la api (mismos largos y la
- * misma limpieza de texto); la api vuelve a validar todo. Lo que solo ella sabe
- * (claves comunes o iguales al correo, nombres repetidos) llega como error.
+ * Esquemas de los formularios web. Reutilizan las constantes y validaciones
+ * compartidas de `@app/utils` (ya configurado con `jitless: true` para la CSP)
+ * y solo agregan confirmaciones y controles propios de la interfaz.
  */
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROLES } from '@app/types';
-import { checkPin, cleanLine, cleanText, normalizeRut } from '@app/utils';
+import { ROLES } from '@app/types';
+import {
+  MAX_ADDRESS,
+  MAX_BUSINESS_NAME,
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_INPUT,
+  MAX_PERSON_NAME,
+  MAX_REASON,
+  MAX_STORE_NAME,
+  cleanLine,
+  cleanedLineSchema,
+  cleanedTextSchema,
+  newPasswordSchema,
+  optionalRutFormSchema,
+  pinStrictSchema,
+} from '@app/utils';
 import { z } from 'zod';
-
-// Zod compila con `new Function`, que la CSP bloquea y reporta: se desactiva.
-z.config({ jitless: true });
-
-const MAX_EMAIL = 254;
-const MAX_PERSON_NAME = 100;
-const MAX_BUSINESS_NAME = 100;
-const MAX_STORE_NAME = 80;
-const MAX_ADDRESS = 200;
-const MAX_REASON = 500;
-/** Tope de la api para una clave que solo se compara. */
-const MAX_PASSWORD_INPUT = 1_024;
 
 const email = z
   .string()
@@ -25,37 +27,19 @@ const email = z
   .pipe(
     z
       .email('Escribe un correo válido')
-      .max(MAX_EMAIL, 'Escribe un correo válido'),
+      .max(MAX_EMAIL_LENGTH, 'Escribe un correo válido'),
   );
 
 /** Texto de una línea, limpio como en la api. */
 const line = (required: string, max: number) =>
-  z
-    .string()
-    .transform((value) => cleanLine(value))
-    .pipe(
-      z.string().min(1, required).max(max, `Usa como máximo ${max} caracteres`),
-    );
+  cleanedLineSchema(max, {
+    required,
+    tooLong: `Usa como máximo ${max} caracteres`,
+  });
 
 /** Una clave que ya existe: solo se exige que venga. */
 const currentPassword = (message: string) =>
   z.string().min(1, message).max(MAX_PASSWORD_INPUT, 'Es demasiado larga');
-
-/** Largo como lo mide la api: puntos de código tras normalizar a NFKC. */
-function newPasswordProblem(password: string): string | null {
-  const length = [...password.normalize('NFKC')].length;
-  if (length < PASSWORD_MIN_LENGTH) {
-    return `Usa al menos ${PASSWORD_MIN_LENGTH} caracteres`;
-  }
-  return length > PASSWORD_MAX_LENGTH
-    ? `Usa como máximo ${PASSWORD_MAX_LENGTH} caracteres`
-    : null;
-}
-
-const newPassword = z.string().superRefine((value, context) => {
-  const message = newPasswordProblem(value);
-  if (message) context.addIssue({ code: 'custom', message });
-});
 
 const matches =
   <Field extends string>(field: Field, message: string) =>
@@ -95,7 +79,7 @@ function accountSchema({
       ? line('Escribe tu nombre', MAX_PERSON_NAME)
       : z.string(),
     password: isNewPassword
-      ? newPassword
+      ? newPasswordSchema
       : currentPassword('Escribe la clave de tu cuenta'),
     confirmation: z.string(),
   });
@@ -128,50 +112,32 @@ export const resetPasswordSchema = ({
 export const changePasswordSchema = z
   .object({
     currentPassword: currentPassword('Escribe tu clave actual'),
-    newPassword,
+    newPassword: newPasswordSchema,
     confirmation: z.string(),
   })
   .superRefine(matches('newPassword', PASSWORDS_DIFFER));
 
-const PIN_PROBLEMS = {
-  format: 'El PIN tiene de 4 a 6 dígitos',
-  trivial: 'No uses dígitos repetidos (1111) ni seguidos (1234)',
-};
-
 export const pinFormSchema = z
   .object({
-    pin: z.string().superRefine((value, context) => {
-      const reason = checkPin(value);
-      if (reason) {
-        context.addIssue({ code: 'custom', message: PIN_PROBLEMS[reason] });
-      }
-    }),
+    pin: pinStrictSchema,
     confirmation: z.string(),
     currentPassword: currentPassword('Escribe tu clave'),
   })
   .superRefine(matches('pin', 'Los PIN no coinciden'));
 
-/** Vacío significa «sin RUT». */
-const optionalRut = z
-  .string()
-  .trim()
-  .refine((value) => value === '' || normalizeRut(value) !== null, {
-    message: 'El RUT no es válido',
-  });
-
 export const businessSchema = z.object({
   name: line('Escribe el nombre del negocio', MAX_BUSINESS_NAME),
-  rut: optionalRut,
+  rut: optionalRutFormSchema,
 });
 
 export const newBusinessSchema = businessSchema.extend({ ownerEmail: email });
 
 export const ownerInviteSchema = z.object({ email });
 
-const reasonText = z
-  .string()
-  .transform((value) => cleanText(value))
-  .pipe(z.string().max(MAX_REASON, `Usa como máximo ${MAX_REASON} caracteres`));
+const reasonText = cleanedTextSchema(
+  MAX_REASON,
+  `Usa como máximo ${MAX_REASON} caracteres`,
+);
 
 export const suspendSchema = z.object({
   reason: reasonText.pipe(z.string().min(1, 'Escribe el motivo')),

@@ -2,9 +2,13 @@
  * Rutas del equipo, los PIN y el cambio de cajero (diseño de la fase 1, sección
  * 9.3). El PIN viaja solo en el cuerpo.
  */
+import {
+  setPinRequestSchema,
+  switchCashierRequestSchema,
+  updateMemberRequestSchema,
+} from '@app/utils';
 import { businessOf, type Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
-import { SetPinDto, SwitchCashierDto, UpdateMemberDto } from './dto';
 import type { MembersService } from './members.service';
 import type { PinsService } from './pins.service';
 
@@ -34,7 +38,7 @@ export function memberRoutes(
       path: `${BASE}/:membershipId`,
       policy: { business: CHANGE },
       handler: async (request, response, context) => {
-        const body = parseBody(UpdateMemberDto, request.body);
+        const body = parseBody(updateMemberRequestSchema, request.body);
         response
           .status(200)
           .json(
@@ -52,7 +56,7 @@ export function memberRoutes(
       path: `${STORE}/pin`,
       policy: { business: { store: true, account: true }, limit: 'pin' },
       handler: async (request, response, context) => {
-        const body = parseBody(SetPinDto, request.body);
+        const body = parseBody(setPinRequestSchema, request.body);
         await pins.setOwn(businessOf(context), body, context.requestId);
         response.status(204).end();
       },
@@ -83,7 +87,7 @@ export function memberRoutes(
       path: `${STORE}/cashier`,
       policy: { business: SWITCH, limit: 'cashier' },
       handler: async (request, response, context) => {
-        const body = parseBody(SwitchCashierDto, request.body);
+        const body = parseBody(switchCashierRequestSchema, request.body);
         response
           .status(200)
           .json(

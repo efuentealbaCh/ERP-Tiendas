@@ -1,10 +1,13 @@
 /** Rutas del negocio y sus módulos (diseño de la fase 1, sección 9.3). */
 import { MODULE_KEYS, type ModuleKey } from '@app/types';
+import {
+  setModuleRequestSchema,
+  updateBusinessRequestSchema,
+} from '@app/utils';
 import { apiError } from '../../http/api-error';
 import { businessOf, type Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
 import type { BusinessesService } from './businesses.service';
-import { SetModuleDto, UpdateBusinessDto } from './dto';
 
 function moduleOrThrow(value: unknown): ModuleKey {
   const module = MODULE_KEYS.find((key) => key === value);
@@ -32,7 +35,7 @@ export function businessRoutes(businesses: BusinessesService): Route[] {
       path: '/businesses/:businessId',
       policy: { business: CHANGE },
       handler: async (request, response, context) => {
-        const body = parseBody(UpdateBusinessDto, request.body);
+        const body = parseBody(updateBusinessRequestSchema, request.body);
         response
           .status(200)
           .json(
@@ -50,7 +53,7 @@ export function businessRoutes(businesses: BusinessesService): Route[] {
       policy: { business: CHANGE },
       handler: async (request, response, context) => {
         const module = moduleOrThrow(request.params.module);
-        const { enabled } = parseBody(SetModuleDto, request.body);
+        const { enabled } = parseBody(setModuleRequestSchema, request.body);
         response
           .status(200)
           .json(

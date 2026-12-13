@@ -1,8 +1,7 @@
 {
   "extends": "../../tsconfig.package.json",
   "compilerOptions": {
-    "types": ["node", "bun"],
-    "experimentalDecorators": true
+    "types": ["node", "bun"]
   },
   "include": ["src", "test"]
 }

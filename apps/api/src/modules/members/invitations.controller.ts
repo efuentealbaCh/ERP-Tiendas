@@ -3,14 +3,14 @@
  * negocio y las públicas, que usa quien recibe el enlace. El token viaja solo en
  * el cuerpo, nunca en la URL.
  */
+import {
+  acceptInvitationRequestSchema,
+  createInvitationRequestSchema,
+  invitationPreviewRequestSchema,
+} from '@app/utils';
 import { businessOf, type Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
 import { setSessionCookies } from '../auth/cookies';
-import {
-  AcceptInvitationDto,
-  CreateInvitationDto,
-  InvitationPreviewDto,
-} from './dto';
 import type { InvitationAcceptanceService } from './invitation-acceptance.service';
 import type { InvitationsService } from './invitations.service';
 
@@ -37,7 +37,7 @@ export function invitationRoutes(
       path: BASE,
       policy: { business: CHANGE, limit: 'invitations' },
       handler: async (request, response, context) => {
-        const body = parseBody(CreateInvitationDto, request.body);
+        const body = parseBody(createInvitationRequestSchema, request.body);
         response
           .status(201)
           .json(
@@ -83,7 +83,10 @@ export function invitationRoutes(
       path: '/auth/invitations/preview',
       policy: { public: true, limit: 'token' },
       handler: async (request, response) => {
-        const { token } = parseBody(InvitationPreviewDto, request.body);
+        const { token } = parseBody(
+          invitationPreviewRequestSchema,
+          request.body,
+        );
         response.status(200).json(await acceptance.preview(token));
       },
     },
@@ -92,7 +95,7 @@ export function invitationRoutes(
       path: '/auth/invitations/accept',
       policy: { public: true, limit: 'token' },
       handler: async (request, response, { requestId }) => {
-        const body = parseBody(AcceptInvitationDto, request.body);
+        const body = parseBody(acceptInvitationRequestSchema, request.body);
         const { me, session } = await acceptance.accept(body, requestId);
         setSessionCookies(response, session);
         response.status(200).json(me);

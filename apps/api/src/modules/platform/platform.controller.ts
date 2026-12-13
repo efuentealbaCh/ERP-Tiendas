@@ -2,15 +2,15 @@
  * Rutas del operador bajo `/api/platform` (diseño de la fase 1, sección 9.2).
  * Para quien no es operador no existen (404).
  */
+import {
+  changeBusinessStatusRequestSchema,
+  createBusinessRequestSchema,
+  inviteOwnerRequestSchema,
+  platformBusinessQuerySchema,
+} from '@app/utils';
 import type { RequestContext, Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
 import { unauthenticated } from '../auth/auth.service';
-import {
-  ChangeBusinessStatusDto,
-  CreateBusinessDto,
-  InviteOwnerDto,
-  PlatformBusinessQueryDto,
-} from './dto';
 import type { PlatformService } from './platform.service';
 
 const BASE = '/platform/businesses' as const;
@@ -29,7 +29,10 @@ export function platformRoutes(platform: PlatformService): Route[] {
     policy: POLICY,
     handler: async (request, response, context) => {
       // `reactivate` admite una solicitud sin cuerpo.
-      const { reason } = parseBody(ChangeBusinessStatusDto, request.body ?? {});
+      const { reason } = parseBody(
+        changeBusinessStatusRequestSchema,
+        request.body ?? {},
+      );
       response
         .status(200)
         .json(
@@ -51,7 +54,7 @@ export function platformRoutes(platform: PlatformService): Route[] {
       policy: POLICY,
       handler: async (request, response) => {
         // La cadena de consulta se valida como cualquier otra entrada.
-        const query = parseBody(PlatformBusinessQueryDto, {
+        const query = parseBody(platformBusinessQuerySchema, {
           ...request.query,
         });
         response.status(200).json(await platform.list(query));
@@ -62,7 +65,7 @@ export function platformRoutes(platform: PlatformService): Route[] {
       path: BASE,
       policy: POLICY,
       handler: async (request, response, context) => {
-        const body = parseBody(CreateBusinessDto, request.body);
+        const body = parseBody(createBusinessRequestSchema, request.body);
         response
           .status(201)
           .json(
@@ -91,7 +94,7 @@ export function platformRoutes(platform: PlatformService): Route[] {
       path: `${BASE}/:businessId/owner-invitations`,
       policy: POLICY,
       handler: async (request, response, context) => {
-        const { email } = parseBody(InviteOwnerDto, request.body);
+        const { email } = parseBody(inviteOwnerRequestSchema, request.body);
         response
           .status(201)
           .json(

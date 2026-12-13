@@ -1,7 +1,7 @@
 /** Rutas de los locales de un negocio (diseño de la fase 1, sección 9.3). */
+import { createStoreRequestSchema, updateStoreRequestSchema } from '@app/utils';
 import { businessOf, type Route } from '../../http/routes';
 import { parseBody } from '../../http/validate';
-import { CreateStoreDto, UpdateStoreDto } from './dto';
 import type { StoresService } from './stores.service';
 
 /** Cambiar algo exige la cuenta, no un cajero con PIN (D5). */
@@ -22,7 +22,7 @@ export function storeRoutes(stores: StoresService): Route[] {
       path: '/businesses/:businessId/stores',
       policy: { business: CHANGE },
       handler: async (request, response, context) => {
-        const body = parseBody(CreateStoreDto, request.body);
+        const body = parseBody(createStoreRequestSchema, request.body);
         response
           .status(201)
           .json(
@@ -42,7 +42,7 @@ export function storeRoutes(stores: StoresService): Route[] {
         },
       },
       handler: async (request, response, context) => {
-        const body = parseBody(UpdateStoreDto, request.body);
+        const body = parseBody(updateStoreRequestSchema, request.body);
         response
           .status(200)
           .json(
