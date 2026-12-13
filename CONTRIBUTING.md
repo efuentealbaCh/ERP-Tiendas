@@ -19,16 +19,16 @@ Cada quien usa las herramientas de IA como prefiera. Quien abre el pull request 
 
 ## Preparar el equipo
 
-Requisitos: Node 24, pnpm 12 y Docker con Compose. En Windows, ejecuta `env:init` e `infra:init` desde **Git Bash**: necesitan `sh`, que PowerShell y CMD no tienen.
+Requisitos: Bun 1.4.5 y Docker con Compose. En Windows, ejecuta `env:init` e `infra:init` desde **Git Bash**: necesitan `sh`, que PowerShell y CMD no tienen.
 
 ```bash
-pnpm install
-pnpm env:init   # crea .env con secretos aleatorios; no sobrescribe uno existente
-pnpm infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
-pnpm infra:init # Garage: layout, clave y buckets (se puede repetir)
-pnpm db:migrate # aplica las migraciones como erp_owner (se puede repetir)
-pnpm dev        # web (:3100), api (:3000) y workers (salud en :3001/health)
-pnpm infra:down # detiene los contenedores y conserva los datos
+bun install
+bun run env:init   # crea .env con secretos aleatorios; no sobrescribe uno existente
+bun run infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
+bun run infra:init # Garage: layout, clave y buckets (se puede repetir)
+bun run db:migrate # aplica las migraciones como erp_owner (se puede repetir)
+bun run dev        # web (:3100), api (:3000) y workers (salud en :3001/health)
+bun run infra:down # detiene los contenedores y conserva los datos
 ```
 
 > **Si tu `.env` es anterior a T1.7** (correos), le faltan `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM`: sin ellas los workers no arrancan y Compose se detiene con `set SMTP_HOST in .env` (o la variable que falte), también en `infra:up`. `env:init` no sobrescribe un `.env`: copia esas líneas de [.env.example](.env.example) (con `SMTP_SECURE`, `SMTP_USER` y `SMTP_PASS`). Los valores de ejemplo apuntan a Mailpit; en el VPS van los de tu proveedor SMTP.
@@ -51,20 +51,20 @@ Las pantallas de acceso, plataforma, equipo, cuenta, ajustes y auditoría usan l
 
 No hay registro público: el operador de la plataforma crea los negocios. Cada comando deja un enlace por correo que vence en 24 h; lo envían los workers (en desarrollo y en el stack local llega a Mailpit, [127.0.0.1:8025](http://127.0.0.1:8025)).
 
-Con las apps en el equipo (`infra:up`, `db:migrate` y `pnpm dev`):
+Con las apps en el equipo (`infra:up`, `db:migrate` y `bun run dev`):
 
 ```bash
-pnpm platform:create <email-del-operador>
-pnpm business:create "<nombre>" <email-del-dueño> --operator <email-del-operador>
+bun run platform:create <email-del-operador>
+bun run business:create "<nombre>" <email-del-dueño> --operator <email-del-operador>
 ```
 
 Con el stack en Docker, dentro del contenedor de la api. En el stack local:
 
 ```bash
 docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml exec api \
-  node --enable-source-maps dist/cli/platform-create.js <email-del-operador>
+  bun --no-env-file dist/cli/platform-create.js <email-del-operador>
 docker compose -f compose.yaml -f compose.prod.yaml -f compose.local.yaml exec api \
-  node --enable-source-maps dist/cli/business-create.js "<nombre>" <email-del-dueño> --operator <email-del-operador>
+  bun --no-env-file dist/cli/business-create.js "<nombre>" <email-del-dueño> --operator <email-del-operador>
 ```
 
 En el VPS son los mismos comandos **sin** `-f compose.local.yaml` (y envían correos reales).
@@ -150,30 +150,30 @@ pnpm restore <archivo> --overwrite-live=<proyecto>/<base>   # reemplaza la base 
 Comandos disponibles hoy:
 
 ```bash
-pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
-pnpm test:int   # pruebas de integración con Testcontainers: Docker debe estar en marcha
-pnpm audit:prod # avisos de seguridad de las dependencias de producción: usa la red
+bun run lint && bun run format:check && bun run typecheck && bun run test && bun run build
+bun run test:int   # pruebas de integración con Testcontainers: Docker debe estar en marcha
+bun run audit:prod # avisos de seguridad de las dependencias de producción: usa la red
 ```
 
-`pnpm test` no usa Docker. `pnpm test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; en CI las corre el trabajo `integration`. En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
+`bun run test` no usa Docker. `bun run test:int` crea y elimina sus propios contenedores (las mismas imágenes de `compose.yaml`, en puertos libres) sin tocar tu entorno local; en CI las corre el trabajo `integration`. En Windows no se puede enviar `SIGTERM` a otro proceso, así que allí la señal se simula; en Linux es la real.
 
-La web usa los paquetes compartidos compilados. `pnpm dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `pnpm --filter @app/web test`) en una copia recién clonada, corre antes `pnpm build:packages`.
+La web usa los paquetes compartidos compilados. `bun run dev`, `build`, `typecheck` y `test` los compilan solos; si ejecutas un comando de un solo paquete (por ejemplo `bun run --filter @app/web test`) en una copia recién clonada, corre antes `bun run build:packages`.
 
 Los demás comandos de `CLAUDE.md` (datos de demostración y despliegue) se crean en las tareas que los necesitan.
 
 ## Auditoría de dependencias
 
-`pnpm audit:prod` revisa las dependencias de producción (`pnpm audit --prod`) y es lo mismo que corre el trabajo `audit` de CI. **Envía la lista de paquetes y versiones al registro de npm** (comportamiento aprobado el 2026-12-03). En una copia sin instalar, `pnpm run` instala antes; `node infra/scripts/audit-prod.mjs` no lo necesita.
+`bun run audit:prod` revisa las dependencias de producción (`bun audit --prod --json`) y es lo mismo que corre el trabajo `audit` de CI. **Envía la lista de paquetes y versiones al registro de npm** (comportamiento aprobado el 2026-12-03).
 
 | Salida | Significa | Qué hacer |
 | ------ | --------- | --------- |
 | 0 | Sin avisos que bloqueen | Nada |
 | 1 | Hay avisos `moderate`, `high` o `critical` | Actualizar la dependencia o, sin arreglo, registrar una excepción |
-| 2 | **No se pudo comprobar** (registro caído, `infra/audit-ignore.json` mal escrito o `auditConfig` de pnpm ocultando avisos) | Leer el mensaje; si es la red, repetir el trabajo. No dice nada sobre las dependencias |
+| 2 | **No se pudo comprobar** (registro caído o `infra/audit-ignore.json` mal escrito) | Leer el mensaje; si es la red, repetir el trabajo. No dice nada sobre las dependencias |
 
-**Umbral: `moderate`.** El árbol de producción está limpio (2026-12-03), así que exigirlo no cuesta nada hoy; el sistema guarda datos personales de varios negocios y corre en un solo VPS, donde una denegación de servicio, que suele ser `moderate`, ya importa. `low` e `info` se listan sin romper. Si falla el registro, no se aprueba: en `main` tampoco se publican imágenes, porque `publish` depende de `audit`.
+**Umbral: `moderate`.** El árbol de producción está limpio, así que exigirlo no cuesta nada hoy; el sistema guarda datos personales de varios negocios y corre en un solo VPS, donde una denegación de servicio, que suele ser `moderate`, ya importa. `low` e `info` se listan sin romper. Si falla el registro, no se aprueba: en `main` tampoco se publican imágenes, porque `publish` depende de `audit`.
 
-**Límites.** No revisa `devDependencies`, aunque algunas terminan dentro de la imagen de la web (`nitro`, por ejemplo); tampoco las imágenes base ni las de terceros. CI solo corre con un push o un pull request: un aviso nuevo no se ve hasta entonces. `pnpm audit` (con desarrollo) sirve para revisarlas a mano.
+**Límites.** No revisa `devDependencies`, aunque algunas terminan dentro de la imagen de la web (`nitro`, por ejemplo); tampoco las imágenes base ni las de terceros. CI solo corre con un push o un pull request: un aviso nuevo no se ve hasta entonces. `bun audit` (con desarrollo) sirve para revisarlas a mano.
 
 ### Un aviso sin arreglo
 

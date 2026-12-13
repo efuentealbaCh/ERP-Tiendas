@@ -226,15 +226,17 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 
 ### Toolchain — versions and known gotchas
 
-- **Node 24** (LTS) in the images; `.nvmrc` = 24.
-- **TypeScript `~6.0`** — do not upgrade to 7.x yet: `ts-jest` requires `<7`. TS 6 requires an explicit `rootDir` when `outDir` is set.
-- Effect ships ESM and the backend compiles to CommonJS. Node 24 loads ESM from CommonJS, and Jest runs with `--experimental-vm-modules`.
-- Environment schemas use **Zod** in `src/config/env.validation.ts` of each app; the environment type is inferred from the schema. Tests must set `process.env` **before** loading the app module that validates it.
-- **pnpm 12** blocks dependency build scripts unless listed in `allowBuilds` (`pnpm-workspace.yaml`). Decide per package with `pnpm approve-builds`.
+- **Bun `1.4.5`** as runtime, package manager (Bun workspaces) and test runner (`bun:test`) across `packages/*`, `apps/api` and `apps/workers`. Scripts pass `--no-env-file` so the root `.env` never leaks owner/superuser variables into app or test processes (`loadEnvFile` copies only each role's allow-listed keys).
+- **Pure ESM** (`"type": "module"`) across all packages and apps — no CommonJS compilation or `ts-jest`.
+- **TypeScript `~6.0`** with `moduleResolution: "Bundler"`. TS 6 requires an explicit `rootDir` when `outDir` is set.
+- **Validation**: unified on **Zod 4** in `@app/utils` (`schemas.ts`, with `z.config({ jitless: true })` so the web CSP never triggers `new Function`), shared between API (`parseBody` / `parseBodyEffect`) and web forms (`apps/web/app/lib/validation.ts`).
+- **Database**: **Drizzle ORM** (`drizzle-orm` + `drizzle-kit`) over `pg`, attached to the same `PoolClient` inside `TenantDb` / `PlatformDb` RLS transactions (`tx.db`). `unwrapDrizzleError` strips `DrizzleQueryError` wrappers before logging so SQL parameters never leak.
+- **Effect v4 (`effect@4.1.7`)**: domain services, repositories/infra (`Context.Service` + `Layer`), typed `Data.TaggedError` errors (`ApiError`, `DatabaseError`, `OperatorError`, `EmailDeliveryError`) and `Effect.gen` / `Effect.fn` in both `apps/api` and `apps/workers`.
+- **Trusted dependencies**: `argon2` and `@parcel/watcher` are listed in `trustedDependencies` in root `package.json`.
 - **BullMQ 6** no longer exposes `worker.client`; health checks use their own ioredis connection.
 - ioredis `quit()` never resolves while Valkey is unreachable: shutdown code must `disconnect()` when the client is not `ready`.
 - **Windows**: Git Bash rewrites absolute paths passed to containers — shell scripts export `MSYS_NO_PATHCONV=1`; Docker Desktop can hang on IPv6 (`::1`), so local tooling forces IPv4 (`dns.setDefaultResultOrder("ipv4first")`, `curl -4`).
-- **Ports 80/443 must be free** for `pnpm stack:up`.
+- **Ports 80/443 must be free** for `bun run stack:up`.
 
 ---
 
@@ -264,12 +266,12 @@ When bumping an image version, update it in `compose.yaml` **and** in the Testco
 ├── compose.local.yaml        # Local release gate only: Mailpit for outgoing email (never on the VPS)
 ├── .env.example              # Every variable documented, no real values
 ├── CLAUDE.md                 # This file
-└── package.json              # pnpm workspaces
+└── package.json              # Bun workspaces
 ```
 
-API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`, `platform`, `audit`), each with its controller, service, repository, DTOs and tests. A module never reads another module's tables directly: it calls that module's service.
+API modules live in `apps/api/src/modules/<module>/` (`catalog`, `inventory`, `pos`, `agenda`, `customers`, `purchasing`, `members`, `reports`, `auth`, `platform`, `audit`), each with its controller, Effect service, Drizzle repository and tests. A module never reads another module's tables directly: it calls that module's service.
 
-Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add` from the root or from the corresponding workspace.
+Package manager: **Bun workspaces**. Always install dependencies with `bun add` from the root or with `--cwd` for the corresponding workspace.
 
 ---
 
@@ -278,7 +280,7 @@ Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add
 - All code in **strict TypeScript** (`strict: true` in tsconfig).
 - **Never** hardcode secrets, connection URLs, or API keys — always via environment variables.
 - Never commit a plaintext `.env` file. Only `.env.example` and SOPS-encrypted files (`*.enc.env`) go to git.
-- All endpoints must have **input validation** (class-validator DTOs in the API, Zod on the frontend forms).
+- All endpoints must have **input validation** via shared Zod schemas in `@app/utils` (strict objects on the API via `parseBody`, reused by web forms).
 - Explicit error handling in every layer — never an empty `catch(e) {}`.
 - Structured JSON logs using **pino**, written to stdout — never `console.log`. Never log customer personal data, payment details or tokens.
 - Every module must have at least **unit tests** covering business logic.
@@ -300,15 +302,14 @@ Package manager: **pnpm workspaces**. Always install dependencies with `pnpm add
 
 ### Authentication
 
-Web and api share the same origin (Caddy routes `/api/*`), so the session lives in cookies the browser JS never sees.
+Web and api share the same origin (Caddy routes `/api/*`), using **Better Auth** (`apps/api/src/modules/auth/better-auth.ts` + `better-auth/react` in `apps/web/app/lib/auth-client.ts`) backed by Drizzle ORM on PostgreSQL (`users`, `sessions`, `accounts`, `verifications`).
 
-- **Access token**: short-lived JWT (15 min) in cookie `__Host-erp_at` — `HttpOnly; Secure; SameSite=Lax; Path=/`, no `Domain` (what the `__Host-` prefix requires, so a subdomain cannot set it).
-- **Refresh token**: opaque random value in cookie `erp_rt` — `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. Stored **hashed** in the `sessions` table and **rotated on every use**. Reusing an already-rotated token revokes the whole session family (theft detection). Logout and password change revoke sessions server-side.
+- **Sessions**: opaque server-side tokens in `sessions` with a signed `HttpOnly; SameSite=Lax; Path=/` cookie (`__Secure-better-auth.session_token` over HTTPS, no `Domain`), 7-day rolling expiry refreshed every 24 h. Logout, password change and account deactivation revoke access server-side immediately.
+- **No public sign-up (`disableSignUp: true`)**: only four Better Auth endpoints are mounted (`/api/auth/sign-in/email`, `/api/auth/sign-out`, `/api/auth/get-session`, `/api/auth/change-password`), behind the ERP's `Origin`, JSON, Valkey rate-limit and `ACCOUNT_REQUIRED` guards. `GET /api/auth/me` enriches the Better Auth session with `memberships` and `acting`.
 - **Never** put tokens in `localStorage`, response bodies or URLs.
-- **CSRF**: `SameSite` cookies plus an `Origin` check on every state-changing request (`POST/PUT/PATCH/DELETE`) — reject when it does not match `APP_URL`.
+- **CSRF**: `advanced.disableOriginCheck: false` in Better Auth (even under `NODE_ENV=test`) plus `assertSameOrigin` sharing the same `APP_URL` trusted-origin source on every state-changing request (`POST/PUT/PATCH/DELETE`).
 - **Socket.IO** authenticates from the same cookie in the handshake.
-- **Passwords**: at least **15 characters**, no composition rules, checked against a list of common passwords. Hashed with **argon2id** (`argon2` package, native: approve it in `allowBuilds` and verify it loads in the Alpine image).
-- **Session lifetime**: a session ends after **7 days without use** and **30 days** at most. Logout, password change and deactivation cut access immediately, not when the access token expires.
+- **Passwords**: at least **15 characters**, no composition rules, checked against a list of common passwords. Hashed with **argon2id** (`argon2` package, listed in `trustedDependencies`) and stored in `accounts` (`provider_id = 'credential'`).
 - **Invitations** are the only sign-up (see «Platform operator and onboarding») and verify the email. Invitation and password-reset tokens are random, single-use, stored hashed, expire in 24 h, and are delivered through the `email` queue.
 - **Shared POS devices**: a store computer may stay signed in while several cashiers use it. Switching cashier uses a short **PIN** per member and store (hashed with argon2id, 5 attempts then lockout) that changes the active cashier of the device session; it never replaces the account password for anything else. While a cashier is active, **the whole session has only that cashier's permissions**, in that business and store, until someone else enters their PIN (the person who signed in needs theirs too). **Managing the business requires the account, never a PIN** (rule D5, tightened on 2026-12-03): with a cashier active, even an owner, invitations (create, resend, revoke), member changes (including resetting a PIN), the business, its stores and its modules can only be read (403 `ACCOUNT_REQUIRED`); to change them the person signs out and signs in with email and password. Those routes declare `account: true` in their policy, and `changeNeedsAccount()` (`@app/utils`) tells the web which actions to close. A new route that writes is closed to a PIN cashier unless it is a deliberate exception (`apps/api/test/account-routes.spec.ts`): switching cashier and the catalog writes (categories, items, photos, store prices; decided 2026-12-11) are the exceptions. Reading the team, invitations and audit log also requires the account (2026-12-09). A PIN has 4 to 6 digits, not all equal nor consecutive. After 5 failed attempts it stays locked until someone with `members.manage`, signed in with their account, resets it or its owner sets a new one signed in with their password.
 - Login, invitation, PIN and password-reset endpoints have stricter rate limits than the rest of the API.
@@ -323,7 +324,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 
 ### Route registration
 
-- Controllers register Express routes under `/api` through `http/routes.ts`. Declare tenant, store, role and module requirements in each route policy and validate inputs with DTOs using `class-validator` and `class-transformer`.
+- Controllers register Express routes under `/api` through `http/routes.ts` and return `Effect.gen` programs. Declare tenant, store, role and module requirements in each route policy and validate inputs with shared Zod schemas from `@app/utils` via `parseBody`.
 - Requests pass through origin and content-type checks (state-changing methods only), rate limits and session checks in that order, so a request rejected by the first ones is never counted and another site cannot spend the limits of a shared IP. Request bodies are JSON, except routes declared as image (`body: 'image'`: raw JPEG, PNG or WebP, checked before the body is read). Mark public routes explicitly with `public: true`. Use `limit` for stricter policies than the default 300 requests per minute per IP and route.
 - Return errors with a stable code and a Spanish message via `apiError()`. The HTTP error handler normalizes responses to `{ statusCode, code, message, details? }`. Clients branch on the code.
 - Validate environment variables at startup. `GET /api/health` returns 200 when PostgreSQL and Valkey are reachable.
@@ -337,11 +338,11 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 - **Text in Spanish (Chile)**, routes in Spanish (`/ingresar`, `/invitacion`, `/caja`, `/inventario`, `/agenda`, `/plataforma`, …). Amounts formatted as `$12.990` (`formatClp()`), dates and times in the store timezone.
 - **Item and logo images**: without one, show a local default image (never an empty space).
 - **POS screen**: keyboard and scanner first (focus always returns to the search/scan input, shortcuts for quantity, payment and new sale), large touch targets for tablets, works at 1024×768 and on phones.
-- **API access only through `lib/api.ts`** (same-origin `/api/...`): typed errors (`ApiError` with `code`), automatic single-flight refresh on 401 `UNAUTHENTICATED`, never refreshes on `/auth/login`, `/auth/logout`, `/auth/refresh`, invitation or password-reset routes (`/auth/me` and `/auth/password` do refresh). Show the api's `message` to users; branch on `code`.
+- **API access through `lib/api.ts` and `lib/auth-client.ts`** (same-origin `/api/...`): `authClient` (`better-auth/react`) handles sign-in, sign-out (reloading to `/ingresar` to clear in-memory state) and password change; `api.request` handles domain endpoints with typed `ApiError` and notifies `AuthProvider` on 401 `UNAUTHENTICATED` or 403 `CASHIER_SWITCH_REQUIRED`. Show the api's `message` to users; branch on `code`.
 - **Sessions are checked client-side** (`AuthProvider` → `/api/auth/me`). Protected areas render a skeleton, then redirect to `/ingresar?next=…`; `next` goes through `lib/safe-next.ts` (open-redirect protection).
-- Forms: react-hook-form + zod schemas in `lib/validation.ts` that mirror the api DTOs.
+- Forms: react-hook-form + Zod schemas in `lib/validation.ts` reusing shared constants and rules from `@app/utils`.
 - No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
-- Tests: **vitest** for pure logic in `lib/`; **Playwright** (`pnpm test:web`) for user flows against the local prod stack.
+- Tests: **vitest** for pure logic in `lib/`; **Playwright** (`bun run test:web`) for user flows against the local prod stack.
 - The Phase 1 screens (sign-in, invitation, password recovery, platform, team, account, settings, audit) use the api. Home, POS, inventory, agenda and customers are still a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
 
 ---
@@ -453,9 +454,9 @@ media.{$DOMAIN} {
 
 ### Image rules
 
-- Multi-stage Dockerfiles in `infra/docker/` (one shared by api and workers via `ARG APP`, one for web), base `node:24-alpine` pinned to an exact patch version. Dependencies from `pnpm fetch`; the runtime image gets `pnpm deploy --prod` output only.
+- Multi-stage Dockerfiles in `infra/docker/` (one shared by api and workers via `ARG APP`, one for web), base `oven/bun:1.4.5-alpine`.
 - The web image uses Nitro's standalone `.output`. Pass `VITE_APP_URL` as a build argument.
-- App containers run as a non-root user (`USER node`) with every Linux capability dropped; third-party images keep their default user.
+- App containers run as a non-root user (`USER bun`) with every Linux capability dropped; third-party images keep their default user.
 - Every long-running service has a `healthcheck`; dependents use `depends_on: condition: service_healthy`. The one-off `migrate` has none: the api waits for `service_completed_successfully`.
 - No `env_file`: `compose.yaml` lists the variables of each service, so a new app variable must be added there too.
 - Networks: `edge` (Caddy, web, api, Garage); `backend`, **internal** (api, workers, migrate, data services); and `egress` (workers only, for SMTP). The web cannot reach PostgreSQL or Valkey. The PostgreSQL superuser connects only through the Unix socket (`infra/postgres/pg_hba.conf`). When the networks change, run `down` (without `-v`) before `up`.
@@ -514,33 +515,31 @@ DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, ERP_OWNER_PASSWORD, ERP_A
 
 ```bash
 # First time on a machine
-pnpm install
-pnpm env:init            # .env from .env.example with random secrets (refuses to overwrite)
+bun install
+bun run env:init            # .env from .env.example with random secrets (refuses to overwrite)
 
 # Daily development: infra in Docker, apps on the host with hot reload
-pnpm infra:up            # postgres, valkey, garage, mailpit
-pnpm infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
-pnpm db:migrate          # apply SQL migrations as erp_owner
-pnpm platform:create <email>              # first platform operator
-pnpm business:create <name> <owner-email> [--operator <email>] # new business + owner invitation (--operator: required with several active operators)
-pnpm dev                 # web (:3100), api (:3000) and workers in watch mode
-pnpm infra:down          # keeps volumes
+bun run infra:up            # postgres, valkey, garage, mailpit
+bun run infra:init          # once per fresh volume: Garage layout, key, buckets (idempotent)
+bun run db:migrate          # apply SQL migrations as erp_owner
+bun run platform:create <email>              # first platform operator
+bun run business:create <name> <owner-email> [--operator <email>] # new business + owner invitation (--operator: required with several active operators)
+bun run dev                 # web (:3100), api (:3000) and workers in watch mode
+bun run infra:down          # keeps volumes
 
 # Quality
-pnpm build && pnpm typecheck
-pnpm lint
-pnpm audit:prod          # production dependencies against known advisories (sends the list to the npm registry); fails from moderate up, see CONTRIBUTING.md
-pnpm test                # unit
-pnpm test:int            # integration (Testcontainers — Docker must be running)
-pnpm test:e2e            # api end-to-end (Testcontainers + Supertest)
-pnpm test:web            # Playwright flows — needs `pnpm stack:up` running
+bun run build && bun run typecheck
+bun run lint
+bun run audit:prod          # production dependencies against known advisories (sends the list to the npm registry); fails from moderate up, see CONTRIBUTING.md
+bun run test                # unit
+bun run test:int            # integration (Testcontainers — Docker must be running)
+bun run test:web            # Playwright flows — needs `bun run stack:up` running
 
 # Production stack on the local machine (release gate) — stop the dev infra first
-pnpm stack:up            # DOMAIN=localhost, builds images
-pnpm stack:init
-pnpm smoke               # infra/scripts/smoke.sh against https://localhost
-pnpm seed:demo           # demo businesses: a minimarket (inventory + POS) and a nail salon (agenda + POS), idempotent
-pnpm stack:down
+bun run stack:up            # DOMAIN=localhost, builds images
+bun run stack:init
+bun run smoke               # infra/scripts/smoke.sh against https://localhost
+bun run stack:down
 
 # Deploy (from main, after CI pushed the images)
 DEPLOY_HOST=user@vps sh infra/scripts/deploy.sh <git-sha>   # checkout → pull → up --wait → smoke
@@ -554,10 +553,10 @@ Dev and local-prod stacks share the compose project `erp-tiendas` (`name:` in `c
 
 The goal: **anything that passes the release gate locally can be deployed to the VPS unchanged.**
 
-| Level        | Tooling                                         | What it covers                                                   |
-| ------------ | ----------------------------------------------- | ---------------------------------------------------------------- |
-| Unit         | Jest (api, workers, utils), vitest (web `lib/`) | Pure business logic, no I/O                                      |
-| Integration  | Jest + **Testcontainers** (PostgreSQL, Valkey)  | Repositories, constraints, transactions, BullMQ enqueue/process  |
+| Level        | Tooling                                              | What it covers                                                   |
+| ------------ | ---------------------------------------------------- | ---------------------------------------------------------------- |
+| Unit         | `bun:test` (api, workers, utils), vitest (web `lib/`) | Pure business logic, no I/O                                      |
+| Integration  | `bun:test` + **Testcontainers** (PostgreSQL, Valkey) | Repositories, constraints, transactions, BullMQ enqueue/process  |
 | API E2E      | Supertest + socket.io-client                    | Endpoints, auth, validation, tenant isolation, WebSocket events  |
 | Release gate | `pnpm stack:up` + `pnpm smoke`                  | Real images, Caddy, TLS, healthchecks, inter-container networking |
 
