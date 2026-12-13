@@ -1,3 +1,12 @@
+import type {
+  AuditAction,
+  AuditActorKind,
+  AuditEntity,
+  BusinessStatus,
+  ModuleKey,
+  OneTimeTokenPurpose,
+  Role,
+} from '@app/types';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -39,7 +48,7 @@ export const businesses = pgTable('businesses', {
   id: id(),
   name: text('name').notNull(),
   rut: text('rut'),
-  status: text('status').notNull().default('active'),
+  status: text('status').$type<BusinessStatus>().notNull().default('active'),
   statusChangedAt: time('status_changed_at'),
   createdByUserId: uuid('created_by_user_id').references(() => users.id),
   revision: integer('revision').notNull().default(1),
@@ -68,7 +77,7 @@ export const memberships = pgTable('memberships', {
   userId: uuid('user_id')
     .notNull()
     .references(() => users.id),
-  roles: text('roles').array().notNull(),
+  roles: text('roles').array().$type<Role[]>().notNull(),
   storeIds: uuid('store_ids')
     .array()
     .notNull()
@@ -85,7 +94,7 @@ export const invitations = pgTable('invitations', {
     .notNull()
     .references(() => businesses.id),
   email: text('email').notNull(),
-  roles: text('roles').array().notNull(),
+  roles: text('roles').array().$type<Role[]>().notNull(),
   storeIds: uuid('store_ids')
     .array()
     .notNull()
@@ -125,7 +134,7 @@ export const businessModules = pgTable(
     businessId: uuid('business_id')
       .notNull()
       .references(() => businesses.id),
-    module: text('module').notNull(),
+    module: text('module').$type<ModuleKey>().notNull(),
     enabled: boolean('enabled').notNull(),
     createdAt: created(),
     updatedAt: updated(),
@@ -163,7 +172,7 @@ export const oneTimeTokens = pgTable('one_time_tokens', {
   userId: uuid('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
-  purpose: text('purpose').notNull(),
+  purpose: text('purpose').$type<OneTimeTokenPurpose>().notNull(),
   tokenHash: bytea('token_hash').notNull(),
   expiresAt: time('expires_at').notNull(),
   usedAt: time('used_at'),
@@ -174,16 +183,16 @@ export const auditLog = pgTable('audit_log', {
   businessId: uuid('business_id').references(() => businesses.id),
   storeId: uuid('store_id'),
   at: time('at').notNull().defaultNow(),
-  actorKind: text('actor_kind').notNull(),
+  actorKind: text('actor_kind').$type<AuditActorKind>().notNull(),
   actorUserId: uuid('actor_user_id'),
   actorName: text('actor_name').notNull(),
   authorizedByUserId: uuid('authorized_by_user_id'),
   authorizedByName: text('authorized_by_name'),
-  action: text('action').notNull(),
-  entity: text('entity').notNull(),
+  action: text('action').$type<AuditAction>().notNull(),
+  entity: text('entity').$type<AuditEntity>().notNull(),
   entityId: uuid('entity_id'),
-  before: jsonb('before'),
-  after: jsonb('after'),
+  before: jsonb('before').$type<Record<string, unknown>>(),
+  after: jsonb('after').$type<Record<string, unknown>>(),
   reason: text('reason'),
   requestId: text('request_id'),
 });

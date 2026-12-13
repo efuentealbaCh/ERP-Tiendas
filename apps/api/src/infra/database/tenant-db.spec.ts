@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Effect, Exit } from 'effect';
 import type { PoolClient } from 'pg';
 import {
@@ -52,6 +53,17 @@ function fakePool(failOn: Record<string, Error> = {}) {
 const SET_CONFIG = 'SELECT set_config($1, $2, true)';
 
 describe('TenantDb.run', () => {
+  it('rethrows the PostgreSQL error without the query parameters', async () => {
+    const cause = new Error('duplicate key value');
+    const failed = new DrizzleQueryError('insert', ['ana@example.cl'], cause);
+
+    const run = new TenantDb(fakePool().pool).run(BUSINESS, () =>
+      Promise.reject(failed),
+    );
+
+    await expect(run).rejects.toBe(cause);
+  });
+
   it('sets app.business_id inside the transaction and commits', async () => {
     const { pool, state } = fakePool();
 

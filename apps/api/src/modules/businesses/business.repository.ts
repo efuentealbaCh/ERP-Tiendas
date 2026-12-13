@@ -3,6 +3,8 @@
  * quien la crea y cambia su estado.
  */
 import type { BusinessStatus } from '@app/types';
+import { and, eq, sql } from 'drizzle-orm';
+import { businesses } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
 
 export interface Business {
@@ -13,14 +15,20 @@ export interface Business {
   readonly revision: number;
 }
 
-const COLUMNS = 'id, name, rut, status, revision';
+const COLUMNS = {
+  id: businesses.id,
+  name: businesses.name,
+  rut: businesses.rut,
+  status: businesses.status,
+  revision: businesses.revision,
+};
 
 export class BusinessRepository {
   async find(tx: Tx, businessId: string): Promise<Business | null> {
-    const { rows } = await tx.query<Business & object>(
-      `SELECT ${COLUMNS} FROM businesses WHERE id = $1`,
-      [businessId],
-    );
+    const rows = await tx.db
+      .select(COLUMNS)
+      .from(businesses)
+      .where(eq(businesses.id, businessId));
     return rows[0] ?? null;
   }
 
@@ -29,9 +37,11 @@ export class BusinessRepository {
    * foráneas que apuntan al negocio.
    */
   async lock(tx: Tx, businessId: string): Promise<void> {
-    await tx.query('SELECT 1 FROM businesses WHERE id = $1 FOR NO KEY UPDATE', [
-      businessId,
-    ]);
+    await tx.db
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, businessId))
+      .for('no key update');
   }
 
   /** @returns `null` si la revisión ya no es `revision`. */
@@ -44,13 +54,21 @@ export class BusinessRepository {
       readonly revision: number;
     },
   ): Promise<Business | null> {
-    const { rows } = await tx.query<Business & object>(
-      `UPDATE businesses
-       SET name = $3, rut = $4, revision = revision + 1, updated_at = now()
-       WHERE id = $1 AND revision = $2
-       RETURNING ${COLUMNS}`,
-      [businessId, data.revision, data.name, data.rut],
-    );
+    const rows = await tx.db
+      .update(businesses)
+      .set({
+        name: data.name,
+        rut: data.rut,
+        revision: sql`${businesses.revision} + 1`,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(businesses.id, businessId),
+          eq(businesses.revision, data.revision),
+        ),
+      )
+      .returning(COLUMNS);
     return rows[0] ?? null;
   }
 }

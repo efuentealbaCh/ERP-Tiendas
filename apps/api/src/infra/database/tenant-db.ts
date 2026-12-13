@@ -15,6 +15,7 @@
  * terminar, la conexión vuelve al pool con la variable en `''`, por eso las
  * políticas usan `nullif(…, '')`.
  */
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Effect, Exit, type Cause } from 'effect';
 import { DatabaseError } from './errors';
@@ -63,6 +64,14 @@ function contextId(kind: 'business' | 'user', id: string): string {
 }
 
 /**
+ * El error de PostgreSQL sin la envoltura de Drizzle, que copia en el mensaje la
+ * consulta y sus parámetros (correos, hashes) y acabaría en los registros.
+ */
+function withoutParams(error: unknown): unknown {
+  return error instanceof DrizzleQueryError ? (error.cause ?? error) : error;
+}
+
+/**
  * Abre una transacción, fija el contexto y ejecuta `work`. Si algo falla hace
  * `ROLLBACK`; si el `ROLLBACK` también falla, la conexión se descarta en vez de
  * volver al pool con una transacción a medias.
@@ -104,7 +113,7 @@ async function inTransaction<T>(
           ? rollbackError
           : new Error('ROLLBACK failed');
     }
-    throw error;
+    throw withoutParams(error);
   } finally {
     open = false;
     client.release(broken);
