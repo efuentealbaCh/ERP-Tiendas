@@ -1,5 +1,7 @@
 /** Módulos de un negocio (`business_modules`). Sin fila, desactivado. */
 import { MODULE_KEYS, type ModuleKey } from '@app/types';
+import { and, eq, sql } from 'drizzle-orm';
+import { businessModules } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
 
 export class BusinessModuleRepository {
@@ -8,11 +10,15 @@ export class BusinessModuleRepository {
     tx: Tx,
     businessId: string,
   ): Promise<Record<ModuleKey, boolean>> {
-    const { rows } = await tx.query<{ module: ModuleKey }>(
-      `SELECT module FROM business_modules
-       WHERE business_id = $1 AND enabled`,
-      [businessId],
-    );
+    const rows = await tx.db
+      .select({ module: businessModules.module })
+      .from(businessModules)
+      .where(
+        and(
+          eq(businessModules.businessId, businessId),
+          eq(businessModules.enabled, true),
+        ),
+      );
     const on = new Set(rows.map((row) => row.module));
     return Object.fromEntries(
       MODULE_KEYS.map((key) => [key, on.has(key)]),
@@ -24,11 +30,15 @@ export class BusinessModuleRepository {
     businessId: string,
     module: ModuleKey,
   ): Promise<boolean> {
-    const { rows } = await tx.query<{ enabled: boolean }>(
-      `SELECT enabled FROM business_modules
-       WHERE business_id = $1 AND module = $2`,
-      [businessId, module],
-    );
+    const rows = await tx.db
+      .select({ enabled: businessModules.enabled })
+      .from(businessModules)
+      .where(
+        and(
+          eq(businessModules.businessId, businessId),
+          eq(businessModules.module, module),
+        ),
+      );
     return rows[0]?.enabled ?? false;
   }
 
@@ -39,14 +49,12 @@ export class BusinessModuleRepository {
     enabled: boolean,
     byUserId: string,
   ): Promise<void> {
-    await tx.query(
-      `INSERT INTO business_modules
-         (business_id, module, enabled, updated_by_user_id)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (business_id, module) DO UPDATE
-       SET enabled = EXCLUDED.enabled, updated_at = now(),
-           updated_by_user_id = EXCLUDED.updated_by_user_id`,
-      [businessId, module, enabled, byUserId],
-    );
+    await tx.db
+      .insert(businessModules)
+      .values({ businessId, module, enabled, updatedByUserId: byUserId })
+      .onConflictDoUpdate({
+        target: [businessModules.businessId, businessModules.module],
+        set: { enabled, updatedAt: sql`now()`, updatedByUserId: byUserId },
+      });
   }
 }

@@ -11,6 +11,7 @@
  */
 import type { ActingMember, MembershipSummary, Role } from '@app/types';
 import { can } from '@app/utils';
+import { Context, Effect, Layer } from 'effect';
 import { apiError } from '../../http/api-error';
 import type {
   ActingScope,
@@ -18,12 +19,15 @@ import type {
   BusinessTarget,
   SessionIdentity,
 } from '../../http/routes';
-import type { TenantDb, Tx } from '../../infra/database/tenant-db';
-import type { AccountRepository } from '../auth/account.repository';
-import type { MembershipsService } from '../members/memberships.service';
-import type { StoreRepository } from '../stores/store.repository';
-import type { BusinessModuleRepository } from './business-module.repository';
-import type { BusinessRepository } from './business.repository';
+import { TenantDbService } from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import type { ServiceError } from '../../infra/effect';
+import { AccountRepository } from '../auth/account.repository';
+import { MembershipsService } from '../members/memberships.service';
+import { StoreRepository } from '../stores/store.repository';
+import { BusinessModuleRepository } from './business-module.repository';
+import { BusinessRepository } from './business.repository';
 import { businessNotFound, storeNotFound } from './errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -61,242 +65,277 @@ interface EffectiveMember {
   readonly storeIds: readonly string[];
 }
 
-export interface BusinessAccessDependencies {
-  readonly db: TenantDb;
-  readonly businesses: Pick<BusinessRepository, 'find' | 'lock'>;
-  readonly modules: Pick<BusinessModuleRepository, 'isEnabled'>;
-  readonly memberships: Pick<
-    MembershipsService,
-    'findByUser' | 'findById' | 'findRecord'
-  >;
-  readonly stores: Pick<StoreRepository, 'find'>;
-  readonly accounts: Pick<AccountRepository, 'findById'>;
-}
+export class BusinessAccessService extends Context.Service<BusinessAccessService>()(
+  '@app/api/BusinessAccessService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const memberships = yield* MembershipsService;
+      const businesses = new BusinessRepository();
+      const modules = new BusinessModuleRepository();
+      const stores = new StoreRepository();
+      const accounts = new AccountRepository();
 
-export class BusinessAccessService {
-  constructor(private readonly deps: BusinessAccessDependencies) {}
+      /** El cajero limitado al local del dispositivo, o `null` si no sirve. */
+      const resolveCashier = Effect.fnUntraced(function* (
+        tx: Tx,
+        { businessId, storeId, membershipId, voided }: ActingScope,
+      ): Effect.fn.Return<EffectiveMember | null, ServiceError> {
+        if (voided) return null;
+        const membership = yield* memberships.findById(
+          tx,
+          businessId,
+          membershipId,
+        );
+        if (!membership || !reaches(membership.storeIds, storeId)) return null;
+        const account = yield* dbEffect(() =>
+          accounts.findById(tx, membership.userId),
+        );
+        const store = yield* dbEffect(() =>
+          stores.find(tx, businessId, storeId),
+        );
+        if (!account?.active || !store?.active) return null;
+        return { ...membership, actorName: account.name, storeIds: [storeId] };
+      });
 
-  /**
-   * @param target Con los ids tal como llegaron en la ruta.
-   * @throws {ApiError} 404 `BUSINESS_NOT_FOUND` o `STORE_NOT_FOUND`, 403
-   * `BUSINESS_SUSPENDED`, `CASHIER_SWITCH_REQUIRED`, `ACCOUNT_REQUIRED`,
-   * `MODULE_DISABLED` o `FORBIDDEN_ROLE`, o 409 `STORE_INACTIVE`.
-   */
-  async authorize(
-    session: SessionIdentity,
-    target: BusinessTarget,
-  ): Promise<BusinessContext> {
-    const businessId = parseId(target.businessId);
-    // Con un cajero activo, los demás negocios de la sesión no existen.
-    if (
-      !businessId ||
-      (session.acting && session.acting.businessId !== businessId)
-    ) {
-      throw businessNotFound();
-    }
-    let storeId: string | null = null;
-    if (target.storeId !== null) {
-      // Un texto que no es un id no llega a la base y no es de ningún local.
-      storeId = parseId(target.storeId) ?? '';
-    }
-    return this.deps.db.run(businessId, (tx) =>
-      this.evaluate(tx, session, { ...target, businessId, storeId }),
-    );
-  }
+      /**
+       * Con un cajero activo es el cajero, salvo en las rutas para cambiarlo:
+       * ahí es quien abrió la sesión, sin ningún permiso y atado al local del
+       * dispositivo, aunque el cajero ya no sirva.
+       */
+      const effectiveMember = Effect.fnUntraced(function* (
+        tx: Tx,
+        session: SessionIdentity,
+        { businessId, requirement }: BusinessTarget,
+      ): Effect.fn.Return<EffectiveMember, ServiceError> {
+        const { acting } = session;
+        // Quien abrió la sesión debe seguir en el negocio, con cajero o sin él.
+        const opener = yield* memberships.findByUser(
+          tx,
+          businessId,
+          session.userId,
+        );
+        if (!opener) return yield* businessNotFound();
+        const own = { ...opener, actorName: session.name };
+        if (!acting) return own;
+        if (requirement.cashierSwitch) {
+          // Una lista vacía significa todos los locales: no se puede devolver
+          // `[]`.
+          if (!reaches(opener.storeIds, acting.storeId)) {
+            return yield* storeNotFound();
+          }
+          return { ...own, roles: [], storeIds: [acting.storeId] };
+        }
+        const cashier = yield* resolveCashier(tx, acting);
+        // No se vuelve a los permisos de quien abrió la sesión.
+        if (!cashier) return yield* cashierSwitchRequired();
+        return cashier;
+      });
 
-  /**
-   * Transacción de una escritura. Bloquea primero la fila del negocio, así los
-   * cambios de un negocio ocurren de a uno, y vuelve a comprobar el acceso: el
-   * rol, la membresía o el estado pudieron cambiar desde `authorize`.
-   *
-   * @param work Recibe el acceso recién comprobado: es el que se usa y audita.
-   * @throws {ApiError} Lo mismo que `authorize`.
-   */
-  async write<T>(
-    context: BusinessContext,
-    work: (tx: Tx, current: BusinessContext) => Promise<T>,
-  ): Promise<T> {
-    const { db, businesses } = this.deps;
-    return db.run(context.businessId, async (tx) => {
-      await businesses.lock(tx, context.businessId);
-      return work(tx, await this.evaluate(tx, context.session, context.target));
-    });
-  }
+      const evaluate = Effect.fnUntraced(function* (
+        tx: Tx,
+        session: SessionIdentity,
+        target: BusinessTarget,
+      ): Effect.fn.Return<BusinessContext, ServiceError> {
+        const { businessId, storeId, writes, requirement } = target;
+        const { acting } = session;
+        const member = yield* effectiveMember(tx, session, target);
 
-  /**
-   * Para `/auth/me`. Si el cajero no sirve, no lleva roles ni negocio; si quien
-   * abrió la sesión ya no es miembro, tampoco su nombre.
-   */
-  async describeCashier(
-    session: SessionIdentity,
-    acting: ActingScope,
-  ): Promise<CashierView> {
-    const { db, memberships, accounts, businesses } = this.deps;
-    const { businessId, storeId, membershipId } = acting;
-    const found = await db.run(businessId, async (tx) => {
-      const nobody = { name: '', cashier: null, business: null };
-      if (!(await memberships.findByUser(tx, businessId, session.userId))) {
-        return nobody;
-      }
-      const cashier = await this.resolveCashier(tx, acting);
-      if (cashier) {
-        const business = await businesses.find(tx, businessId);
-        return { name: cashier.actorName, cashier, business };
-      }
-      const record = await memberships.findRecord(tx, businessId, membershipId);
-      const account = record
-        ? await accounts.findById(tx, record.userId)
-        : null;
-      return { ...nobody, name: account?.name ?? '' };
-    });
+        const business = yield* dbEffect(() => businesses.find(tx, businessId));
+        if (!business) return yield* businessNotFound();
+        // Cambiar de cajero no cambia datos del negocio: solo la sesión y el PIN.
+        if (
+          writes &&
+          business.status === 'suspended' &&
+          !requirement.cashierSwitch
+        ) {
+          return yield* apiError(
+            403,
+            'BUSINESS_SUSPENDED',
+            'El negocio está suspendido: solo puedes consultar.',
+          );
+        }
 
-    const { name, cashier, business } = found;
-    const roles = cashier && business ? [...cashier.roles] : [];
-    return {
-      acting: {
-        businessId,
-        storeId,
-        membershipId,
-        name,
-        roles,
-        since: acting.since.toISOString(),
-        valid: cashier !== null && business !== null,
-      },
-      memberships:
-        cashier && business
-          ? [
-              {
-                membershipId,
+        if (requirement.store) {
+          const store =
+            storeId && reaches(member.storeIds, storeId)
+              ? yield* dbEffect(() => stores.find(tx, businessId, storeId))
+              : null;
+          if (!store) return yield* storeNotFound();
+          // Un local desactivado tampoco recibe cajeros: queda cerrar sesión.
+          const needsActive =
+            requirement.cashierSwitch ||
+            (writes && !requirement.allowInactiveStore);
+          if (needsActive && !store.active) {
+            return yield* apiError(
+              409,
+              'STORE_INACTIVE',
+              'El local está desactivado.',
+            );
+          }
+        }
+
+        if (requirement.account && acting) {
+          return yield* apiError(
+            403,
+            'ACCOUNT_REQUIRED',
+            'Esta acción necesita que ingreses con tu cuenta.',
+          );
+        }
+        const { module, action } = requirement;
+        if (
+          module &&
+          !(yield* dbEffect(() => modules.isEnabled(tx, businessId, module)))
+        ) {
+          return yield* apiError(
+            403,
+            'MODULE_DISABLED',
+            'Tu negocio no tiene activado este módulo.',
+            { module },
+          );
+        }
+        if (action && !can(member.roles, action)) {
+          return yield* apiError(
+            403,
+            'FORBIDDEN_ROLE',
+            'Tu rol no permite hacer esta acción.',
+          );
+        }
+
+        return {
+          ...member,
+          session,
+          target,
+          businessId,
+          storeId,
+          acting: acting !== null,
+        };
+      });
+
+      /**
+       * Falla con 404 `BUSINESS_NOT_FOUND` o `STORE_NOT_FOUND`, 403
+       * `BUSINESS_SUSPENDED`, `CASHIER_SWITCH_REQUIRED`, `ACCOUNT_REQUIRED`,
+       * `MODULE_DISABLED` o `FORBIDDEN_ROLE`, o 409 `STORE_INACTIVE`.
+       *
+       * @param target Con los ids tal como llegaron en la ruta.
+       */
+      const authorize = Effect.fn('BusinessAccessService.authorize')(function* (
+        session: SessionIdentity,
+        target: BusinessTarget,
+      ): Effect.fn.Return<BusinessContext, ServiceError> {
+        const businessId = parseId(target.businessId);
+        // Con un cajero activo, los demás negocios de la sesión no existen.
+        if (
+          !businessId ||
+          (session.acting && session.acting.businessId !== businessId)
+        ) {
+          return yield* businessNotFound();
+        }
+        let storeId: string | null = null;
+        if (target.storeId !== null) {
+          // Un texto que no es un id no llega a la base y no es de ningún local.
+          storeId = parseId(target.storeId) ?? '';
+        }
+        return yield* db.runEffect(businessId, (tx) =>
+          evaluate(tx, session, { ...target, businessId, storeId }),
+        );
+      });
+
+      /**
+       * Transacción de una escritura. Bloquea primero la fila del negocio, así
+       * los cambios de un negocio ocurren de a uno, y vuelve a comprobar el
+       * acceso: el rol, la membresía o el estado pudieron cambiar desde
+       * `authorize`. Falla además con lo mismo que `authorize`.
+       *
+       * @param work Recibe el acceso recién comprobado: es el que se usa y
+       * audita. Si falla, se deshace todo.
+       */
+      const write = <A, E>(
+        context: BusinessContext,
+        work: (tx: Tx, current: BusinessContext) => Effect.Effect<A, E>,
+      ): Effect.Effect<A, E | ServiceError> =>
+        db.runEffect(context.businessId, (tx) =>
+          Effect.gen(function* () {
+            yield* dbEffect(() => businesses.lock(tx, context.businessId));
+            const current = yield* evaluate(
+              tx,
+              context.session,
+              context.target,
+            );
+            return yield* work(tx, current);
+          }),
+        );
+
+      /**
+       * Para `/auth/me`. Si el cajero no sirve, no lleva roles ni negocio; si
+       * quien abrió la sesión ya no es miembro, tampoco su nombre.
+       */
+      const describeCashier = Effect.fn(
+        'BusinessAccessService.describeCashier',
+      )(function* (
+        session: SessionIdentity,
+        acting: ActingScope,
+      ): Effect.fn.Return<CashierView, ServiceError> {
+        const { businessId, storeId, membershipId } = acting;
+        const { name, cashier, business } = yield* db.runEffect(
+          businessId,
+          (tx) =>
+            Effect.gen(function* () {
+              const nobody = { name: '', cashier: null, business: null };
+              if (
+                !(yield* memberships.findByUser(tx, businessId, session.userId))
+              ) {
+                return nobody;
+              }
+              const cashier = yield* resolveCashier(tx, acting);
+              if (cashier) {
+                const business = yield* dbEffect(() =>
+                  businesses.find(tx, businessId),
+                );
+                return { name: cashier.actorName, cashier, business };
+              }
+              const record = yield* memberships.findRecord(
+                tx,
                 businessId,
-                businessName: business.name,
-                businessStatus: business.status,
-                roles,
-                storeIds: [storeId],
-              },
-            ]
-          : [],
-    };
-  }
+                membershipId,
+              );
+              const account = record
+                ? yield* dbEffect(() => accounts.findById(tx, record.userId))
+                : null;
+              return { ...nobody, name: account?.name ?? '' };
+            }),
+        );
 
-  private async evaluate(
-    tx: Tx,
-    session: SessionIdentity,
-    target: BusinessTarget,
-  ): Promise<BusinessContext> {
-    const { businesses, modules, stores } = this.deps;
-    const { businessId, storeId, writes, requirement } = target;
-    const { acting } = session;
-    const member = await this.effectiveMember(tx, session, target);
+        const roles = cashier && business ? [...cashier.roles] : [];
+        return {
+          acting: {
+            businessId,
+            storeId,
+            membershipId,
+            name,
+            roles,
+            since: acting.since.toISOString(),
+            valid: cashier !== null && business !== null,
+          },
+          memberships:
+            cashier && business
+              ? [
+                  {
+                    membershipId,
+                    businessId,
+                    businessName: business.name,
+                    businessStatus: business.status,
+                    roles,
+                    storeIds: [storeId],
+                  },
+                ]
+              : [],
+        };
+      });
 
-    const business = await businesses.find(tx, businessId);
-    if (!business) throw businessNotFound();
-    // Cambiar de cajero no cambia datos del negocio: solo la sesión y el PIN.
-    if (
-      writes &&
-      business.status === 'suspended' &&
-      !requirement.cashierSwitch
-    ) {
-      throw apiError(
-        403,
-        'BUSINESS_SUSPENDED',
-        'El negocio está suspendido: solo puedes consultar.',
-      );
-    }
-
-    if (requirement.store) {
-      const store =
-        storeId && reaches(member.storeIds, storeId)
-          ? await stores.find(tx, businessId, storeId)
-          : null;
-      if (!store) throw storeNotFound();
-      // Un local desactivado tampoco recibe cajeros: queda cerrar sesión.
-      const needsActive =
-        requirement.cashierSwitch ||
-        (writes && !requirement.allowInactiveStore);
-      if (needsActive && !store.active) {
-        throw apiError(409, 'STORE_INACTIVE', 'El local está desactivado.');
-      }
-    }
-
-    if (requirement.account && acting) {
-      throw apiError(
-        403,
-        'ACCOUNT_REQUIRED',
-        'Esta acción necesita que ingreses con tu cuenta.',
-      );
-    }
-    if (
-      requirement.module &&
-      !(await modules.isEnabled(tx, businessId, requirement.module))
-    ) {
-      throw apiError(
-        403,
-        'MODULE_DISABLED',
-        'Tu negocio no tiene activado este módulo.',
-        { module: requirement.module },
-      );
-    }
-    if (requirement.action && !can(member.roles, requirement.action)) {
-      throw apiError(
-        403,
-        'FORBIDDEN_ROLE',
-        'Tu rol no permite hacer esta acción.',
-      );
-    }
-
-    return {
-      ...member,
-      session,
-      target,
-      businessId,
-      storeId,
-      acting: acting !== null,
-    };
-  }
-
-  /**
-   * Con un cajero activo es el cajero, salvo en las rutas para cambiarlo: ahí es
-   * quien abrió la sesión, sin ningún permiso y atado al local del dispositivo,
-   * aunque el cajero ya no sirva.
-   */
-  private async effectiveMember(
-    tx: Tx,
-    session: SessionIdentity,
-    { businessId, requirement }: BusinessTarget,
-  ): Promise<EffectiveMember> {
-    const { acting } = session;
-    // Quien abrió la sesión debe seguir en el negocio, con cajero o sin él.
-    const opener = await this.deps.memberships.findByUser(
-      tx,
-      businessId,
-      session.userId,
-    );
-    if (!opener) throw businessNotFound();
-    const own = { ...opener, actorName: session.name };
-    if (!acting) return own;
-    if (requirement.cashierSwitch) {
-      // Una lista vacía significa todos los locales: no se puede devolver `[]`.
-      if (!reaches(opener.storeIds, acting.storeId)) throw storeNotFound();
-      return { ...own, roles: [], storeIds: [acting.storeId] };
-    }
-    const cashier = await this.resolveCashier(tx, acting);
-    // No se vuelve a los permisos de quien abrió la sesión.
-    if (!cashier) throw cashierSwitchRequired();
-    return cashier;
-  }
-
-  /** El cajero limitado al local del dispositivo, o `null` si dejó de servir. */
-  private async resolveCashier(
-    tx: Tx,
-    { businessId, storeId, membershipId, voided }: ActingScope,
-  ): Promise<EffectiveMember | null> {
-    const { memberships, accounts, stores } = this.deps;
-    if (voided) return null;
-    const membership = await memberships.findById(tx, businessId, membershipId);
-    if (!membership || !reaches(membership.storeIds, storeId)) return null;
-    const account = await accounts.findById(tx, membership.userId);
-    const store = await stores.find(tx, businessId, storeId);
-    if (!account?.active || !store?.active) return null;
-    return { ...membership, actorName: account.name, storeIds: [storeId] };
-  }
+      return { authorize, write, describeCashier };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

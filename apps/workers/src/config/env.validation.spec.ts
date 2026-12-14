@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { validateEnv } from './env.validation';
 
 const valid = {
@@ -13,6 +14,7 @@ describe('validateEnv', () => {
   it('applies the default health port and ignores other variables', () => {
     expect(validateEnv({ ...valid, S3_BUCKET: 'x' })).toEqual({
       ...valid,
+      NODE_ENV: 'test',
       SMTP_PORT: 1025,
       SMTP_SECURE: false,
       HEALTH_PORT: 3001,

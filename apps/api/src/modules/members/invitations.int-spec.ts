@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Invitaciones (diseño de la fase 1, secciones 7.2, 9.1 y 9.3, decisión D1-B),
  * por HTTP contra PostgreSQL y Valkey reales. Los dos negocios usan los mismos
@@ -645,10 +646,9 @@ describe('accepting with a new account', () => {
       ],
       acting: null,
     });
-    expect(reply.cookies.map((c) => c.split('=')[0]).sort()).toEqual([
-      '__Host-erp_at',
-      'erp_rt',
-    ]);
+    expect(
+      reply.cookies.some((c) => c.includes('better-auth.session_token=')),
+    ).toBe(true);
     const me = await fetch(`${api.base}/auth/me`, {
       headers: {
         cookie: reply.cookies.map((c) => c.split(';')[0]).join('; '),
@@ -809,7 +809,9 @@ describe('accepting with an existing account', () => {
       id: user.id,
       name: 'Nombre Original',
     });
-    expect(reply.cookies).toHaveLength(2);
+    expect(
+      reply.cookies.some((c) => c.includes('better-auth.session_token=')),
+    ).toBe(true);
     expect(await accountOf(user.id)).toEqual(account);
   });
 

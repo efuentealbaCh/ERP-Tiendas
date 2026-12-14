@@ -1,10 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { apiEnvSchema, migrationsEnvSchema } from './env.validation';
 import { loadEnvFile, ROOT_ENV_FILE } from './load-env-file';
 
-const EXAMPLE = path.resolve(__dirname, '../../../../.env.example');
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..');
+const EXAMPLE = path.join(REPO_ROOT, '.env.example');
+const BUNFIG = path.join(REPO_ROOT, 'bunfig.toml');
 
 describe('loadEnvFile', () => {
   let directory: string;
@@ -67,5 +71,29 @@ describe('loadEnvFile', () => {
     loadEnvFile(EXAMPLE, Object.keys(migrationsEnvSchema.shape), target);
 
     expect(Object.keys(target)).toEqual(['DATABASE_URL_MIGRATIONS']);
+  });
+
+  it('prevents Bun from auto-loading .env into child processes via bunfig.toml', () => {
+    copyFileSync(BUNFIG, path.join(directory, 'bunfig.toml'));
+    copyFileSync(EXAMPLE, path.join(directory, '.env'));
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        'console.log(JSON.stringify({ owner: process.env.ERP_OWNER_PASSWORD ?? null, migrations: process.env.DATABASE_URL_MIGRATIONS ?? null }))',
+      ],
+      {
+        cwd: directory,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME },
+        encoding: 'utf8',
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.trim())).toEqual({
+      owner: null,
+      migrations: null,
+    });
   });
 });

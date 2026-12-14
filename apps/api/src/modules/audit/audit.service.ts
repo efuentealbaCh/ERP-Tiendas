@@ -9,8 +9,10 @@ import {
   type AuditActorKind,
   type AuditEntity,
 } from '@app/types';
+import { Context, Effect, Layer } from 'effect';
+import { dbEffect } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
-import type { AuditRepository } from './audit.repository';
+import { AuditRepository } from './audit.repository';
 
 /** Estado de una entidad. Se puede pasar entero: lo no permitido se descarta. */
 export type AuditSnapshot = Readonly<Record<string, unknown>>;
@@ -95,17 +97,19 @@ export function memberActor(member: {
   return { kind: 'member', userId: member.userId, name: member.actorName };
 }
 
-export class AuditService {
-  constructor(private readonly repository: Pick<AuditRepository, 'insert'>) {}
-
+/** @param repository Donde se insertan las filas. */
+export function makeAuditService(repository: Pick<AuditRepository, 'insert'>) {
   /**
    * Guarda una entrada en la transacción del cambio. No consulta si algo cambió:
    * quien llama decide si hubo un cambio que registrar.
    *
    * @param tx Transacción de `TenantDb.run` del mismo negocio, o de `PlatformDb`.
-   * @throws {InvalidAuditValueError} Si un campo permitido trae un objeto.
+   * Un campo permitido con un objeto es un defecto (`InvalidAuditValueError`).
    */
-  async record(tx: Tx, entry: AuditEntry): Promise<void> {
+  const record = Effect.fn('AuditService.record')(function* (
+    tx: Tx,
+    entry: AuditEntry,
+  ) {
     const before = allowedFields(entry.entity, entry.before);
     const after = allowedFields(entry.entity, entry.after);
 
@@ -121,21 +125,32 @@ export class AuditService {
       }
     }
 
-    await this.repository.insert(tx, {
-      businessId: entry.businessId,
-      storeId: entry.storeId ?? null,
-      actorKind: entry.actor.kind,
-      actorUserId: entry.actor.userId,
-      actorName: entry.actor.name,
-      authorizedByUserId: entry.authorizedBy?.userId ?? null,
-      authorizedByName: entry.authorizedBy?.name ?? null,
-      action: entry.action,
-      entity: entry.entity,
-      entityId: entry.entityId ?? null,
-      before: orNull(before),
-      after: orNull(after),
-      reason: entry.reason ?? null,
-      requestId: entry.requestId ?? null,
-    });
-  }
+    yield* dbEffect(() =>
+      repository.insert(tx, {
+        businessId: entry.businessId,
+        storeId: entry.storeId ?? null,
+        actorKind: entry.actor.kind,
+        actorUserId: entry.actor.userId,
+        actorName: entry.actor.name,
+        authorizedByUserId: entry.authorizedBy?.userId ?? null,
+        authorizedByName: entry.authorizedBy?.name ?? null,
+        action: entry.action,
+        entity: entry.entity,
+        entityId: entry.entityId ?? null,
+        before: orNull(before),
+        after: orNull(after),
+        reason: entry.reason ?? null,
+        requestId: entry.requestId ?? null,
+      }),
+    );
+  });
+
+  return { record };
+}
+
+export class AuditService extends Context.Service<AuditService>()(
+  '@app/api/AuditService',
+  { make: Effect.sync(() => makeAuditService(new AuditRepository())) },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

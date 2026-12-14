@@ -11,22 +11,28 @@ import {
   type SwitchCashierResponse,
 } from '@app/types';
 import { checkPin } from '@app/utils';
+import { Context, Effect, Layer } from 'effect';
 import { apiError } from '../../http/api-error';
 import type { BusinessContext } from '../../http/routes';
-import type { TenantDb, Tx } from '../../infra/database/tenant-db';
-import type { Logger } from '../../infra/logger/logger';
-import { memberActor, type AuditService } from '../audit/audit.service';
-import type { AccountRepository } from '../auth/account.repository';
-import type { PasswordHasher } from '../auth/password';
-import type { SessionRepository } from '../auth/session.repository';
-import type { BusinessAccessService } from '../businesses/business-access.service';
+import {
+  LoggerService,
+  PasswordHasherService,
+  TenantDbService,
+} from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import type { ServiceError } from '../../infra/effect';
+import { AuditService, memberActor } from '../audit/audit.service';
+import { AccountRepository } from '../auth/account.repository';
+import { SessionRepository } from '../auth/session.repository';
+import { BusinessAccessService } from '../businesses/business-access.service';
 import { storeNotFound } from '../businesses/errors';
 import { assertAssignable, canSee, memberNotFound } from './member-scope';
-import type {
-  MemberRecord,
+import {
   MembershipRepository,
+  type MemberRecord,
 } from './membership.repository';
-import type { PinKey, PinRepository } from './pin.repository';
+import { PinRepository, type PinKey } from './pin.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -57,243 +63,269 @@ type SwitchOutcome =
   | { readonly attemptsLeft: number }
   | { readonly cashier: SwitchCashierResponse };
 
-export interface PinsDependencies {
-  readonly db: TenantDb;
-  readonly access: Pick<BusinessAccessService, 'write'>;
-  readonly pins: PinRepository;
-  readonly memberships: Pick<MembershipRepository, 'findRecord'>;
-  readonly accounts: Pick<AccountRepository, 'findById'>;
-  readonly sessions: Pick<SessionRepository, 'setCashier' | 'voidCashier'>;
-  readonly hasher: PasswordHasher;
-  readonly audit: Pick<AuditService, 'record'>;
-  readonly logger: Logger;
+function keyOf(actor: BusinessContext, membershipId: string): PinKey {
+  return {
+    businessId: actor.businessId,
+    storeId: actor.storeId!,
+    membershipId,
+  };
 }
 
-export class PinsService {
-  constructor(private readonly deps: PinsDependencies) {}
+export class PinsService extends Context.Service<PinsService>()(
+  '@app/api/PinsService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const access = yield* BusinessAccessService;
+      const audit = yield* AuditService;
+      const hasher = yield* PasswordHasherService;
+      const logger = yield* LoggerService;
+      const pins = new PinRepository();
+      const memberships = new MembershipRepository();
+      const accounts = new AccountRepository();
+      const sessions = new SessionRepository();
 
-  /**
-   * Fija el PIN propio en el local; también lo desbloquea.
-   *
-   * @param actor Con la cuenta: la ruta no admite un cajero activo.
-   * @throws {ApiError} 403 `CURRENT_PASSWORD_INVALID` o 400 `WEAK_PIN`.
-   */
-  async setOwn(
-    actor: BusinessContext,
-    { pin, currentPassword }: SetPinRequest,
-    requestId: string,
-  ): Promise<void> {
-    const { db, access, pins, accounts, hasher, audit, sessions } = this.deps;
-    const account = await db.runGlobal((tx) =>
-      accounts.findById(tx, actor.userId),
-    );
-    const stored = account?.passwordHash ?? null;
-    // Los hashes van fuera de la transacción: tardan.
-    if (!(await hasher.verify(stored, currentPassword))) {
-      throw currentPasswordInvalid();
-    }
-    const weakness = checkPin(pin);
-    if (weakness) {
-      throw apiError(400, 'WEAK_PIN', WEAK_PIN_MESSAGES[weakness], {
-        reason: weakness,
+      /** La membresía del negocio, activa o no. */
+      const requireMember = Effect.fnUntraced(function* (
+        tx: Tx,
+        actor: BusinessContext,
+        membershipId: string,
+      ): Effect.fn.Return<MemberRecord, ServiceError> {
+        const id = membershipId.toLowerCase();
+        const member = UUID.test(id)
+          ? yield* dbEffect(() =>
+              memberships.findRecord(tx, actor.businessId, id),
+            )
+          : null;
+        if (!member) return yield* memberNotFound();
+        return member;
       });
-    }
-    const pinHash = await hasher.hash(pin);
 
-    await access.write(actor, async (tx, current) => {
-      // La clave pudo cambiar mientras se comprobaba.
-      const latest = await accounts.findById(tx, current.userId);
-      if (latest?.passwordHash !== stored) throw currentPasswordInvalid();
-      const key = this.keyOf(current, current.membershipId);
-      await pins.save(tx, key, pinHash);
-      // Quien esté dentro con el PIN anterior tiene que ingresar con el nuevo.
-      await sessions.voidCashier(
-        tx,
-        key.businessId,
-        key.membershipId,
-        key.storeId,
-      );
-      await audit.record(tx, {
-        businessId: key.businessId,
-        storeId: key.storeId,
-        actor: memberActor(current),
-        action: 'member_pin.set',
-        entity: 'member_pin',
-        entityId: key.membershipId,
-        after: { ...key },
-        requestId,
+      /**
+       * Fija el PIN propio en el local; también lo desbloquea. Falla con 403
+       * `CURRENT_PASSWORD_INVALID` o 400 `WEAK_PIN`.
+       *
+       * @param actor Con la cuenta: la ruta no admite un cajero activo.
+       */
+      const setOwn = Effect.fn('PinsService.setOwn')(function* (
+        actor: BusinessContext,
+        { pin, currentPassword }: SetPinRequest,
+        requestId: string,
+      ): Effect.fn.Return<void, ServiceError> {
+        const stored = yield* db.runGlobalEffect((tx) =>
+          dbEffect(() => accounts.findPasswordHash(tx, actor.userId)),
+        );
+        // Los hashes van fuera de la transacción: tardan.
+        if (
+          !(yield* Effect.promise(() => hasher.verify(stored, currentPassword)))
+        ) {
+          return yield* currentPasswordInvalid();
+        }
+        const weakness = checkPin(pin);
+        if (weakness) {
+          return yield* apiError(400, 'WEAK_PIN', WEAK_PIN_MESSAGES[weakness], {
+            reason: weakness,
+          });
+        }
+        const pinHash = yield* Effect.promise(() => hasher.hash(pin));
+
+        yield* access.write(actor, (tx, current) =>
+          Effect.gen(function* () {
+            // La clave pudo cambiar mientras se comprobaba.
+            const latest = yield* dbEffect(() =>
+              accounts.findPasswordHash(tx, current.userId),
+            );
+            if (latest !== stored) {
+              return yield* currentPasswordInvalid();
+            }
+            const key = keyOf(current, current.membershipId);
+            yield* dbEffect(() => pins.save(tx, key, pinHash));
+            // Quien esté dentro con el PIN anterior tiene que ingresar con el
+            // nuevo.
+            yield* dbEffect(() =>
+              sessions.voidCashier(
+                tx,
+                key.businessId,
+                key.membershipId,
+                key.storeId,
+              ),
+            );
+            yield* audit.record(tx, {
+              businessId: key.businessId,
+              storeId: key.storeId,
+              actor: memberActor(current),
+              action: 'member_pin.set',
+              entity: 'member_pin',
+              entityId: key.membershipId,
+              after: { ...key },
+              requestId,
+            });
+          }),
+        );
       });
-    });
-  }
 
-  /**
-   * Borra el PIN de alguien en el local; la persona fija uno nuevo. Sin PIN no
-   * hay nada que registrar.
-   *
-   * @throws {ApiError} 404 `MEMBER_NOT_FOUND` o 403 `FORBIDDEN_ROLE` (un
-   * administrador con el PIN de un dueño).
-   */
-  async reset(
-    actor: BusinessContext,
-    membershipId: string,
-    requestId: string,
-  ): Promise<void> {
-    const { access, pins, audit, sessions } = this.deps;
-    await access.write(actor, async (tx, current) => {
-      const member = await this.requireMember(tx, current, membershipId);
-      if (!canSee(current, member)) throw memberNotFound();
-      assertAssignable(current, member.roles);
-      const key = this.keyOf(current, member.membershipId);
-      if (!(await pins.delete(tx, key))) return;
-      await sessions.voidCashier(
-        tx,
-        key.businessId,
-        key.membershipId,
-        key.storeId,
-      );
-      await audit.record(tx, {
-        businessId: key.businessId,
-        storeId: key.storeId,
-        actor: memberActor(current),
-        action: 'member_pin.reset',
-        entity: 'member_pin',
-        entityId: key.membershipId,
-        after: { ...key },
-        requestId,
+      /**
+       * Borra el PIN de alguien en el local; la persona fija uno nuevo. Sin PIN
+       * no hace nada. Falla con 404 `MEMBER_NOT_FOUND` o 403 `FORBIDDEN_ROLE`.
+       */
+      const reset = Effect.fn('PinsService.reset')(function* (
+        actor: BusinessContext,
+        membershipId: string,
+        requestId: string,
+      ): Effect.fn.Return<void, ServiceError> {
+        yield* access.write(actor, (tx, current) =>
+          Effect.gen(function* () {
+            const member = yield* requireMember(tx, current, membershipId);
+            if (!canSee(current, member)) return yield* memberNotFound();
+            yield* assertAssignable(current, member.roles);
+            const key = keyOf(current, member.membershipId);
+            if (!(yield* dbEffect(() => pins.delete(tx, key)))) return;
+            yield* dbEffect(() =>
+              sessions.voidCashier(
+                tx,
+                key.businessId,
+                key.membershipId,
+                key.storeId,
+              ),
+            );
+            yield* audit.record(tx, {
+              businessId: key.businessId,
+              storeId: key.storeId,
+              actor: memberActor(current),
+              action: 'member_pin.reset',
+              entity: 'member_pin',
+              entityId: key.membershipId,
+              after: { ...key },
+              requestId,
+            });
+          }),
+        );
       });
-    });
-  }
 
-  /** Quienes pueden entrar como cajero en el local. */
-  async candidates(actor: BusinessContext): Promise<CashierCandidate[]> {
-    const { db, pins } = this.deps;
-    return db.run(actor.businessId, (tx) =>
-      pins.listCandidates(tx, actor.businessId, actor.storeId!),
-    );
-  }
+      /** Quienes pueden entrar como cajero en el local. */
+      const candidates = Effect.fn('PinsService.candidates')(function* (
+        actor: BusinessContext,
+      ): Effect.fn.Return<CashierCandidate[], ServiceError> {
+        return yield* db.runEffect(actor.businessId, (tx) =>
+          dbEffect(() =>
+            pins.listCandidates(tx, actor.businessId, actor.storeId!),
+          ),
+        );
+      });
 
-  /**
-   * Cambia el cajero de la sesión. El negocio y la fila del PIN quedan
-   * bloqueados, así ningún intento simultáneo se salta la cuenta.
-   *
-   * @throws {ApiError} 404 `MEMBER_NOT_FOUND`, 409 `PIN_NOT_SET`, 423
-   * `PIN_LOCKED`, 403 `INVALID_PIN`, o 404 `STORE_NOT_FOUND` si la sesión quedó
-   * atada a otro local.
-   */
-  async switchCashier(
-    actor: BusinessContext,
-    { membershipId, pin }: SwitchCashierRequest,
-    requestId: string,
-  ): Promise<SwitchCashierResponse> {
-    const { access, pins, accounts, sessions, hasher, logger } = this.deps;
-    const { sessionId } = actor.session;
+      /** Lo firma quien abrió la sesión: responde por el dispositivo. */
+      const auditLock = (
+        tx: Tx,
+        opener: BusinessContext,
+        key: PinKey,
+        requestId: string,
+      ) =>
+        audit.record(tx, {
+          businessId: key.businessId,
+          storeId: key.storeId,
+          actor: memberActor(opener),
+          action: 'member_pin.locked',
+          entity: 'member_pin',
+          entityId: key.membershipId,
+          after: { locked: true },
+          requestId,
+        });
 
-    // Un PIN equivocado devuelve el resultado en vez de lanzar: la cuenta de
-    // fallos tiene que quedar guardada.
-    const outcome = await access.write<SwitchOutcome>(
-      actor,
-      async (tx, current) => {
-        const member = await this.requireMember(tx, current, membershipId);
-        const storeId = current.storeId!;
-        const account = await accounts.findById(tx, member.userId);
-        const hasAccess =
-          member.storeIds.length === 0 || member.storeIds.includes(storeId);
-        if (!member.active || !account?.active || !hasAccess) {
-          throw memberNotFound();
-        }
-        const key = this.keyOf(current, member.membershipId);
-        const stored = await pins.lock(tx, key);
-        if (!stored) {
-          throw apiError(
-            409,
-            'PIN_NOT_SET',
-            'Esa persona todavía no tiene un PIN en este local.',
-          );
-        }
-        if (stored.locked) throw pinLocked();
+      /**
+       * Cambia el cajero de la sesión. El negocio y la fila del PIN quedan
+       * bloqueados, así ningún intento simultáneo se salta la cuenta. Falla con
+       * 404 `MEMBER_NOT_FOUND`, 409 `PIN_NOT_SET`, 423 `PIN_LOCKED`, 403
+       * `INVALID_PIN`, o 404 `STORE_NOT_FOUND` si la sesión quedó atada a otro
+       * local.
+       */
+      const switchCashier = Effect.fn('PinsService.switchCashier')(function* (
+        actor: BusinessContext,
+        { membershipId, pin }: SwitchCashierRequest,
+        requestId: string,
+      ): Effect.fn.Return<SwitchCashierResponse, ServiceError> {
+        const { sessionId } = actor.session;
 
-        if (!(await hasher.verify(stored.pinHash, pin))) {
-          const attempts = stored.failedAttempts + 1;
-          const locked = attempts >= PIN_MAX_ATTEMPTS;
-          await pins.setAttempts(tx, key, attempts, locked);
-          if (locked) await this.auditLock(tx, current, key, requestId);
-          return { attemptsLeft: PIN_MAX_ATTEMPTS - attempts };
-        }
+        // Un PIN equivocado devuelve el resultado en vez de fallar: la cuenta
+        // de fallos tiene que quedar guardada.
+        const outcome = yield* access.write(actor, (tx, current) =>
+          Effect.gen(function* (): Effect.fn.Return<
+            SwitchOutcome,
+            ServiceError
+          > {
+            const member = yield* requireMember(tx, current, membershipId);
+            const storeId = current.storeId!;
+            const account = yield* dbEffect(() =>
+              accounts.findById(tx, member.userId),
+            );
+            const hasAccess =
+              member.storeIds.length === 0 || member.storeIds.includes(storeId);
+            if (!member.active || !account?.active || !hasAccess) {
+              return yield* memberNotFound();
+            }
+            const key = keyOf(current, member.membershipId);
+            const stored = yield* dbEffect(() => pins.lock(tx, key));
+            if (!stored) {
+              return yield* apiError(
+                409,
+                'PIN_NOT_SET',
+                'Esa persona todavía no tiene un PIN en este local.',
+              );
+            }
+            if (stored.locked) return yield* pinLocked();
 
-        await pins.setAttempts(tx, key, 0, false);
-        const since = await sessions.setCashier(tx, sessionId, key);
-        if (!since) throw storeNotFound();
-        return {
-          cashier: {
-            ...key,
-            name: account.name,
-            roles: member.roles,
-            since: since.toISOString(),
-            valid: true,
-          },
+            if (
+              !(yield* Effect.promise(() => hasher.verify(stored.pinHash, pin)))
+            ) {
+              const attempts = stored.failedAttempts + 1;
+              const locked = attempts >= PIN_MAX_ATTEMPTS;
+              yield* dbEffect(() =>
+                pins.setAttempts(tx, key, attempts, locked),
+              );
+              if (locked) yield* auditLock(tx, current, key, requestId);
+              return { attemptsLeft: PIN_MAX_ATTEMPTS - attempts };
+            }
+
+            yield* dbEffect(() => pins.setAttempts(tx, key, 0, false));
+            const since = yield* dbEffect(() =>
+              sessions.setCashier(tx, sessionId, key),
+            );
+            if (!since) return yield* storeNotFound();
+            return {
+              cashier: {
+                ...key,
+                name: account.name,
+                roles: member.roles,
+                since: since.toISOString(),
+                valid: true,
+              },
+            };
+          }),
+        );
+
+        const log = {
+          requestId,
+          userId: actor.session.userId,
+          businessId: actor.businessId,
         };
-      },
-    );
-
-    const log = {
-      requestId,
-      userId: actor.session.userId,
-      businessId: actor.businessId,
-    };
-    if ('attemptsLeft' in outcome) {
-      const { attemptsLeft } = outcome;
-      logger.info({ ...log, attemptsLeft }, 'Cashier PIN rejected');
-      if (attemptsLeft <= 0) throw pinLocked();
-      throw apiError(403, 'INVALID_PIN', 'El PIN no es correcto.', {
-        attemptsLeft,
+        if ('attemptsLeft' in outcome) {
+          const { attemptsLeft } = outcome;
+          logger.info({ ...log, attemptsLeft }, 'Cashier PIN rejected');
+          if (attemptsLeft <= 0) return yield* pinLocked();
+          return yield* apiError(403, 'INVALID_PIN', 'El PIN no es correcto.', {
+            attemptsLeft,
+          });
+        }
+        const { cashier } = outcome;
+        logger.info(
+          { ...log, membershipId: cashier.membershipId },
+          'Cashier switched',
+        );
+        return cashier;
       });
-    }
-    const { cashier } = outcome;
-    logger.info(
-      { ...log, membershipId: cashier.membershipId },
-      'Cashier switched',
-    );
-    return cashier;
-  }
 
-  /** Lo firma quien abrió la sesión: es quien responde por el dispositivo. */
-  private async auditLock(
-    tx: Tx,
-    opener: BusinessContext,
-    key: PinKey,
-    requestId: string,
-  ): Promise<void> {
-    await this.deps.audit.record(tx, {
-      businessId: key.businessId,
-      storeId: key.storeId,
-      actor: memberActor(opener),
-      action: 'member_pin.locked',
-      entity: 'member_pin',
-      entityId: key.membershipId,
-      after: { locked: true },
-      requestId,
-    });
-  }
-
-  private keyOf(actor: BusinessContext, membershipId: string): PinKey {
-    return {
-      businessId: actor.businessId,
-      storeId: actor.storeId!,
-      membershipId,
-    };
-  }
-
-  /** La membresía del negocio, activa o no. */
-  private async requireMember(
-    tx: Tx,
-    actor: BusinessContext,
-    membershipId: string,
-  ): Promise<MemberRecord> {
-    const id = membershipId.toLowerCase();
-    const member = UUID.test(id)
-      ? await this.deps.memberships.findRecord(tx, actor.businessId, id)
-      : null;
-    if (!member) throw memberNotFound();
-    return member;
-  }
+      return { setOwn, reset, candidates, switchCashier };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

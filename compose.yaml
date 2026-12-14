@@ -14,7 +14,7 @@ name: erp-tiendas
 
 # Shared by the application containers: they need no Linux capability.
 x-app-security: &app-security
-  user: node
+  user: bun
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
   read_only: true
@@ -92,7 +92,7 @@ services:
       # The public origin, compared with the Origin header (CSRF). Not APP_URL
       # from .env, which points to the development server.
       APP_URL: https://${DOMAIN:?run pnpm env:init}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?run pnpm env:init}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run pnpm env:init}
     networks: [edge, backend]
     depends_on:
       migrate:
@@ -116,7 +116,7 @@ services:
     # The api image, built by the `api` service: run `docker compose build` before
     # `up` (`pnpm stack:up` does).
     image: erp-tiendas/api:local
-    command: [node, --enable-source-maps, dist/infra/database/migrate.js]
+    command: [bun, --no-env-file, dist/infra/database/migrate.js]
     environment:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}

@@ -1,4 +1,4 @@
-import type { LoginResponse } from '@app/types';
+import type { MeResponse } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -11,6 +11,7 @@ import { SubmitButton } from '@/components/shared/submit-button';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
+import { authClient, toBetterAuthApiError } from '@/lib/auth-client';
 import { DEFAULT_NEXT, safeNext } from '@/lib/safe-next';
 import { loginSchema } from '@/lib/validation';
 
@@ -42,10 +43,12 @@ function LoginPage() {
   const submit = handleSubmit(async (values) => {
     setFailure(null);
     try {
-      const me = await api.request<LoginResponse>('/auth/login', {
-        method: 'POST',
-        body: values,
+      const result = await authClient.signIn.email({
+        email: values.email,
+        password: values.password,
       });
+      if (result.error) throw toBetterAuthApiError(result.error);
+      const me = await api.request<MeResponse>('/auth/me');
       signIn(me);
       // El operador sin negocios va a su área.
       const home =

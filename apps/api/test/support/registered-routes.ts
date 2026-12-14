@@ -9,7 +9,7 @@ export function registeredRoutes(): Route[] {
   const dependencies: ServiceDependencies = {
     env: {
       APP_URL: 'https://erp.test',
-      JWT_ACCESS_SECRET: 'unit-secret-of-at-least-32-characters-long',
+      BETTER_AUTH_SECRET: 'unit-secret-of-at-least-32-characters-long',
     },
     emails: unused,
     postgres: unused,

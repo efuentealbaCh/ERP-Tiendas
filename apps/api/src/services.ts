@@ -1,9 +1,25 @@
+/**
+ * Las capas de la api: la infraestructura, los servicios del dominio y lo que
+ * sale de ellos (rutas, controles de acceso y tareas).
+ */
+import { fromNodeHeaders } from 'better-auth/node';
+import { Context, Effect, Layer } from 'effect';
 import type { Pool } from 'pg';
 import type { ApiEnv } from './config/env.validation';
 import { RateLimiter } from './http/rate-limit';
 import type { AccessControl, Route } from './http/routes';
+import {
+  AppConfigService,
+  BetterAuthService,
+  EmailSenderService,
+  LoggerService,
+  PasswordHasherService,
+  PlatformDbService,
+  TenantDbService,
+} from './infra/context';
 import { pingPostgres } from './infra/database/postgres';
 import type { PlatformDb, TenantDb } from './infra/database/tenant-db';
+import { runDomain } from './infra/effect';
 import type { Logger } from './infra/logger/logger';
 import type { EmailSender } from './infra/queue/email-queue';
 import {
@@ -14,45 +30,38 @@ import { valkeyRateLimitStore } from './infra/valkey/fixed-window';
 import { pingValkey, type ValkeyClient } from './infra/valkey/valkey';
 import { AuditLogService } from './modules/audit/audit-log.service';
 import { auditRoutes } from './modules/audit/audit.controller';
-import { AuditRepository } from './modules/audit/audit.repository';
 import { AuditService } from './modules/audit/audit.service';
-import { AccountRepository } from './modules/auth/account.repository';
 import { authRoutes } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
-import { readSessionCookies } from './modules/auth/cookies';
-import { OneTimeTokenRepository } from './modules/auth/one-time-token.repository';
+import { createBetterAuth } from './modules/auth/better-auth';
 import { PasswordHasher } from './modules/auth/password';
 import { passwordResetRoutes } from './modules/auth/password-reset.controller';
 import { PasswordResetService } from './modules/auth/password-reset.service';
 import { SessionCleanup } from './modules/auth/session-cleanup';
-import { SessionRepository } from './modules/auth/session.repository';
-import { AccessTokens } from './modules/auth/tokens';
 import { BusinessAccessService } from './modules/businesses/business-access.service';
-import { BusinessModuleRepository } from './modules/businesses/business-module.repository';
-import { BusinessRepository } from './modules/businesses/business.repository';
 import { businessRoutes } from './modules/businesses/businesses.controller';
 import { BusinessesService } from './modules/businesses/businesses.service';
 import { healthRoutes } from './modules/health/health.controller';
-import { HealthService } from './modules/health/health.service';
+import {
+  HealthService,
+  makeHealthService,
+} from './modules/health/health.service';
 import { InvitationAcceptanceService } from './modules/members/invitation-acceptance.service';
 import { InvitationIssuer } from './modules/members/invitation-issuer';
-import { InvitationRepository } from './modules/members/invitation.repository';
 import { invitationRoutes } from './modules/members/invitations.controller';
 import { InvitationsService } from './modules/members/invitations.service';
-import { MembershipRepository } from './modules/members/membership.repository';
 import { memberRoutes } from './modules/members/members.controller';
 import { MembersService } from './modules/members/members.service';
 import { MembershipsService } from './modules/members/memberships.service';
-import { PinRepository } from './modules/members/pin.repository';
 import { PinsService } from './modules/members/pins.service';
 import { platformRoutes } from './modules/platform/platform.controller';
-import { createPlatformModule } from './modules/platform/platform.factory';
-import { StoreRepository } from './modules/stores/store.repository';
+import { platformLayer } from './modules/platform/platform.factory';
+import { PlatformService } from './modules/platform/platform.service';
 import { storeRoutes } from './modules/stores/stores.controller';
 import { StoresService } from './modules/stores/stores.service';
 
 export interface ServiceDependencies {
-  readonly env: Pick<ApiEnv, 'APP_URL' | 'JWT_ACCESS_SECRET'>;
+  readonly env: Pick<ApiEnv, 'APP_URL' | 'BETTER_AUTH_SECRET'>;
   /** La cola de correos. */
   readonly emails: EmailSender;
   /** Pool de `erp_app`, solo para la salud. Los datos van por `tenantDb`. */
@@ -65,165 +74,133 @@ export interface ServiceDependencies {
   readonly rateLimitTimeoutMs: number;
 }
 
-/** Conecta los servicios del dominio con sus controladores y controles. */
-export function createServices({
+export class ApiWiring extends Context.Service<
+  ApiWiring,
+  {
+    readonly routes: Route[];
+    readonly access: AccessControl;
+    readonly schedules: ScheduleHandlers;
+  }
+>()('@app/api/ApiWiring') {}
+
+function infraLayer({
   env,
+  emails,
   postgres,
   tenantDb,
   platformDb,
   valkey,
-  emails,
   logger,
   healthTimeoutMs,
-  rateLimitTimeoutMs,
-}: ServiceDependencies): {
-  routes: Route[];
-  access: AccessControl;
-  schedules: ScheduleHandlers;
-} {
-  const health = new HealthService(
-    [
-      {
-        name: 'postgres',
-        check: () => pingPostgres(postgres, healthTimeoutMs),
-      },
-      { name: 'valkey', check: () => pingValkey(valkey) },
-    ],
-    healthTimeoutMs,
-    logger,
-  );
-  const accounts = new AccountRepository();
-  const membershipRepository = new MembershipRepository();
-  const memberships = new MembershipsService(tenantDb, membershipRepository);
-  const sessions = new SessionRepository();
-  const oneTimeTokens = new OneTimeTokenRepository();
+}: ServiceDependencies) {
+  // Uno solo por proceso: calcula su hash señuelo al crearse, y Better Auth
+  // usa el mismo para verificar claves.
   const hasher = new PasswordHasher();
-
-  const auditRepository = new AuditRepository();
-  const audit = new AuditService(auditRepository);
-  const businessRepository = new BusinessRepository();
-  const modules = new BusinessModuleRepository();
-  const storeRepository = new StoreRepository();
-  const businessAccess = new BusinessAccessService({
-    db: tenantDb,
-    businesses: businessRepository,
-    modules,
-    memberships,
-    stores: storeRepository,
-    accounts,
-  });
-  const auth = new AuthService({
-    db: tenantDb,
-    accounts,
-    sessions,
-    memberships,
-    cashiers: businessAccess,
-    hasher,
-    accessTokens: new AccessTokens(env.JWT_ACCESS_SECRET),
-    logger,
-  });
-  const pinRepository = new PinRepository();
-  const members = new MembersService({
-    db: tenantDb,
-    access: businessAccess,
-    memberships: membershipRepository,
-    pins: pinRepository,
-    stores: storeRepository,
-    sessions,
-    audit,
-  });
-  const pins = new PinsService({
-    db: tenantDb,
-    access: businessAccess,
-    pins: pinRepository,
-    memberships: membershipRepository,
-    accounts,
-    sessions,
-    hasher,
-    audit,
-    logger,
-  });
-  const businesses = new BusinessesService({
-    db: tenantDb,
-    access: businessAccess,
-    businesses: businessRepository,
-    modules,
-    audit,
-  });
-  const stores = new StoresService({
-    db: tenantDb,
-    access: businessAccess,
-    stores: storeRepository,
-    audit,
-  });
-
-  const passwordReset = new PasswordResetService({
-    db: tenantDb,
-    accounts,
-    sessions,
-    tokens: oneTimeTokens,
-    hasher,
-    emails,
-    appUrl: env.APP_URL,
-    logger,
-  });
-  const invitationRepository = new InvitationRepository();
-  const invitations = new InvitationsService({
-    db: tenantDb,
-    access: businessAccess,
-    invitations: invitationRepository,
-    issuer: new InvitationIssuer(
-      invitationRepository,
-      audit,
-      emails,
-      env.APP_URL,
+  return Layer.mergeAll(
+    Layer.succeed(TenantDbService, tenantDb),
+    Layer.succeed(PlatformDbService, platformDb),
+    Layer.succeed(EmailSenderService, emails),
+    Layer.succeed(LoggerService, logger),
+    Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
+    Layer.succeed(PasswordHasherService, hasher),
+    Layer.sync(BetterAuthService, () =>
+      createBetterAuth({ env, pool: postgres, hasher, logger }),
     ),
-    memberships,
-    stores: storeRepository,
-    businesses: businessRepository,
-    audit,
-  });
-  const acceptance = new InvitationAcceptanceService({
-    db: tenantDb,
-    invitations: invitationRepository,
-    businesses: businessRepository,
-    stores: storeRepository,
-    accounts,
-    memberships,
-    hasher,
-    audit,
-    auth,
-    logger,
-  });
-  const { platform } = createPlatformModule({
-    db: platformDb,
-    emails,
-    appUrl: env.APP_URL,
-  });
-  const cleanup = new SessionCleanup(tenantDb, sessions, oneTimeTokens, logger);
+    Layer.sync(HealthService, () =>
+      makeHealthService(
+        [
+          {
+            name: 'postgres',
+            check: () => pingPostgres(postgres, healthTimeoutMs),
+          },
+          { name: 'valkey', check: () => pingValkey(valkey) },
+        ],
+        healthTimeoutMs,
+        logger,
+      ),
+    ),
+  );
+}
 
-  return {
-    schedules: { [SESSION_CLEANUP_JOB]: () => cleanup.run() },
-    routes: [
-      ...healthRoutes(health),
-      ...authRoutes(auth),
-      ...passwordResetRoutes(passwordReset),
-      ...invitationRoutes(invitations, acceptance),
-      ...memberRoutes(members, pins),
-      ...platformRoutes(platform),
-      ...businessRoutes(businesses),
-      ...storeRoutes(stores),
-      ...auditRoutes(new AuditLogService(tenantDb, auditRepository)),
-    ],
-    access: {
-      appOrigin: env.APP_URL,
-      limiter: new RateLimiter(valkeyRateLimitStore(valkey), logger, {
-        timeoutMs: rateLimitTimeoutMs,
-      }),
-      authenticate: (request) =>
-        auth.authenticate(readSessionCookies(request).accessToken),
-      authorizeBusiness: (session, target) =>
-        businessAccess.authorize(session, target),
-    },
-  };
+// Cada `provideMerge` satisface lo que piden las capas de arriba.
+const domainLayer = Layer.mergeAll(
+  AuditLogService.layer,
+  BusinessesService.layer,
+  StoresService.layer,
+  MembersService.layer,
+  PinsService.layer,
+  InvitationsService.layer,
+  InvitationAcceptanceService.layer,
+  PasswordResetService.layer,
+  SessionCleanup.layer,
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(InvitationIssuer.layer, AuthService.layer)),
+  Layer.provideMerge(BusinessAccessService.layer),
+  Layer.provideMerge(
+    Layer.mergeAll(MembershipsService.layer, AuditService.layer),
+  ),
+);
+
+/** Conecta los servicios del dominio con sus controladores y controles. */
+export function apiWiringLayer(dependencies: ServiceDependencies) {
+  const { env, valkey, logger, rateLimitTimeoutMs } = dependencies;
+
+  return Layer.effect(
+    ApiWiring,
+    Effect.gen(function* () {
+      const auth = yield* AuthService;
+      const betterAuth = yield* BetterAuthService;
+      const businessAccess = yield* BusinessAccessService;
+      const cleanup = yield* SessionCleanup;
+
+      return {
+        schedules: {
+          [SESSION_CLEANUP_JOB]: () => runDomain(cleanup.run()),
+        },
+        routes: [
+          ...healthRoutes(yield* HealthService),
+          ...authRoutes(auth, betterAuth),
+          ...passwordResetRoutes(yield* PasswordResetService),
+          ...invitationRoutes(
+            yield* InvitationsService,
+            yield* InvitationAcceptanceService,
+          ),
+          ...memberRoutes(yield* MembersService, yield* PinsService),
+          ...platformRoutes(yield* PlatformService),
+          ...businessRoutes(yield* BusinessesService),
+          ...storeRoutes(yield* StoresService),
+          ...auditRoutes(yield* AuditLogService),
+        ],
+        access: {
+          appOrigin: env.APP_URL,
+          limiter: new RateLimiter(valkeyRateLimitStore(valkey), logger, {
+            timeoutMs: rateLimitTimeoutMs,
+          }),
+          authenticate: async (request, response) => {
+            const authenticated = await runDomain(
+              auth.authenticate(fromNodeHeaders(request.headers)),
+            );
+            if (!authenticated) return null;
+            for (const cookie of authenticated.cookies) {
+              response.append('Set-Cookie', cookie);
+            }
+            return authenticated.identity;
+          },
+          authorizeBusiness: (session, target) =>
+            runDomain(businessAccess.authorize(session, target)),
+        },
+      };
+    }),
+  ).pipe(
+    Layer.provide(Layer.mergeAll(domainLayer, platformLayer)),
+    // También da `HealthService`, que no depende de las demás.
+    Layer.provide(infraLayer(dependencies)),
+  );
+}
+
+/** Lo mismo, fuera del runtime de la api: para las pruebas. */
+export function createServices(dependencies: ServiceDependencies) {
+  return Effect.runSync(
+    Effect.provide(Effect.service(ApiWiring), apiWiringLayer(dependencies)),
+  );
 }

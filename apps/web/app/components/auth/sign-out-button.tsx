@@ -1,4 +1,3 @@
-import { useNavigate } from '@tanstack/react-router';
 import { LogOut } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { Button } from '@/components/ui/button';
@@ -11,7 +10,6 @@ export function SignOutButton({
   variant = 'outline',
 }: Pick<ComponentProps<typeof Button>, 'className' | 'variant'>) {
   const { signOut } = useAuth();
-  const navigate = useNavigate();
   const { pending, error, run } = useAction();
 
   return (
@@ -24,7 +22,8 @@ export function SignOutButton({
         onClick={() =>
           void run(async () => {
             await signOut();
-            await navigate({ to: '/ingresar', replace: true });
+            // Recarga para descartar estado y cachés en memoria de la cuenta anterior.
+            window.location.replace('/ingresar');
           })
         }
       >

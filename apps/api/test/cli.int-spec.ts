@@ -1,3 +1,11 @@
+import {
+  describe,
+  expect,
+  it,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from 'bun:test';
 /**
  * `pnpm platform:create` y `pnpm business:create`: los archivos compilados, en
  * otro proceso y solo con sus variables, como dentro de la imagen de la api.
@@ -90,10 +98,10 @@ const userByEmail = (email: string) =>
   sql<{
     id: string;
     name: string;
-    password_hash: string | null;
+    password_changed_at: Date | null;
     is_platform_admin: boolean;
   }>(
-    `SELECT id, name, password_hash, is_platform_admin FROM users
+    `SELECT id, name, password_changed_at, is_platform_admin FROM users
      WHERE email = $1`,
     [email],
   );
@@ -112,7 +120,7 @@ describe('platform:create', () => {
     expect(user).toEqual({
       id: expect.any(String),
       name: 'Operador',
-      password_hash: null,
+      password_changed_at: null,
       is_platform_admin: true,
     });
     const emails = await emailsTo(email);
@@ -167,8 +175,8 @@ describe('platform:create', () => {
   it('only marks an account that already has a password', async () => {
     const email = newEmail();
     const [row] = await sql<{ id: string }>(
-      `INSERT INTO users (email, name, password_hash)
-       VALUES ($1, 'Ya Existe', 'hash') RETURNING id`,
+      `INSERT INTO users (email, name, password_changed_at)
+       VALUES ($1, 'Ya Existe', now()) RETURNING id`,
       [email],
     );
 
@@ -179,7 +187,7 @@ describe('platform:create', () => {
       {
         id: row!.id,
         name: 'Ya Existe',
-        password_hash: 'hash',
+        password_changed_at: expect.any(Date),
         is_platform_admin: true,
       },
     ]);

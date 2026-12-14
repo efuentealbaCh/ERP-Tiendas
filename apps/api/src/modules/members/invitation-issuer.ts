@@ -4,16 +4,18 @@
  * Lo usan las rutas del negocio y el operador de la plataforma.
  */
 import { EMAIL_JOBS, type EmailDelivery } from '@app/types';
+import { Context, Effect, Layer } from 'effect';
 import { apiError } from '../../http/api-error';
-import { isUniqueViolation } from '../../infra/database/errors';
+import { AppConfigService, EmailSenderService } from '../../infra/context';
+import { dbEffect, onUniqueViolation } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
-import type { EmailSender } from '../../infra/queue/email-queue';
-import type { AuditEntry, AuditService } from '../audit/audit.service';
-import { createSecretToken } from '../auth/tokens';
-import type {
-  Invitation,
+import type { ServiceError } from '../../infra/effect';
+import { AuditService, type AuditEntry } from '../audit/audit.service';
+import { createSecretToken } from '../auth/secret-token';
+import {
   InvitationRepository,
-  NewInvitation,
+  type Invitation,
+  type NewInvitation,
 } from './invitation.repository';
 import { formatInvitationToken } from './invitation-token';
 
@@ -51,103 +53,105 @@ export function invitationUnavailable(
   return apiError(410, 'INVITATION_UNAVAILABLE', messages[reason], { reason });
 }
 
-export class InvitationIssuer {
-  constructor(
-    private readonly invitations: InvitationRepository,
-    private readonly audit: Pick<AuditService, 'record'>,
-    private readonly emails: EmailSender,
-    private readonly appUrl: string,
-  ) {}
+export class InvitationIssuer extends Context.Service<InvitationIssuer>()(
+  '@app/api/InvitationIssuer',
+  {
+    make: Effect.gen(function* () {
+      const audit = yield* AuditService;
+      const emails = yield* EmailSenderService;
+      const { appUrl } = yield* AppConfigService;
+      const invitations = new InvitationRepository();
 
-  /** @throws {ApiError} 409 `INVITATION_PENDING`, sin su id. */
-  async create(
-    tx: Tx,
-    { businessId, actor, requestId }: InvitationIssue,
-    data: Omit<NewInvitation, 'tokenHash'>,
-  ): Promise<IssuedInvitation> {
-    const { token, hash } = createSecretToken();
-    let invitation: Invitation;
-    try {
-      invitation = await this.invitations.insert(tx, businessId, {
-        ...data,
-        tokenHash: hash,
+      /** Falla con 409 `INVITATION_PENDING`, sin su id. */
+      const create = Effect.fn('InvitationIssuer.create')(function* (
+        tx: Tx,
+        { businessId, actor, requestId }: InvitationIssue,
+        data: Omit<NewInvitation, 'tokenHash'>,
+      ): Effect.fn.Return<IssuedInvitation, ServiceError> {
+        const { token, hash } = createSecretToken();
+        const invitation = yield* dbEffect(() =>
+          invitations.insert(tx, businessId, { ...data, tokenHash: hash }),
+        ).pipe(
+          onUniqueViolation('invitations_open_email_key', () =>
+            invitationPending(),
+          ),
+        );
+        yield* audit.record(tx, {
+          businessId,
+          actor,
+          action: 'invitation.created',
+          entity: 'invitation',
+          entityId: invitation.id,
+          after: {
+            roles: invitation.roles,
+            storeIds: invitation.storeIds,
+            expiresAt: invitation.expiresAt,
+          },
+          requestId,
+        });
+        return { invitation, secret: token };
       });
-    } catch (error) {
-      if (isUniqueViolation(error, 'invitations_open_email_key')) {
-        throw invitationPending();
-      }
-      throw error;
-    }
-    await this.audit.record(tx, {
-      businessId,
-      actor,
-      action: 'invitation.created',
-      entity: 'invitation',
-      entityId: invitation.id,
-      after: {
-        roles: invitation.roles,
-        storeIds: invitation.storeIds,
-        expiresAt: invitation.expiresAt,
-      },
-      requestId,
-    });
-    return { invitation, secret: token };
-  }
 
-  /**
-   * @param current La invitación abierta, ya bloqueada o con el negocio
-   * bloqueado.
-   * @throws {ApiError} 410 `INVITATION_UNAVAILABLE` si dejó de estar abierta.
-   */
-  async resend(
-    tx: Tx,
-    { businessId, actor, requestId }: InvitationIssue,
-    current: Invitation,
-  ): Promise<IssuedInvitation> {
-    const { token, hash } = createSecretToken();
-    const invitation = await this.invitations.rotate(
-      tx,
-      businessId,
-      current.id,
-      hash,
-    );
-    if (!invitation) throw invitationUnavailable('revoked');
-    const sending = ({ expiresAt, sentCount }: Invitation) => ({
-      expiresAt,
-      sentCount,
-    });
-    await this.audit.record(tx, {
-      businessId,
-      actor,
-      action: 'invitation.resent',
-      entity: 'invitation',
-      entityId: invitation.id,
-      before: sending(current),
-      after: sending(invitation),
-      requestId,
-    });
-    return { invitation, secret: token };
-  }
+      /**
+       * Falla con 410 `INVITATION_UNAVAILABLE` si dejó de estar abierta.
+       *
+       * @param current La invitación abierta, ya bloqueada o con el negocio
+       * bloqueado.
+       */
+      const resend = Effect.fn('InvitationIssuer.resend')(function* (
+        tx: Tx,
+        { businessId, actor, requestId }: InvitationIssue,
+        current: Invitation,
+      ): Effect.fn.Return<IssuedInvitation, ServiceError> {
+        const { token, hash } = createSecretToken();
+        const invitation = yield* dbEffect(() =>
+          invitations.rotate(tx, businessId, current.id, hash),
+        );
+        if (!invitation) return yield* invitationUnavailable('revoked');
+        const sending = ({ expiresAt, sentCount }: Invitation) => ({
+          expiresAt,
+          sentCount,
+        });
+        yield* audit.record(tx, {
+          businessId,
+          actor,
+          action: 'invitation.resent',
+          entity: 'invitation',
+          entityId: invitation.id,
+          before: sending(current),
+          after: sending(invitation),
+          requestId,
+        });
+        return { invitation, secret: token };
+      });
 
-  /** Encola el correo. Va **fuera** de la transacción. Nunca rechaza. */
-  deliver(
-    { invitation, secret }: IssuedInvitation,
-    business: { readonly id: string; readonly name: string },
-    inviterName: string,
-  ): Promise<EmailDelivery> {
-    // El token va en el fragmento: el navegador no lo envía al servidor.
-    const token = formatInvitationToken(business.id, secret);
-    return this.emails.send({
-      name: EMAIL_JOBS.invitation,
-      jobId: `email-invitation-${invitation.id}-${invitation.sentCount}`,
-      data: {
-        to: invitation.email,
-        link: `${this.appUrl}/invitacion#token=${token}`,
-        expiresAt: invitation.expiresAt.toISOString(),
-        businessName: business.name,
-        inviterName,
-        roles: invitation.roles,
-      },
-    });
-  }
+      /** Encola el correo. Va **fuera** de la transacción. Nunca falla. */
+      const deliver = (
+        { invitation, secret }: IssuedInvitation,
+        business: { readonly id: string; readonly name: string },
+        inviterName: string,
+      ): Effect.Effect<EmailDelivery> => {
+        // El token va en el fragmento: el navegador no lo envía al servidor.
+        const token = formatInvitationToken(business.id, secret);
+        return Effect.promise(() =>
+          emails.send({
+            name: EMAIL_JOBS.invitation,
+            jobId: `email-invitation-${invitation.id}-${invitation.sentCount}`,
+            data: {
+              to: invitation.email,
+              link: `${appUrl}/invitacion#token=${token}`,
+              expiresAt: invitation.expiresAt.toISOString(),
+              businessName: business.name,
+              inviterName,
+              roles: invitation.roles,
+            },
+          }),
+        );
+      };
+
+      return { create, resend, deliver };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

@@ -4,8 +4,13 @@
  */
 import type { Role } from '@app/types';
 import { assignableRoles } from '@app/utils';
+import { Effect } from 'effect';
 import { apiError } from '../../http/api-error';
 import type { BusinessContext } from '../../http/routes';
+import { dbEffect } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import { storeNotFound } from '../businesses/errors';
+import type { StoreRepository } from '../stores/store.repository';
 import type { MemberRecord } from './membership.repository';
 
 type Scope = Pick<BusinessContext, 'roles' | 'storeIds'>;
@@ -43,8 +48,33 @@ export function staysWithin(
   );
 }
 
-/** @throws {ApiError} 403 `FORBIDDEN_ROLE` si alguno no lo puede asignar. */
-export function assertAssignable(actor: Scope, roles: readonly Role[]): void {
+/** Falla con 403 `FORBIDDEN_ROLE` si alguno no lo puede asignar. */
+export function assertAssignable(actor: Scope, roles: readonly Role[]) {
   const assignable = assignableRoles(actor.roles);
-  if (!roles.every((role) => assignable.includes(role))) throw forbiddenRole();
+  return roles.every((role) => assignable.includes(role))
+    ? Effect.void
+    : Effect.fail(forbiddenRole());
 }
+
+/**
+ * Un arreglo no admite clave foránea: aquí se comprueba que cada local sea del
+ * negocio y de los de quien gestiona. Falla con 403 `FORBIDDEN_ROLE` o 404
+ * `STORE_NOT_FOUND`.
+ */
+export const assertStores = Effect.fnUntraced(function* (
+  stores: StoreRepository,
+  tx: Tx,
+  actor: BusinessContext,
+  storeIds: readonly string[],
+) {
+  // Sin locales significa todos: más de lo que tiene quien está limitado.
+  if (actor.storeIds.length > 0 && storeIds.length === 0) {
+    return yield* forbiddenRole();
+  }
+  if (storeIds.length === 0) return;
+  const all = yield* dbEffect(() => stores.list(tx, actor.businessId));
+  const own = new Set(all.map(({ id }) => id));
+  if (!storeIds.every((id) => own.has(id) && staysWithin(actor, [id]))) {
+    return yield* storeNotFound();
+  }
+});

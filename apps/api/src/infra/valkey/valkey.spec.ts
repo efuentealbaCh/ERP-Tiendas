@@ -1,7 +1,8 @@
+import { describe, expect, it, mock } from 'bun:test';
 import { closeValkeyClient, type ValkeyClient } from './valkey';
 
 function fakeClient(status: string, quit: () => Promise<string>) {
-  const client = { status, quit: jest.fn(quit), disconnect: jest.fn() };
+  const client = { status, quit: mock(quit), disconnect: mock() };
   return { client, asClient: client as unknown as ValkeyClient };
 }
 

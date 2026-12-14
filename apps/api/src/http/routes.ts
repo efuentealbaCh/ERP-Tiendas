@@ -7,12 +7,14 @@
  */
 import { MODULE_KEYS, type ModuleKey, type Role } from '@app/types';
 import { isAction, type Action } from '@app/utils';
+import { Effect } from 'effect';
 import express, {
   type Request,
   type RequestHandler,
   type Response,
   type Router,
 } from 'express';
+import { runDomain, type ServiceError } from '../infra/effect';
 import { apiError } from './api-error';
 import { assertJsonContent, assertSameOrigin } from './csrf';
 import { normalizeEmail } from './email';
@@ -124,12 +126,15 @@ export interface Route {
   /** Relativa a `/api`. */
   readonly path: `/${string}`;
   readonly policy: RoutePolicy;
-  /** Express 5 envía al manejador de errores lo que lance o rechace. */
+  /**
+   * Si devuelve un Effect se ejecuta aquí. Express 5 envía al manejador de
+   * errores lo que lance, rechace o falle.
+   */
   readonly handler: (
     request: Request,
     response: Response,
     context: RequestContext,
-  ) => void | Promise<void>;
+  ) => void | Promise<void> | Effect.Effect<void, ServiceError>;
 }
 
 /**
@@ -147,8 +152,15 @@ export interface AccessControl {
   /** Origen de `APP_URL`. */
   readonly appOrigin: string;
   readonly limiter: Pick<RateLimiter, 'check'>;
-  /** @returns `null` si la solicitud no trae una sesión vigente. */
-  authenticate(request: Request): Promise<SessionIdentity | null>;
+  /**
+   * Puede renovar la cookie de sesión en `response`.
+   *
+   * @returns `null` si la solicitud no trae una sesión vigente.
+   */
+  authenticate(
+    request: Request,
+    response: Response,
+  ): Promise<SessionIdentity | null>;
   /** @throws {ApiError} Si la persona no puede hacer eso en el negocio. */
   authorizeBusiness(
     session: SessionIdentity,
@@ -285,7 +297,7 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
     }
     await throttle(response, 'ip', request.ip ?? 'unknown');
     if (!('public' in policy)) {
-      const session = await access.authenticate(request);
+      const session = await access.authenticate(request, response);
       if (!session) {
         throw apiError(
           401,
@@ -357,14 +369,18 @@ export function registerRoutes(
     router[route.method](
       route.path,
       ...guardsFor(route, access),
-      (request: Request, response: Response) =>
-        route.handler(request, response, {
+      (request: Request, response: Response) => {
+        const result = route.handler(request, response, {
           requestId: response.locals.requestId as string,
           session:
             (response.locals.session as SessionIdentity | undefined) ?? null,
           business:
             (response.locals.business as BusinessContext | undefined) ?? null,
-        }),
+        });
+        // No pasa por el `ManagedRuntime`: al apagar, lo que está en curso
+        // termina durante el drenaje en vez de interrumpirse.
+        return Effect.isEffect(result) ? runDomain(result) : result;
+      },
     );
   }
 }

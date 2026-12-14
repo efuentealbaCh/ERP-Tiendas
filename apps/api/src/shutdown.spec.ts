@@ -1,3 +1,4 @@
+import { describe, expect, it, mock } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { captureLogger } from '../test/support/capture-logger';
 import { DEFAULT_TIMEOUTS } from './app';
@@ -6,10 +7,10 @@ import { installShutdownHandlers, SHUTDOWN_DEADLINE_MS } from './shutdown';
 function setup(close: () => Promise<void>, deadlineMs = 1_000) {
   const signals = new EventEmitter();
   const log = captureLogger();
-  const closeSpy = jest.fn(close);
+  const closeSpy = mock(close);
   let exited: (code: number) => void;
   const exitCode = new Promise<number>((resolve) => (exited = resolve));
-  const exit = jest.fn((code: number) => exited(code));
+  const exit = mock((code: number) => exited(code));
   installShutdownHandlers({
     close: closeSpy,
     logger: log.logger,

@@ -2,8 +2,8 @@ import { EMAIL_QUEUE, SYSTEM_PING_QUEUE } from '@app/types';
 import type { Processor } from 'bullmq';
 import { Context, Effect, Layer, ManagedRuntime } from 'effect';
 import type { Env } from './config/env.validation';
-import { createEmailProcessor } from './email/email.processor';
-import { createSmtpMailer, type SmtpEnv } from './email/mailer';
+import { processEmail } from './email/email.processor';
+import { MailerService, mailerLayer, type SmtpEnv } from './email/mailer';
 import {
   closeServer,
   createHealthServer,
@@ -11,7 +11,7 @@ import {
 } from './health/health.server';
 import { createWorker } from './jobs/create-worker';
 import { processSystemPing } from './jobs/system-ping.processor';
-import type { Logger } from './logging/logger';
+import { LoggerService, type Logger } from './logging/logger';
 import {
   closeWorker,
   DEFAULT_SHUTDOWN_TIMEOUTS,
@@ -34,8 +34,9 @@ class HealthEndpoint extends Context.Service<
 /**
  * Recursos del proceso. Effect los libera en orden inverso al de adquisición:
  * primero los workers (la salud sigue respondiendo, con 503, mientras terminan),
- * luego el servidor de correo y el de salud, y al final su conexión. Los workers
- * se cierran a la vez, así el apagado tarda lo mismo que con uno solo.
+ * luego el servidor de salud y su conexión, y al final el transporte de correo.
+ * Los workers se cierran a la vez, así el apagado tarda lo mismo que con uno
+ * solo.
  *
  * Nada aquí espera a que Valkey responda: el proceso arranca sin él, se declara
  * no sano y se conecta cuando vuelve.
@@ -46,6 +47,11 @@ function workersLayer({
   shutdownTimeouts = DEFAULT_SHUTDOWN_TIMEOUTS,
 }: WorkersOptions) {
   const acquire = Effect.gen(function* () {
+    const logger = yield* LoggerService;
+    // Los trabajos corren con estos servicios y fuera del runtime: al liberarlo,
+    // los que están en curso terminan durante el drenaje en vez de
+    // interrumpirse.
+    const run = Effect.runPromiseWith(yield* Effect.context<MailerService>());
     // La salud usa su propia conexión: BullMQ 6 no expone la de sus workers.
     // Sin cola sin conexión, `PING` falla enseguida cuando Valkey no está.
     const healthConnections = yield* Effect.acquireRelease(
@@ -74,11 +80,6 @@ function workersLayer({
       listen(server, env.HEALTH_PORT),
     );
 
-    const mailer = yield* Effect.acquireRelease(
-      Effect.sync(() => createSmtpMailer(env)),
-      (transport) => Effect.sync(() => transport.close()),
-    );
-
     /** Un worker con sus propias conexiones, para poder cortarlas solas. */
     const start = <Data, Result>(
       queue: string,
@@ -104,8 +105,8 @@ function workersLayer({
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const workers = [
-          start(SYSTEM_PING_QUEUE, processSystemPing),
-          start(EMAIL_QUEUE, createEmailProcessor(mailer)),
+          start(SYSTEM_PING_QUEUE, (job) => run(processSystemPing(job))),
+          start(EMAIL_QUEUE, (job) => run(processEmail(job))),
         ];
         workersRunning = () => workers.every((worker) => worker.isRunning());
         return workers;
@@ -120,7 +121,11 @@ function workersLayer({
     return { port };
   });
 
-  return Layer.effect(HealthEndpoint, acquire);
+  return Layer.effect(HealthEndpoint, acquire).pipe(
+    Layer.provide(
+      Layer.merge(mailerLayer(env), Layer.succeed(LoggerService, logger)),
+    ),
+  );
 }
 
 /**

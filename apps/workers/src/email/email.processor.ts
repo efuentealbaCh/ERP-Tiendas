@@ -12,8 +12,9 @@ import {
   type EmailJobPayloads,
 } from '@app/types';
 import { UnrecoverableError } from 'bullmq';
+import { Effect } from 'effect';
 import { z } from 'zod';
-import type { Mailer } from './mailer';
+import { MailerService } from './mailer';
 import { renderEmail, type RenderedEmail } from './templates';
 
 const base = {
@@ -77,32 +78,17 @@ function read(
   }
 }
 
-/** Solo el código de nodemailer y la respuesta numérica del servidor. */
-function deliveryFailure(error: unknown): Error {
-  const { code, responseCode } = (error ?? {}) as {
-    code?: unknown;
-    responseCode?: unknown;
-  };
-  const known = [
-    typeof code === 'string' && /^[A-Z_]{1,30}$/.test(code) ? code : null,
-    typeof responseCode === 'number' ? String(responseCode) : null,
-  ].filter((part) => part !== null);
-  return new Error(`SMTP delivery failed (${known.join(', ') || 'unknown'})`);
-}
-
 /**
- * @throws UnrecoverableError si el trabajo no es válido (no se reintenta), o un
- * error sin datos si el envío falla (BullMQ lo reintenta).
+ * Falla con `UnrecoverableError` si el trabajo no es válido (no se reintenta), o
+ * con `EmailDeliveryError` si el envío falla (BullMQ lo reintenta).
  */
-export function createEmailProcessor(mailer: Mailer) {
-  return async ({ id, name, data }: EmailJobInput): Promise<void> => {
-    const job = id ? read(name, data) : null;
-    if (!job) throw invalidJob();
-    try {
-      await mailer.send({ to: job.to, id: id!, ...job.email });
-    } catch (error) {
-      // Sin `cause`: el error original repite el destinatario.
-      throw deliveryFailure(error);
-    }
-  };
-}
+export const processEmail = Effect.fn('processEmail')(function* ({
+  id,
+  name,
+  data,
+}: EmailJobInput) {
+  const job = id ? read(name, data) : null;
+  if (!job) return yield* Effect.fail(invalidJob());
+  const mailer = yield* MailerService;
+  yield* mailer.send({ to: job.to, id: id!, ...job.email });
+});

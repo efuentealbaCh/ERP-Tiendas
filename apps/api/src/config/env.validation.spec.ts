@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import {
   EnvValidationError,
   parseApiEnv,
@@ -11,7 +12,7 @@ const valid = {
     'postgresql://erp_platform:platform-secret@localhost:5432/erp',
   VALKEY_URL: 'redis://:valkey-secret@localhost:6379',
   APP_URL: 'http://localhost:3100',
-  JWT_ACCESS_SECRET: 'jwt-secret-of-at-least-32-characters',
+  BETTER_AUTH_SECRET: 'jwt-secret-of-at-least-32-characters',
 };
 
 function errorMessage(run: () => unknown): string {
@@ -28,6 +29,7 @@ describe('parseApiEnv', () => {
   it('applies the defaults', () => {
     expect(parseApiEnv(valid)).toEqual({
       ...valid,
+      NODE_ENV: 'test',
       LOG_LEVEL: 'info',
       API_PORT: 3000,
     });
@@ -62,12 +64,12 @@ describe('parseApiEnv', () => {
 
   it('requires a JWT secret of at least 32 characters', () => {
     const message = errorMessage(() =>
-      parseApiEnv({ ...valid, JWT_ACCESS_SECRET: 's3cret'.padEnd(31, 'x') }),
+      parseApiEnv({ ...valid, BETTER_AUTH_SECRET: 's3cret'.padEnd(31, 'x') }),
     );
-    expect(message).toContain('JWT_ACCESS_SECRET');
+    expect(message).toContain('BETTER_AUTH_SECRET');
     expect(message).not.toContain('s3cret');
     expect(
-      parseApiEnv({ ...valid, JWT_ACCESS_SECRET: 'x'.repeat(32) }),
+      parseApiEnv({ ...valid, BETTER_AUTH_SECRET: 'x'.repeat(32) }),
     ).toBeDefined();
   });
 
@@ -84,9 +86,9 @@ describe('parseApiEnv', () => {
     expect(Object.keys(env).sort()).toEqual([
       'API_PORT',
       'APP_URL',
+      'BETTER_AUTH_SECRET',
       'DATABASE_URL',
       'DATABASE_URL_PLATFORM',
-      'JWT_ACCESS_SECRET',
       'LOG_LEVEL',
       'NODE_ENV',
       'VALKEY_URL',
@@ -100,7 +102,7 @@ describe('parseApiEnv', () => {
     expect(message).toContain('DATABASE_URL_PLATFORM: es obligatoria');
     expect(message).toContain('VALKEY_URL: es obligatoria');
     expect(message).toContain('APP_URL: es obligatoria');
-    expect(message).toContain('JWT_ACCESS_SECRET: es obligatoria');
+    expect(message).toContain('BETTER_AUTH_SECRET: es obligatoria');
     expect(message).not.toContain('DATABASE_URL_MIGRATIONS');
   });
 

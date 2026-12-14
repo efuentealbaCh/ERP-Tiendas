@@ -1,9 +1,11 @@
+import { describe, expect, it } from 'bun:test';
 import { AUDIT_ALLOWED_FIELDS, AUDIT_ENTITIES } from '@app/types';
 import type { Tx } from '../../infra/database/tenant-db';
+import { runDomain } from '../../infra/effect';
 import type { AuditRow } from './audit.repository';
 import {
-  AuditService,
   InvalidAuditValueError,
+  makeAuditService,
   type AuditEntry,
 } from './audit.service';
 
@@ -19,12 +21,12 @@ const ENTRY: AuditEntry = {
 /** Registra `entry` y devuelve la fila que se guardaría. */
 async function recorded(entry: Partial<AuditEntry>): Promise<AuditRow> {
   const rows: AuditRow[] = [];
-  const service = new AuditService({
+  const service = makeAuditService({
     insert: async (_tx, row) => {
       rows.push(row);
     },
   });
-  await service.record(tx, { ...ENTRY, ...entry });
+  await runDomain(service.record(tx, { ...ENTRY, ...entry }));
   expect(rows).toHaveLength(1);
   return rows[0]!;
 }
@@ -44,7 +46,7 @@ const SECRETS = {
 };
 
 describe('AuditService.record', () => {
-  it.each(AUDIT_ENTITIES)(
+  it.each([...AUDIT_ENTITIES])(
     'keeps no secret or personal data of a %s',
     async (entity) => {
       const row = await recorded({
@@ -118,15 +120,15 @@ describe('AuditService.record', () => {
     'rejects %s under an allowed field and saves nothing',
     async (_c, after) => {
       let saved = false;
-      const service = new AuditService({
+      const service = makeAuditService({
         insert: async () => {
           saved = true;
         },
       });
 
-      const error = await service
-        .record(tx, { ...ENTRY, after })
-        .catch((reason: unknown) => reason);
+      const error = await runDomain(
+        service.record(tx, { ...ENTRY, after }),
+      ).catch((reason: unknown) => reason);
 
       expect(error).toBeInstanceOf(InvalidAuditValueError);
       expect((error as Error).message).not.toContain('1234');
@@ -157,12 +159,14 @@ describe('AuditService.record', () => {
   });
 
   it('lets a failed insert reach the caller, so the change rolls back', async () => {
-    const service = new AuditService({
+    const service = makeAuditService({
       insert: async () => {
         throw new Error('insert failed');
       },
     });
 
-    await expect(service.record(tx, ENTRY)).rejects.toThrow('insert failed');
+    await expect(runDomain(service.record(tx, ENTRY))).rejects.toThrow(
+      'insert failed',
+    );
   });
 });

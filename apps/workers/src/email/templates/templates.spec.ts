@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { renderEmail } from '.';
 
 const expiresAt = '2026-12-01T21:30:00.000Z';

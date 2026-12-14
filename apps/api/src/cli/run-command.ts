@@ -6,14 +6,21 @@
  */
 import { EMAIL_QUEUE, type EmailDelivery } from '@app/types';
 import { Queue } from 'bullmq';
+import { Effect, Layer } from 'effect';
 import { once } from 'node:events';
 import { EnvValidationError, parseCommandEnv } from '../config/env.validation';
 import { ApiError } from '../http/api-error';
+import {
+  AppConfigService,
+  EmailSenderService,
+  PlatformDbService,
+} from '../infra/context';
 import {
   closePostgresPool,
   createPostgresPool,
 } from '../infra/database/postgres';
 import { PlatformDb } from '../infra/database/tenant-db';
+import { runDomain } from '../infra/effect';
 import { createLogger } from '../infra/logger/logger';
 import { EmailQueue } from '../infra/queue/email-queue';
 import {
@@ -22,8 +29,12 @@ import {
   type ValkeyClient,
 } from '../infra/valkey/valkey';
 import { withDeadline } from '../infra/with-deadline';
-import { OperatorError } from '../modules/platform/operators.service';
-import { createPlatformModule } from '../modules/platform/platform.factory';
+import {
+  OperatorError,
+  type OperatorsService,
+} from '../modules/platform/operators.service';
+import { platformLayer } from '../modules/platform/platform.factory';
+import type { PlatformService } from '../modules/platform/platform.service';
 
 /** Cuánto se espera a Valkey antes de seguir sin poder encolar. */
 const VALKEY_WAIT_MS = 5_000;
@@ -53,14 +64,14 @@ async function waitUntilReady(client: ValkeyClient): Promise<void> {
   }
 }
 
-export type PlatformModule = ReturnType<typeof createPlatformModule>;
-
 export interface Command<Input> {
   /** Cómo se escribe el comando. */
   readonly usage: string;
   /** @throws {UsageError} Si los argumentos no sirven. */
   parse(args: string[]): Input;
-  run(services: PlatformModule, input: Input): Promise<void>;
+  run(
+    input: Input,
+  ): Effect.Effect<void, unknown, PlatformService | OperatorsService>;
 }
 
 async function execute<Input>(command: Command<Input>): Promise<void> {
@@ -76,14 +87,19 @@ async function execute<Input>(command: Command<Input>): Promise<void> {
   queue.on('error', (err) => logger.debug({ err }, 'Queue error'));
   try {
     await waitUntilReady(valkey);
-    await command.run(
-      createPlatformModule({
-        db: new PlatformDb(pool),
-        emails: new EmailQueue(queue, valkey, logger, CLOSE_MS),
-        appUrl: env.APP_URL,
-      }),
-      input,
+    const services = platformLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(PlatformDbService, new PlatformDb(pool)),
+          Layer.succeed(
+            EmailSenderService,
+            new EmailQueue(queue, valkey, logger, CLOSE_MS),
+          ),
+          Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
+        ),
+      ),
     );
+    await runDomain(Effect.provide(command.run(input), services));
   } finally {
     if (valkey.status === 'ready') await queue.close();
     await closeValkeyClient(valkey, CLOSE_MS);

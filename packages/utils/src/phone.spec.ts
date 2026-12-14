@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { formatPhone, normalizePhone } from './phone.js';
 
 // Teléfonos ficticios.

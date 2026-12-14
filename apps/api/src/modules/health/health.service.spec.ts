@@ -1,3 +1,4 @@
+import { describe, expect, it, afterEach } from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import { Effect } from 'effect';
 import { captureLogger } from '../../../test/support/capture-logger';
@@ -5,7 +6,7 @@ import { fakeAccess } from '../../../test/support/fake-access';
 import { createExpressApp } from '../../http/express-app';
 import { closeHttpServer, listen } from '../../http/http-server';
 import { healthRoutes } from './health.controller';
-import { HealthService, type HealthProbe } from './health.service';
+import { makeHealthService, type HealthProbe } from './health.service';
 
 const up = (name: string): HealthProbe => ({
   name,
@@ -27,7 +28,7 @@ const throwing = (name: string): HealthProbe => ({
 });
 
 function check(probes: HealthProbe[], log = captureLogger()) {
-  const service = new HealthService(probes, 100, log.logger);
+  const service = makeHealthService(probes, 100, log.logger);
   return Effect.runPromise(service.isHealthy());
 }
 
@@ -54,7 +55,7 @@ describe('HealthService', () => {
   it('warns at most once a minute for each dependency', async () => {
     const log = captureLogger();
     let now = 5_000;
-    const service = new HealthService(
+    const service = makeHealthService(
       [down('postgres'), down('valkey')],
       100,
       log.logger,
@@ -85,7 +86,7 @@ describe('GET /api/health', () => {
 
   async function request(probes: HealthProbe[]) {
     const { logger } = captureLogger();
-    const routes = healthRoutes(new HealthService(probes, 100, logger));
+    const routes = healthRoutes(makeHealthService(probes, 100, logger));
     server = createServer(createExpressApp(routes, logger, fakeAccess()));
     const { port } = await listen(server, 0, '127.0.0.1');
     return fetch(`http://127.0.0.1:${port}/api/health`);

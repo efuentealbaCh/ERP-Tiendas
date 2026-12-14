@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll, afterEach } from 'bun:test';
 /**
  * Las cuatro pruebas de aislamiento de `CLAUDE.md`, como `erp_app` contra
  * PostgreSQL real, con los roles de `infra/postgres/init` y las migraciones del

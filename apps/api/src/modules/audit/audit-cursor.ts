@@ -1,3 +1,6 @@
+import { Effect } from 'effect';
+import { apiError } from '../../http/api-error';
+
 /**
  * Cursor del registro: el instante y el id de la última entrada entregada. El
  * instante va como texto con microsegundos, que una fecha de JavaScript perdería.
@@ -38,4 +41,21 @@ export function decodeAuditCursor(cursor: string): AuditPosition | null {
   const [at, id] = value as unknown[];
   if (typeof at !== 'string' || typeof id !== 'string') return null;
   return isInstant(at) && UUID.test(id) ? { at, id } : null;
+}
+
+/**
+ * La posición de la que sigue una página, o `null` en la primera. Falla con 400
+ * `VALIDATION_FAILED` si el cursor no es válido.
+ */
+export function cursorPosition(cursor: string | undefined) {
+  if (cursor === undefined) return Effect.succeed(null);
+  const position = decodeAuditCursor(cursor);
+  if (!position) {
+    return Effect.fail(
+      apiError(400, 'VALIDATION_FAILED', 'Revisa los datos enviados.', {
+        fields: [{ path: 'cursor', message: 'No es un cursor válido.' }],
+      }),
+    );
+  }
+  return Effect.succeed(position);
 }

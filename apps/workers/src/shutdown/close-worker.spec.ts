@@ -1,3 +1,4 @@
+import { describe, expect, it, mock } from 'bun:test';
 import { captureLogger } from '../testing/helpers';
 import { closeWorker } from './close-worker';
 import { settlesWithin } from './deadline';
@@ -8,7 +9,7 @@ const after = (ms: number) => () =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function connections(ready: boolean) {
-  return { allReady: () => ready, disconnectAll: jest.fn() };
+  return { allReady: () => ready, disconnectAll: mock() };
 }
 
 describe('settlesWithin', () => {

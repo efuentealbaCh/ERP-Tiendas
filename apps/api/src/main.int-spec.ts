@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll, afterEach } from 'bun:test';
 /**
  * El proceso real (`dist/main.js`): arranque, entorno y apagado con SIGTERM.
  * En Windows la señal se simula (ver `test/fixtures/signal-from-stdin.cjs`).
@@ -16,7 +17,7 @@ import { waitFor } from '../test/support/wait-for';
 
 const AUTH_ENV = {
   APP_URL: 'https://erp.test',
-  JWT_ACCESS_SECRET: 'integration-secret-of-at-least-32-characters',
+  BETTER_AUTH_SECRET: 'integration-secret-of-at-least-32-characters',
 };
 
 let postgres: TestPostgres;
@@ -84,7 +85,7 @@ function expectOnlyJsonWithoutSecrets(output: string) {
   }
   for (const password of [
     ...Object.values(PASSWORDS),
-    AUTH_ENV.JWT_ACCESS_SECRET,
+    AUTH_ENV.BETTER_AUTH_SECRET,
   ]) {
     expect(output).not.toContain(password);
   }

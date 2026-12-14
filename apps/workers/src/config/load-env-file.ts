@@ -3,7 +3,10 @@ import path from 'node:path';
 import { parseEnv } from 'node:util';
 
 /** `.env` de la raíz del repositorio, visto desde `src/config` o `dist/config`. */
-export const ROOT_ENV_FILE = path.resolve(__dirname, '../../../../.env');
+export const ROOT_ENV_FILE = path.resolve(
+  import.meta.dirname,
+  '../../../../.env',
+);
 
 /**
  * Copia desde un archivo `.env` **solo** las variables pedidas. A diferencia de

@@ -6,6 +6,18 @@ import {
   type AuditEntryDto,
   type AuditQuery,
 } from '@app/types';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { auditLog } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { AuditPosition } from './audit-cursor';
 
@@ -58,16 +70,27 @@ interface ListedRow {
   reason: string | null;
 }
 
-const SELECT = `
-  SELECT id, at,
-         to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-           AS "cursorAt",
-         store_id AS "storeId", actor_kind AS "actorKind",
-         actor_user_id AS "actorUserId", actor_name AS "actorName",
-         authorized_by_user_id AS "authorizedByUserId",
-         authorized_by_name AS "authorizedByName",
-         action, entity, entity_id AS "entityId", before, after, reason
-  FROM audit_log`;
+const LISTED = {
+  id: auditLog.id,
+  at: auditLog.at,
+  cursorAt: sql<string>`to_char(${auditLog.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  storeId: auditLog.storeId,
+  actorKind: auditLog.actorKind,
+  actorUserId: auditLog.actorUserId,
+  actorName: auditLog.actorName,
+  authorizedByUserId: auditLog.authorizedByUserId,
+  authorizedByName: auditLog.authorizedByName,
+  action: auditLog.action,
+  entity: auditLog.entity,
+  entityId: auditLog.entityId,
+  before: auditLog.before,
+  after: auditLog.after,
+  reason: auditLog.reason,
+};
+
+/** El comienzo de un día calendario en la zona del negocio. */
+const dayStart = (day: SQL) =>
+  sql`${day}::timestamp AT TIME ZONE ${DEFAULT_TIMEZONE}`;
 
 function toEntry(row: ListedRow): AuditEntryDto {
   return {
@@ -91,91 +114,69 @@ function toEntry(row: ListedRow): AuditEntryDto {
   };
 }
 
-// Sin RETURNING: `erp_platform` solo tiene INSERT y fallaría.
-const INSERT = `
-  INSERT INTO audit_log (
-    business_id, store_id, actor_kind, actor_user_id, actor_name,
-    authorized_by_user_id, authorized_by_name, action, entity, entity_id,
-    before, after, reason, request_id
-  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`;
-
-const json = (value: Record<string, unknown> | null) =>
-  value === null ? null : JSON.stringify(value);
-
 export class AuditRepository {
   /**
    * Las entradas de un negocio, de la más nueva a la más antigua. Va con
-   * `TenantDb.run`; solo se filtran columnas fijas, con parámetros.
+   * `TenantDb.run`.
    */
   async list(
     tx: Tx,
     businessId: string,
     search: AuditSearch,
   ): Promise<{ entry: AuditEntryDto; position: AuditPosition }[]> {
-    const params: unknown[] = [];
-    const param = (value: unknown) => `$${params.push(value)}`;
-    const where = [`business_id = ${param(businessId)}`];
-
-    if (search.visible === 'any_store') {
-      where.push('store_id IS NOT NULL');
-    } else if (search.visible !== 'business') {
-      where.push(`store_id = ANY (${param(search.visible)}::uuid[])`);
-    }
-    for (const [column, value] of [
-      ['store_id', search.storeId],
-      ['entity', search.entity],
-      ['entity_id', search.entityId],
-      ['action', search.action],
-    ] as const) {
-      if (value !== undefined) where.push(`${column} = ${param(value)}`);
-    }
-    // Días completos en la zona del negocio.
-    if (search.from !== undefined) {
-      where.push(
-        `at >= ${param(search.from)}::date::timestamp
-           AT TIME ZONE ${param(DEFAULT_TIMEZONE)}`,
-      );
-    }
-    if (search.to !== undefined) {
-      where.push(
-        `at < (${param(search.to)}::date + 1)::timestamp
-           AT TIME ZONE ${param(DEFAULT_TIMEZONE)}`,
-      );
-    }
-    if (search.after) {
-      where.push(
-        `(at, id) < (${param(search.after.at)}::timestamptz,
-                     ${param(search.after.id)}::uuid)`,
-      );
-    }
-
-    const { rows } = await tx.query<ListedRow>(
-      `${SELECT} WHERE ${where.join(' AND ')}
-       ORDER BY audit_log.at DESC, id DESC LIMIT ${param(search.limit)}`,
-      params,
-    );
+    const { visible, storeId, entity, entityId, action, from, to, after } =
+      search;
+    const rows = await tx.db
+      .select(LISTED)
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.businessId, businessId),
+          visible === 'business'
+            ? undefined
+            : visible === 'any_store'
+              ? isNotNull(auditLog.storeId)
+              : inArray(auditLog.storeId, visible),
+          storeId === undefined ? undefined : eq(auditLog.storeId, storeId),
+          entity === undefined ? undefined : eq(auditLog.entity, entity),
+          entityId === undefined ? undefined : eq(auditLog.entityId, entityId),
+          action === undefined ? undefined : eq(auditLog.action, action),
+          from === undefined
+            ? undefined
+            : gte(auditLog.at, dayStart(sql`${from}::date`)),
+          to === undefined
+            ? undefined
+            : lt(auditLog.at, dayStart(sql`(${to}::date + 1)`)),
+          after
+            ? sql`(${auditLog.at}, ${auditLog.id}) < (${after.at}::timestamptz, ${after.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(auditLog.at), desc(auditLog.id))
+      .limit(search.limit);
     return rows.map((row) => ({
       entry: toEntry(row),
       position: { at: row.cursorAt, id: row.id },
     }));
   }
 
+  /** Sin `returning`: `erp_platform` solo tiene INSERT y fallaría. */
   async insert(tx: Tx, row: AuditRow): Promise<void> {
-    await tx.query(INSERT, [
-      row.businessId,
-      row.storeId,
-      row.actorKind,
-      row.actorUserId,
-      row.actorName,
-      row.authorizedByUserId,
-      row.authorizedByName,
-      row.action,
-      row.entity,
-      row.entityId,
-      json(row.before),
-      json(row.after),
-      row.reason,
-      row.requestId,
-    ]);
+    await tx.db.insert(auditLog).values({
+      businessId: row.businessId,
+      storeId: row.storeId,
+      actorKind: row.actorKind,
+      actorUserId: row.actorUserId,
+      actorName: row.actorName,
+      authorizedByUserId: row.authorizedByUserId,
+      authorizedByName: row.authorizedByName,
+      action: row.action,
+      entity: row.entity,
+      entityId: row.entityId,
+      before: row.before,
+      after: row.after,
+      reason: row.reason,
+      requestId: row.requestId,
+    });
   }
 }

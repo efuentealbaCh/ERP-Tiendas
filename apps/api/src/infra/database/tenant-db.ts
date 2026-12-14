@@ -15,7 +15,14 @@
  * terminar, la conexión vuelve al pool con la variable en `''`, por eso las
  * políticas usan `nullif(…, '')`.
  */
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Cause, Effect, Exit } from 'effect';
+import { DatabaseError, unwrapDrizzleError } from './errors';
 import type { PoolClient, QueryResultRow } from 'pg';
+import * as schema from './schema';
+
+export type DrizzleDb = NodePgDatabase<typeof schema>;
 
 /** Lo único que se usa del pool; facilita las pruebas sin PostgreSQL. */
 export interface ConnectionSource {
@@ -24,6 +31,7 @@ export interface ConnectionSource {
 
 /** Transacción abierta. Deja de servir cuando la función termina. */
 export interface Tx {
+  readonly db: DrizzleDb;
   query<R extends QueryResultRow = QueryResultRow>(
     text: string,
     params?: readonly unknown[],
@@ -69,6 +77,7 @@ async function inTransaction<T>(
   let open = true;
   let broken: Error | undefined;
   const tx: Tx = {
+    db: drizzle(client, { schema }),
     async query<R extends QueryResultRow>(
       text: string,
       params?: readonly unknown[],
@@ -96,16 +105,101 @@ async function inTransaction<T>(
           ? rollbackError
           : new Error('ROLLBACK failed');
     }
-    throw error;
+    throw unwrapDrizzleError(error);
   } finally {
     open = false;
     client.release(broken);
   }
 }
 
+class WorkFailure<E> {
+  constructor(readonly cause: Cause.Cause<E>) {}
+}
+
+/** Una consulta fallida no sale con sus parámetros, ni como error ni defecto. */
+function safeFailure(error: unknown): unknown {
+  return error instanceof DrizzleQueryError
+    ? new DatabaseError({ cause: unwrapDrizzleError(error) })
+    : error;
+}
+
+function safeCause<E>(cause: Cause.Cause<E>): Cause.Cause<E | DatabaseError> {
+  return Cause.fromReasons(
+    cause.reasons.map((reason) => {
+      if (Cause.isFailReason(reason)) {
+        return Cause.makeFailReason(
+          safeFailure(reason.error) as E | DatabaseError,
+        );
+      }
+      if (Cause.isDieReason(reason)) {
+        return Cause.makeDieReason(safeFailure(reason.defect));
+      }
+      return reason;
+    }),
+  );
+}
+
+function transactionEffect<A, E>(
+  run: (work: (tx: Tx) => Promise<A>) => Promise<A>,
+  work: (tx: Tx) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | InvalidContextIdError | DatabaseError> {
+  return Effect.uninterruptible(
+    Effect.tryPromise({
+      try: () =>
+        run(async (tx) => {
+          const result = await Effect.runPromiseExit(work(tx));
+          if (Exit.isFailure(result)) throw new WorkFailure(result.cause);
+          return result.value;
+        }),
+      catch: (error) => error,
+    }).pipe(
+      Effect.catch(
+        (
+          error,
+        ): Effect.Effect<never, E | InvalidContextIdError | DatabaseError> => {
+          if (error instanceof WorkFailure) {
+            return Effect.failCause(safeCause(error.cause as Cause.Cause<E>));
+          }
+          return Effect.fail(
+            error instanceof InvalidContextIdError
+              ? error
+              : new DatabaseError({ cause: unwrapDrizzleError(error) }),
+          );
+        },
+      ),
+    ),
+  );
+}
+
 /** Pool de `erp_app`: el que usan la api y los workers. */
 export class TenantDb {
   constructor(private readonly pool: ConnectionSource) {}
+
+  runEffect<A, E>(
+    businessId: string,
+    work: (tx: Tx) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | InvalidContextIdError | DatabaseError> {
+    return transactionEffect(
+      (callback) => this.run(businessId, callback),
+      work,
+    );
+  }
+
+  runAsUserEffect<A, E>(
+    userId: string,
+    work: (tx: Tx) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | InvalidContextIdError | DatabaseError> {
+    return transactionEffect(
+      (callback) => this.runAsUser(userId, callback),
+      work,
+    );
+  }
+
+  runGlobalEffect<A, E>(
+    work: (tx: Tx) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | InvalidContextIdError | DatabaseError> {
+    return transactionEffect((callback) => this.runGlobal(callback), work);
+  }
 
   /**
    * Transacción en el contexto de un negocio. `businessId` debe salir de la
@@ -141,6 +235,12 @@ export class TenantDb {
 /** Pool de `erp_platform`: solo el módulo del operador y sus comandos. */
 export class PlatformDb {
   constructor(private readonly pool: ConnectionSource) {}
+
+  runEffect<A, E>(
+    work: (tx: Tx) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | InvalidContextIdError | DatabaseError> {
+    return transactionEffect((callback) => this.run(callback), work);
+  }
 
   async run<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
     return inTransaction(this.pool, null, work);

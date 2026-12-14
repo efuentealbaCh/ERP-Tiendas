@@ -382,7 +382,7 @@ check_networks() {
 	for ip in $(service_ips postgres); do blocked="$blocked $ip:5432"; done
 	for ip in $(service_ips valkey); do blocked="$blocked $ip:6379"; done
 	if output=$(docker compose -f compose.yaml exec -T -e "BLOCKED=$blocked" web \
-		node -e "$(cat infra/scripts/smoke/tcp-isolation.js)" </dev/null 2>&1); then
+		bun -e "$(cat infra/scripts/smoke/tcp-isolation.js)" </dev/null 2>&1); then
 		pass "$name"
 	else
 		flunk "$name" "$(printf '%s' "$output" | tail -n 1)"
@@ -573,25 +573,26 @@ expect_api_error 'a platform route answers 401 without a session' 401 UNAUTHENTI
 # Signing out without a session changes nothing, so it also serves as the
 # positive control: the same request is accepted with the origin of the app.
 expect_api_error 'a POST from another origin answers 403' 403 ORIGIN_NOT_ALLOWED \
-	-X POST -H 'Origin: https://attacker.example' "$base_url/api/auth/logout"
-expect_status 'the same POST from the origin of the app answers 204' 204 \
-	-X POST -H "Origin: $base_url" "$base_url/api/auth/logout"
+	-X POST -H 'Origin: https://attacker.example' "$base_url/api/auth/sign-out"
+expect_status 'the same POST from the origin of the app answers 200' 200 \
+	-X POST -H "Origin: $base_url" "$base_url/api/auth/sign-out"
 
-# A browser drops a __Host- cookie that lacks Secure or Path=/, or that has a
-# Domain: the proxy must hand it over exactly like that. Signing out sends it.
+# Better Auth clears its __Secure- session cookie over HTTPS with Secure,
+# HttpOnly, Path=/ and no Domain.
 check_access_cookie() {
-	name='the access cookie keeps what the __Host- prefix requires'
-	if ! response=$(request -D - -X POST -H "Origin: $base_url" "$base_url/api/auth/logout" 2>/dev/null); then
+	name='the session cookie keeps Secure, HttpOnly, Path=/ and no Domain'
+	if ! response=$(request -D - -X POST -H "Origin: $base_url" "$base_url/api/auth/sign-out" 2>/dev/null); then
 		flunk "$name" 'the request failed'
 		return
 	fi
-	cookie=$(printf '%s\n' "$response" | tr -d '\r' | grep -i '^set-cookie: *__Host-erp_at=' || :)
+	cookie=$(printf '%s\n' "$response" | tr -d '\r' | grep -iE '^set-cookie: *(__Secure-)?better-auth\.session_token=' || :)
 	if [ -z "$cookie" ]; then
-		flunk "$name" 'signing out does not send the cookie __Host-erp_at'
+		flunk "$name" 'signing out does not clear the Better Auth session cookie'
 	elif ! printf '%s\n' "$cookie" | grep -qiE '; *Secure(;|$)' ||
+		! printf '%s\n' "$cookie" | grep -qiE '; *HttpOnly(;|$)' ||
 		! printf '%s\n' "$cookie" | grep -qiE '; *Path=/(;|$)' ||
 		printf '%s\n' "$cookie" | grep -qiE '; *Domain='; then
-		flunk "$name" 'it needs Secure and Path=/, and no Domain'
+		flunk "$name" 'it needs Secure, HttpOnly and Path=/, and no Domain'
 	else
 		pass "$name"
 	fi
@@ -708,7 +709,7 @@ check_s3() {
 	if ! urls=$(printf '%s\n' "$s3_url" "$region" "$key_id" "$key_secret" \
 		"PUT $private_bucket/$object" "GET $private_bucket/$object" "DELETE $private_bucket/$object" \
 		"PUT $media_bucket/$object" "DELETE $media_bucket/$object" |
-		docker compose -f compose.yaml exec -T api node -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
+		docker compose -f compose.yaml exec -T api bun -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
 		flunk 'signed S3 upload and download' 'could not sign the URLs in the api container'
 		return
 	fi
@@ -789,7 +790,7 @@ check_s3() {
 check_job() {
 	if output=$(docker compose -f compose.yaml exec -T \
 		-e "SMOKE_JOB_TIMEOUT_MS=${SMOKE_JOB_TIMEOUT_MS:-20000}" \
-		workers node -e "$(cat infra/scripts/smoke/job-round-trip.js)" </dev/null 2>&1); then
+		workers bun -e "$(cat infra/scripts/smoke/job-round-trip.js)" </dev/null 2>&1); then
 		pass 'a job round trip through the workers'
 	else
 		flunk 'a job round trip through the workers' "$(printf '%s' "$output" | tail -n 2 | tr '\n' ' ')"

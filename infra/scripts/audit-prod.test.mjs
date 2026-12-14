@@ -1,6 +1,6 @@
-// `node --test infra/scripts/audit-prod.test.mjs`: no usa red.
+// `bun test infra/scripts/audit-prod.test.mjs`: no usa red.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import {
   AuditUnavailableError,
   classify,
@@ -20,9 +20,9 @@ const advisory = {
   github_advisory_id: entry.id,
   module_name: 'sharp',
   severity: 'high',
+  vulnerable_versions: '<0.34.0',
+  url: `https://github.com/advisories/${entry.id}`,
 };
-const report = (advisories, counts) =>
-  JSON.stringify({ advisories, metadata: { vulnerabilities: counts } });
 
 test('an ignore is valid up to and including its expiry day', () => {
   assert.equal(
@@ -65,16 +65,30 @@ test('an ignore only covers its own advisory and package', () => {
   assert.deepEqual(other.unused, [entry]);
 });
 
-test('anything that is not a complete report counts as not checked', () => {
+test('parses bun audit json and rejects malformed payloads', () => {
   for (const output of [
     '',
-    'ERR_PNPM_AUDIT_BAD_RESPONSE',
-    '{}',
-    report({}, { high: 1 }),
+    'ERR_BUN_AUDIT',
+    '[]',
+    '{"sharp":"bad"}',
+    '{"sharp":[{}]}',
   ]) {
     assert.throws(() => parseReport(output), AuditUnavailableError);
   }
-  assert.deepEqual(parseReport(report({ 1: advisory }, { high: 1 })), [
-    advisory,
-  ]);
+  assert.deepEqual(parseReport('{}'), []);
+  assert.deepEqual(
+    parseReport(
+      JSON.stringify({
+        sharp: [
+          {
+            id: 123,
+            url: advisory.url,
+            severity: 'high',
+            vulnerable_versions: '<0.34.0',
+          },
+        ],
+      }),
+    ),
+    [advisory],
+  );
 });

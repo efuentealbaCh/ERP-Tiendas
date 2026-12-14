@@ -1,4 +1,5 @@
 /** El envío por SMTP, con nodemailer. */
+import { Context, Data, Effect, Layer } from 'effect';
 import { createTransport } from 'nodemailer';
 import type { Env } from '../config/env.validation';
 
@@ -66,3 +67,51 @@ export function createSmtpMailer(env: SmtpEnv) {
     close: (): void => transport.close(),
   };
 }
+
+/** El envío falló. El mensaje no lleva datos del correo ni del servidor. */
+export class EmailDeliveryError extends Data.TaggedError('EmailDeliveryError')<{
+  readonly message: string;
+}> {}
+
+/** Solo el código de nodemailer y la respuesta numérica del servidor. */
+function deliveryFailure(error: unknown): EmailDeliveryError {
+  const { code, responseCode } = (error ?? {}) as {
+    code?: unknown;
+    responseCode?: unknown;
+  };
+  const known = [
+    typeof code === 'string' && /^[A-Z_]{1,30}$/.test(code) ? code : null,
+    typeof responseCode === 'number' ? String(responseCode) : null,
+  ].filter((part) => part !== null);
+  // Sin `cause`: el error original repite el destinatario.
+  return new EmailDeliveryError({
+    message: `SMTP delivery failed (${known.join(', ') || 'unknown'})`,
+  });
+}
+
+export class MailerService extends Context.Service<
+  MailerService,
+  { send(email: OutgoingEmail): Effect.Effect<void, EmailDeliveryError> }
+>()('@app/workers/Mailer') {}
+
+export const makeMailerService = (mailer: Mailer) =>
+  MailerService.of({
+    send: (email) =>
+      Effect.tryPromise({
+        try: () => mailer.send(email),
+        catch: deliveryFailure,
+      }),
+  });
+
+/** El transporte SMTP, que se cierra al liberar la capa. */
+export const mailerLayer = (env: SmtpEnv) =>
+  Layer.effect(
+    MailerService,
+    Effect.map(
+      Effect.acquireRelease(
+        Effect.sync(() => createSmtpMailer(env)),
+        (transport) => Effect.sync(() => transport.close()),
+      ),
+      makeMailerService,
+    ),
+  );

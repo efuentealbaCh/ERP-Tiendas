@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * El negocio y sus módulos (diseño de la fase 1, secciones 7.6, 8 y 9.3), por
  * HTTP contra PostgreSQL y Valkey reales. Los dos negocios usan los mismos

@@ -1,6 +1,10 @@
+import { describe, expect, it } from 'bun:test';
 import { SYSTEM_PING_JOB, systemPingJobId } from '@app/types';
 import { UnrecoverableError } from 'bullmq';
-import { processSystemPing } from './system-ping.processor';
+import { Effect } from 'effect';
+import { processSystemPing, type SystemPingJob } from './system-ping.processor';
+
+const run = (job: SystemPingJob) => Effect.runPromise(processSystemPing(job));
 
 const data = {
   pingId: '5f0c1b6e-8f5a-4c8e-9d3a-2b7e4f1a9c10',
@@ -10,12 +14,12 @@ const data = {
 describe('processSystemPing', () => {
   it('returns the same ping every time it runs', async () => {
     const job = { name: SYSTEM_PING_JOB, data };
-    await expect(processSystemPing(job)).resolves.toEqual(data);
-    await expect(processSystemPing(job)).resolves.toEqual(data);
+    await expect(run(job)).resolves.toEqual(data);
+    await expect(run(job)).resolves.toEqual(data);
   });
 
   it('drops fields that are not part of the contract', async () => {
-    const result = await processSystemPing({
+    const result = await run({
       name: SYSTEM_PING_JOB,
       data: { ...data, extra: 'x' },
     });
@@ -30,7 +34,7 @@ describe('processSystemPing', () => {
       { name: SYSTEM_PING_JOB, data: { ...data, pingId: 'secret-value' } },
     ],
   ])('fails without retries on %s', async (_case, job) => {
-    const error = await processSystemPing(job).catch((e: unknown) => e);
+    const error = await run(job).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect((error as Error).message).not.toContain('secret-value');
   });

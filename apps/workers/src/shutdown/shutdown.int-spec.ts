@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll, spyOn } from 'bun:test';
 import { Queue } from 'bullmq';
 import { createWorkers } from '../app';
 import { createWorker } from '../jobs/create-worker';
@@ -97,7 +98,7 @@ describe('shutdown with Valkey down', () => {
   it('does not hang when Valkey goes away with a job in flight', async () => {
     const valkey = await startValkey();
     const slow = await startSlowJob(valkey.url, 'outage-test');
-    const disconnectAll = jest.spyOn(slow.connections, 'disconnectAll');
+    const disconnectAll = spyOn(slow.connections, 'disconnectAll');
     // La conexión que BullMQ duplica también debe estar bajo control: si una
     // versión nueva dejara de usar `duplicate()`, el apagado no podría cortarla.
     expect(slow.connections.names()).toEqual([

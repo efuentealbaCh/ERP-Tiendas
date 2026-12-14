@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Aislamiento de todas las rutas de negocio, por HTTP contra PostgreSQL y
  * Valkey reales. Las reglas propias de cada ruta se prueban en su módulo.
@@ -125,6 +126,6 @@ describe.each(Object.entries(ISOLATION_CASES))('%s', (key, isolation) => {
     for (const theirs of [victim.business.id, ...Object.values(victim.ids)]) {
       expect(answered).not.toContain(theirs);
     }
-    expect(await api.snapshot(victim.business.id)).toEqual(before[0]);
+    expect(await api.snapshot(victim.business.id)).toEqual(before[0]!);
   });
 });

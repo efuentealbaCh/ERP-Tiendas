@@ -1,10 +1,11 @@
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { POSTGRES_IMAGE, VALKEY_IMAGE } from './images';
 
 describe('integration test images', () => {
   const compose = readFileSync(
-    path.resolve(__dirname, '../../../../compose.yaml'),
+    path.resolve(import.meta.dirname, '../../../../compose.yaml'),
     'utf8',
   );
 

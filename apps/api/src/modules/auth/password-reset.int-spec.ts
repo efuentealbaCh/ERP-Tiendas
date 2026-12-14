@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Recuperación de clave y activación de operadores (diseño de la fase 1,
  * secciones 7.3 y 9.1), por HTTP contra PostgreSQL y Valkey reales.
@@ -31,7 +32,7 @@ const preview = (token: string) =>
 const confirm = (body: unknown) =>
   api.visitor()('/auth/password-reset/confirm', body);
 const login = (email: string, password: string) =>
-  api.visitor()('/auth/login', { email, password });
+  api.visitor()('/auth/sign-in/email', { email, password });
 
 const tokensOf = (userId: string) =>
   api.sql<{
@@ -84,7 +85,10 @@ const userRow = async (id: string) =>
       password_hash: string | null;
       email_verified_at: Date | null;
     }>(
-      `SELECT name, password_hash, email_verified_at FROM users WHERE id = $1`,
+      `SELECT u.name, a.password AS password_hash, u.email_verified_at
+       FROM users u
+       LEFT JOIN accounts a ON a.user_id = u.id AND a.provider_id = 'credential'
+       WHERE u.id = $1`,
       [id],
     )
   )[0]!;
@@ -203,13 +207,13 @@ describe('using a reset link', () => {
 
     expect(reply.status).toBe(204);
     expect(reply.cookies).toEqual([]);
-    expect((await browser.get('/auth/me')).status).toBe(401);
     expect(
       await api.sql(
         'SELECT DISTINCT revoked_reason FROM sessions WHERE user_id = $1',
         [user.id],
       ),
     ).toEqual([{ revoked_reason: 'password_reset' }]);
+    expect((await browser.get('/auth/me')).status).toBe(401);
     expect((await login(user.email, PASSWORD)).status).toBe(401);
     expect((await login(user.email, NEW_PASSWORD)).status).toBe(200);
     expect(await userRow(user.id)).toMatchObject({
@@ -318,7 +322,16 @@ describe('activating an operator', () => {
       email_verified_at: expect.any(Date),
     });
     const signedIn = await login(operator.email, NEW_PASSWORD);
-    expect(signedIn.body.user).toMatchObject({ isPlatformAdmin: true });
+    expect(signedIn.status).toBe(200);
+    const me = await fetch(`${api.base}/auth/me`, {
+      headers: {
+        cookie: signedIn.cookies.map((c) => c.split(';')[0]).join('; '),
+        'x-forwarded-for': api.newIp(),
+      },
+    });
+    expect(me.status).toBe(200);
+    const meBody = (await me.json()) as { user: { isPlatformAdmin: boolean } };
+    expect(meBody.user).toMatchObject({ isPlatformAdmin: true });
   });
 
   it('leaves no other link of the account usable', async () => {

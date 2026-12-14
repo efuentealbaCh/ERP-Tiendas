@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * `infra/scripts/sql/verify-database.sql` (humo y restauración) contra una base
  * creada como en producción: `infra/postgres/init` y las migraciones del
@@ -13,7 +14,10 @@ import { captureLogger } from './support/capture-logger';
 import { startPostgres, type TestPostgres } from './support/containers';
 
 const VERIFY_SQL = readFileSync(
-  path.resolve(__dirname, '../../../infra/scripts/sql/verify-database.sql'),
+  path.resolve(
+    import.meta.dirname,
+    '../../../infra/scripts/sql/verify-database.sql',
+  ),
   'utf8',
 );
 
@@ -237,6 +241,6 @@ describe.each([
   ],
 ] as const)('reports %s', (_case, setup, expected) => {
   it('with one line per problem', async () => {
-    await expect(problemsAfter(setup)).resolves.toEqual(expected);
+    await expect(problemsAfter(setup)).resolves.toEqual([...expected]);
   });
 });

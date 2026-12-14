@@ -1,3 +1,4 @@
+import { expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * La limpieza diaria (cola `schedule`, consumida por la api) contra PostgreSQL y
  * Valkey reales.
@@ -46,29 +47,24 @@ it('schedules the cleanup every day at 04:00 in Chile, only once', async () => {
   ]);
 });
 
-it('removes old sessions and expired links, and can run twice', async () => {
+it('removes old sessions, expired links and expired verifications, and can run twice', async () => {
   const user = await api.createUser();
   const session = async (changes: string) => {
     const [row] = await api.sql<{ id: string }>(
-      `INSERT INTO sessions (user_id, idle_expires_at, absolute_expires_at)
-       VALUES ($1, now() + interval '1 day', now() + interval '1 day')
+      `INSERT INTO sessions (user_id, token, expires_at)
+       VALUES ($1, $2, now() + interval '1 day')
        RETURNING id`,
-      [user.id],
+      [user.id, randomBytes(24).toString('base64url')],
     );
     await api.sql(`UPDATE sessions SET ${changes} WHERE id = $1`, [row!.id]);
-    await api.sql(
-      'INSERT INTO session_tokens (session_id, token_hash) VALUES ($1, $2)',
-      [row!.id, randomBytes(32)],
-    );
     return row!.id;
   };
   const kept = [
     await session('last_used_at = now()'),
-    await session(`idle_expires_at = now() - interval '29 days'`),
+    await session(`expires_at = now() - interval '29 days'`),
     await session(`revoked_at = now() - interval '29 days'`),
   ];
-  await session(`idle_expires_at = now() - interval '31 days'`);
-  await session(`absolute_expires_at = now() - interval '31 days'`);
+  await session(`expires_at = now() - interval '31 days'`);
   await session(`revoked_at = now() - interval '31 days'`);
   const link = async (expires: string, used = 'NULL') => {
     const [row] = await api.sql<{ id: string }>(
@@ -82,6 +78,18 @@ it('removes old sessions and expired links, and can run twice', async () => {
   };
   const keptLinks = [await link('1 hour'), await link('1 hour', 'now()')];
   await link('-1 second');
+
+  const verification = async (expires: string) => {
+    const [row] = await api.sql<{ id: string }>(
+      `INSERT INTO verifications (identifier, value, expires_at)
+       VALUES ($1, 'v', now() + interval '${expires}')
+       RETURNING id`,
+      [`test:${user.id}`],
+    );
+    return row!.id;
+  };
+  const keptVerifications = [await verification('1 hour')];
+  await verification('-1 second');
 
   const run = async () => {
     const job = await queue.add('session-cleanup', {});
@@ -99,13 +107,13 @@ it('removes old sessions and expired links, and can run twice', async () => {
     ).map((row) => row.id);
   expect(await ids('sessions')).toEqual(kept);
   expect(await ids('one_time_tokens')).toEqual(keptLinks);
-  expect(
-    await api.sql(
-      `SELECT 1 FROM session_tokens t JOIN sessions s ON s.id = t.session_id
-       WHERE s.user_id = $1`,
-      [user.id],
-    ),
-  ).toHaveLength(kept.length);
+  const verIds = (
+    await api.sql<{ id: string }>(
+      `SELECT id FROM verifications WHERE identifier = $1 ORDER BY id`,
+      [`test:${user.id}`],
+    )
+  ).map((row) => row.id);
+  expect(verIds).toEqual(keptVerifications);
 });
 
 it('keeps a job of an unknown name as failed', async () => {

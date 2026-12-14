@@ -1,3 +1,4 @@
+import { expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * La cola `email` de punta a punta: Valkey y un servidor SMTP real (Mailpit).
  */

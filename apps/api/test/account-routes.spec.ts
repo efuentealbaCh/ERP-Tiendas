@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 /**
  * Qué puede cambiar un cajero que entró con su PIN (D5). El PIN no reemplaza la
  * clave: la gestión del negocio exige la cuenta. Corre sin Docker, así una ruta

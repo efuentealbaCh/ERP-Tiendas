@@ -109,8 +109,8 @@ export const apiEnvSchema = z.object({
   DATABASE_URL_PLATFORM: postgresUrl('erp_platform'),
   VALKEY_URL: valkeyUrl,
   APP_URL: appUrl,
-  /** Firma el token de acceso (HS256). Cambiarlo invalida los ya emitidos. */
-  JWT_ACCESS_SECRET: secret,
+  /** Firma las cookies de sesión de Better Auth. Cambiarlo cierra todas las sesiones. */
+  BETTER_AUTH_SECRET: secret,
 });
 
 /**

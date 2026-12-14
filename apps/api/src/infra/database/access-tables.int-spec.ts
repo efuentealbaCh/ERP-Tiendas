@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Tablas de acceso y negocios (migraciones 0002 a 0010): permisos, políticas y
  * restricciones de la sección 3 del diseño de la fase 1, como `erp_app` y
@@ -41,9 +42,10 @@ const TENANT_TABLES = [
 
 const TABLES = [
   'users',
+  'accounts',
+  'verifications',
   ...TENANT_TABLES.map(([table]) => table),
   'sessions',
-  'session_tokens',
   'one_time_tokens',
 ];
 
@@ -301,6 +303,8 @@ describe('migrations 0002 to 0010', () => {
     });
 
     expect(indexes.filter((name) => !name.endsWith('_pkey')).sort()).toEqual([
+      'accounts_provider_account_key',
+      'accounts_user_id_idx',
       'invitations_business_id_created_at_idx',
       'invitations_business_id_id_key',
       'invitations_open_email_key',
@@ -311,12 +315,12 @@ describe('migrations 0002 to 0010', () => {
       'memberships_user_id_active_idx',
       'one_time_tokens_token_hash_key',
       'one_time_tokens_user_id_purpose_unused_idx',
-      'session_tokens_session_id_idx',
-      'session_tokens_token_hash_key',
+      'sessions_token_key',
       'sessions_user_id_open_idx',
       'stores_business_id_id_key',
       'stores_business_id_name_key_key',
       'users_email_key',
+      'verifications_identifier_idx',
     ]);
   });
 
@@ -359,15 +363,20 @@ describe('privileges of the application roles (design, section 3)', () => {
       erp_app: {
         select: '*',
         insert: [
+          'id',
           'email',
           'name',
-          'password_hash',
+          'email_verified',
+          'image',
           'password_changed_at',
           'email_verified_at',
+          'created_at',
+          'updated_at',
         ],
         update: [
           'name',
-          'password_hash',
+          'email_verified',
+          'image',
           'password_changed_at',
           'email_verified_at',
           'updated_at',
@@ -456,8 +465,11 @@ describe('privileges of the application roles (design, section 3)', () => {
     sessions: {
       erp_app: { ...READ_INSERT, update: '*', delete: true },
     },
-    session_tokens: {
-      erp_app: { ...READ_INSERT, update: ['used_at'], delete: true },
+    accounts: {
+      erp_app: { ...READ_INSERT, update: '*', delete: true },
+    },
+    verifications: {
+      erp_app: { ...READ_INSERT, update: '*', delete: true },
     },
     one_time_tokens: {
       erp_app: { ...READ_INSERT, update: ['used_at'], delete: true },
@@ -778,10 +790,6 @@ describe('erp_app cannot', () => {
     ['reassign a membership', 'UPDATE memberships SET user_id = user_id'],
     ["change an invitation's email", 'UPDATE invitations SET email = email'],
     ["change an invitation's roles", 'UPDATE invitations SET roles = roles'],
-    [
-      'replace a refresh token hash',
-      'UPDATE session_tokens SET token_hash = token_hash',
-    ],
     ['extend a one-time link', 'UPDATE one_time_tokens SET expires_at = now()'],
     ['truncate sessions', 'TRUNCATE sessions CASCADE'],
   ])('%s', async (_action, sql) => {
@@ -898,13 +906,14 @@ describe('erp_platform', () => {
     ['read PINs', 'SELECT 1 FROM member_pins'],
     ['read modules', 'SELECT 1 FROM business_modules'],
     ['read sessions', 'SELECT 1 FROM sessions'],
-    ['read refresh tokens', 'SELECT 1 FROM session_tokens'],
+    ['read credential accounts', 'SELECT 1 FROM accounts'],
+    ['read verifications', 'SELECT 1 FROM verifications'],
     ['rename a business', "UPDATE businesses SET name = 'x'"],
     ['delete a business', 'DELETE FROM businesses'],
     ['change memberships', 'UPDATE memberships SET active = false'],
     ["change an invitation's roles", 'UPDATE invitations SET roles = roles'],
     ['revoke an invitation', 'UPDATE invitations SET revoked_at = now()'],
-    ['set a password', "UPDATE users SET password_hash = 'x'"],
+    ['set a password', "UPDATE accounts SET password = 'x'"],
     ['delete accounts', 'DELETE FROM users'],
     ['delete one-time links', 'DELETE FROM one_time_tokens'],
   ])('cannot %s', async (_action, sql) => {
@@ -1327,10 +1336,10 @@ describe('constraints', () => {
     });
   });
 
-  describe('sessions and their tokens (global tables, no context)', () => {
-    const SESSION = `INSERT INTO sessions (user_id, idle_expires_at, absolute_expires_at,
+  describe('sessions and accounts (global tables, no context)', () => {
+    const SESSION = `INSERT INTO sessions (user_id, token, expires_at,
         acting_business_id, acting_store_id, acting_membership_id, acting_since)
-      VALUES ($1, now(), now(), $2, $3, $4, $5) RETURNING id`;
+      VALUES ($1, $2, now() + interval '1 day', $3, $4, $5, $6) RETURNING id`;
     const acting = (
       business: string | null,
       store: string | null,
@@ -1338,7 +1347,14 @@ describe('constraints', () => {
       since: Date | null = new Date(),
     ) => ({
       sql: SESSION,
-      params: [owner, business, store, membership, since],
+      params: [
+        owner,
+        randomBytes(24).toString('base64url'),
+        business,
+        store,
+        membership,
+        since,
+      ],
     });
 
     // Las claves foráneas se comprueban sin aplicar la seguridad por filas.
@@ -1382,7 +1398,10 @@ describe('constraints', () => {
         await expectViolation(
           'erp_app',
           {},
-          { sql: SESSION, params: [owner, ...values] },
+          {
+            sql: SESSION,
+            params: [owner, randomBytes(24).toString('base64url'), ...values],
+          },
           CHECK,
           'sessions_acting_check',
         );
@@ -1402,44 +1421,31 @@ describe('constraints', () => {
       });
     });
 
-    const TOKEN =
-      'INSERT INTO session_tokens (session_id, token_hash) VALUES ($1, $2)';
-
-    /** Crea una sesión dentro de la transacción y devuelve su id. */
-    const openSession = async (client: PoolClient) => {
-      const { sql, params } = acting(null, null, null, null);
-      const { rows } = await client.query<{ id: string }>(sql, params);
-      return rows[0]!.id;
-    };
-
-    it.each([
-      ['a repeated hash', UNIQUE, 'session_tokens_token_hash_key', 32],
-      ['a short hash', CHECK, 'session_tokens_token_hash_check', 31],
-    ])('rejects %s', async (_case, code, constraint, length) => {
+    it('rejects a repeated session token', async () => {
       await expect(
         rolledBack('erp_app', {}, async (client) => {
-          const session = await openSession(client);
-          const token = randomBytes(length);
-          await client.query(TOKEN, [session, token]);
-          await client.query(TOKEN, [session, token]);
+          const token = randomBytes(24).toString('base64url');
+          await client.query(SESSION, [owner, token, null, null, null, null]);
+          await client.query(SESSION, [owner, token, null, null, null, null]);
         }),
-      ).rejects.toMatchObject({ code, constraint });
+      ).rejects.toMatchObject({
+        code: UNIQUE,
+        constraint: 'sessions_token_key',
+      });
     });
 
-    it('deletes the tokens together with their session', async () => {
+    it('rejects a repeated (provider_id, account_id) pair in accounts', async () => {
       await expect(
         rolledBack('erp_app', {}, async (client) => {
-          const session = await openSession(client);
-          await client.query(TOKEN, [session, hash()]);
-          await client.query('DELETE FROM sessions WHERE id = $1', [session]);
-          return (
-            await client.query(
-              'SELECT 1 FROM session_tokens WHERE session_id = $1',
-              [session],
-            )
-          ).rowCount;
+          const sql = `INSERT INTO accounts (user_id, account_id, provider_id, password)
+            VALUES ($1, $2, 'credential', 'hash')`;
+          await client.query(sql, [owner, owner]);
+          await client.query(sql, [owner, owner]);
         }),
-      ).resolves.toBe(0);
+      ).rejects.toMatchObject({
+        code: UNIQUE,
+        constraint: 'accounts_provider_account_key',
+      });
     });
   });
 

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { checkPin } from './pin.js';
 
 describe('checkPin', () => {

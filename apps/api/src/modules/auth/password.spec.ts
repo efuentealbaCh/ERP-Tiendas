@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { normalizeEmail } from '../../http/email';
 import { COMMON_PASSWORDS } from './common-passwords';
 import { checkNewPassword, PasswordHasher } from './password';
@@ -23,7 +24,7 @@ describe('checkNewPassword', () => {
     const password = 'qk vxm zrt wpa 0987 lse bnd hgo yfu cij '
       .repeat(5)
       .slice(0, length);
-    expect(check(password)).toBe(reason);
+    expect(check(password) as string | null).toBe(reason);
   });
 
   it('counts code points after NFKC, not UTF-16 units', () => {

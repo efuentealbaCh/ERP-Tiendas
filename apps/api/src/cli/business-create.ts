@@ -4,8 +4,11 @@
  * `node dist/cli/business-create.js <name> <owner-email> [--operator <email>]`.
  */
 import { cleanLine } from '@app/utils';
+import { Effect } from 'effect';
 import { parseArgs } from 'node:util';
 import { parseEmail } from '../http/email';
+import { OperatorsService } from '../modules/platform/operators.service';
+import { PlatformService } from '../modules/platform/platform.service';
 import { describeDelivery, print, runCommand, UsageError } from './run-command';
 
 const MAX_NAME = 100;
@@ -33,9 +36,19 @@ runCommand({
     }
     return { name, ownerEmail, operator };
   },
-  async run({ operators, platform }, { name, ownerEmail, operator }) {
-    const operatorId = await operators.resolve(operator);
-    const { business, delivery } = await platform.createBusiness(
+  run: Effect.fnUntraced(function* ({
+    name,
+    ownerEmail,
+    operator,
+  }: {
+    name: string;
+    ownerEmail: string;
+    operator: string | null;
+  }) {
+    const operators = yield* OperatorsService;
+    const platform = yield* PlatformService;
+    const operatorId = yield* operators.resolve(operator);
+    const { business, delivery } = yield* platform.createBusiness(
       operatorId,
       { name, ownerEmail },
       null,
@@ -48,7 +61,7 @@ runCommand({
           'dueño desde la plataforma.',
       );
     }
-  },
+  }),
 });
 
 /** @throws {UsageError} Si trae una opción desconocida o sin valor. */

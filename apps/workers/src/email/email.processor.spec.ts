@@ -1,6 +1,21 @@
+import { describe, expect, it } from 'bun:test';
 import { UnrecoverableError } from 'bullmq';
-import { createEmailProcessor, type EmailJobInput } from './email.processor';
-import type { OutgoingEmail } from './mailer';
+import { Effect } from 'effect';
+import { processEmail, type EmailJobInput } from './email.processor';
+import {
+  MailerService,
+  makeMailerService,
+  type Mailer,
+  type OutgoingEmail,
+} from './mailer';
+
+/** El procesador con ese transporte, como lo ejecuta el worker. */
+const processorOf = (mailer: Mailer) => (job: EmailJobInput) =>
+  Effect.runPromise(
+    processEmail(job).pipe(
+      Effect.provideService(MailerService, makeMailerService(mailer)),
+    ),
+  );
 
 const job: EmailJobInput = {
   id: 'email-password_reset-0193f1a2',
@@ -15,7 +30,7 @@ const job: EmailJobInput = {
 
 function setup(fail?: Error) {
   const sent: OutgoingEmail[] = [];
-  const process = createEmailProcessor({
+  const process = processorOf({
     send: async (email) => {
       if (fail) throw fail;
       sent.push(email);
@@ -41,7 +56,7 @@ describe('email processor', () => {
     expect(sent).toEqual([
       {
         to: 'persona@ejemplo.cl',
-        id: job.id,
+        id: job.id!,
         subject: 'Cambia tu clave',
         text: expect.stringContaining('secreto-del-enlace'),
         html: expect.stringContaining('secreto-del-enlace'),
@@ -119,7 +134,7 @@ describe('recipients the api accepts', () => {
     'sends to %s',
     async (to) => {
       const sent: string[] = [];
-      const process = createEmailProcessor({
+      const process = processorOf({
         send: async (message) => {
           sent.push(message.to);
         },

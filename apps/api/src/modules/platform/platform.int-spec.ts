@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Las rutas del operador (diseño de la fase 1, secciones 7.1 y 9.2), por HTTP
  * contra PostgreSQL y Valkey reales. La api usa el rol `erp_platform`, así que
@@ -575,7 +576,8 @@ describe('the platform database role', () => {
         'member_pins',
         'audit_log',
         'sessions',
-        'session_tokens',
+        'accounts',
+        'verifications',
       ]) {
         await expect(client.query(`SELECT * FROM ${table}`)).rejects.toThrow(
           'permission denied',

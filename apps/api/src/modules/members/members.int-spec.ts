@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Miembros y roles (diseño de la fase 1, secciones 7.5 y 9.3), por HTTP contra
  * PostgreSQL y Valkey reales. Los dos negocios usan los mismos nombres.

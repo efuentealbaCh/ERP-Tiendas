@@ -1,4 +1,8 @@
+import { describe, expect, it, mock } from 'bun:test';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { Cause, Effect, Exit } from 'effect';
 import type { PoolClient } from 'pg';
+import { dbEffect } from './errors';
 import {
   InvalidContextIdError,
   PlatformDb,
@@ -50,6 +54,17 @@ function fakePool(failOn: Record<string, Error> = {}) {
 const SET_CONFIG = 'SELECT set_config($1, $2, true)';
 
 describe('TenantDb.run', () => {
+  it('rethrows the PostgreSQL error without the query parameters', async () => {
+    const cause = new Error('duplicate key value');
+    const failed = new DrizzleQueryError('insert', ['ana@example.cl'], cause);
+
+    const run = new TenantDb(fakePool().pool).run(BUSINESS, () =>
+      Promise.reject(failed),
+    );
+
+    await expect(run).rejects.toBe(cause);
+  });
+
   it('sets app.business_id inside the transaction and commits', async () => {
     const { pool, state } = fakePool();
 
@@ -131,7 +146,7 @@ describe('TenantDb.run', () => {
   it('does not run the work if the context cannot be set', async () => {
     const failure = new Error('connection lost');
     const { pool, texts } = fakePool({ 'SELECT set_config': failure });
-    const work = jest.fn(() => Promise.resolve());
+    const work = mock(() => Promise.resolve());
 
     await expect(new TenantDb(pool).run(BUSINESS, work)).rejects.toBe(failure);
     expect(work).not.toHaveBeenCalled();
@@ -203,5 +218,74 @@ describe.each<[string, Runner]>([
     ).rejects.toThrow('x');
     expect(texts()).toEqual(['BEGIN', 'ROLLBACK']);
     expect(state.released).toEqual([undefined]);
+  });
+});
+
+describe('TenantDb.runEffect', () => {
+  it('rolls back and preserves a typed failure', async () => {
+    const { pool, texts } = fakePool();
+    const result = await Effect.runPromiseExit(
+      new TenantDb(pool).runEffect(BUSINESS, () => Effect.fail('conflict')),
+    );
+    expect(result).toEqual(Exit.fail('conflict'));
+    expect(texts()).toEqual(['BEGIN', SET_CONFIG, 'ROLLBACK']);
+  });
+});
+
+describe('Drizzle errors in Effect', () => {
+  const EMAIL = 'ana@example.cl';
+  const driver = new Error('duplicate key value');
+  const failed = () => new DrizzleQueryError('insert', [EMAIL], driver);
+
+  /** Lo que un registro podría escribir de ese fallo. */
+  async function written<E>(effect: Effect.Effect<unknown, E>) {
+    const exit = await Effect.runPromiseExit(effect);
+    if (!Exit.isFailure(exit)) throw new Error('Expected a failure');
+    const error = Cause.squash(exit.cause) as { cause?: unknown };
+    return {
+      error,
+      text: `${Cause.pretty(exit.cause)} ${JSON.stringify(exit.cause)}`,
+    };
+  }
+
+  const db = () => new TenantDb(fakePool().pool);
+  const platform = () => new PlatformDb(fakePool().pool);
+
+  it.each<[string, () => Effect.Effect<unknown, unknown>]>([
+    ['dbEffect', () => dbEffect(() => Promise.reject(failed()))],
+    [
+      'runEffect with a failed query',
+      () =>
+        db().runEffect(BUSINESS, () =>
+          dbEffect(() => Promise.reject(failed())),
+        ),
+    ],
+    [
+      'runEffect with the raw error',
+      () => db().runEffect(BUSINESS, () => Effect.fail(failed())),
+    ],
+    [
+      'runAsUserEffect with a defect',
+      () =>
+        db().runAsUserEffect(USER, () =>
+          Effect.promise(() => Promise.reject(failed())),
+        ),
+    ],
+    [
+      'runGlobalEffect with a thrown error',
+      () =>
+        db().runGlobalEffect(() => {
+          throw failed();
+        }),
+    ],
+    [
+      'PlatformDb.runEffect with a defect',
+      () => platform().runEffect(() => Effect.die(failed())),
+    ],
+  ])('%s never exposes the query parameters', async (_case, effect) => {
+    const { error, text } = await written(effect());
+
+    expect(text).not.toContain(EMAIL);
+    expect(error === driver || error.cause === driver).toBe(true);
   });
 });

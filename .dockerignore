@@ -2,8 +2,8 @@
 # file with secrets (.env, *.enc.env, keys, dumps) stays out by default.
 *
 !package.json
-!pnpm-lock.yaml
-!pnpm-workspace.yaml
+!bun.lock
+!bunfig.toml
 !tsconfig.base.json
 !tsconfig.package.json
 !apps

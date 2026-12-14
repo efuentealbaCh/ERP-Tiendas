@@ -10,61 +10,62 @@ import {
   type AuditQuery,
   type Page,
 } from '@app/types';
-import { apiError } from '../../http/api-error';
+import { Context, Effect, Layer } from 'effect';
 import type { BusinessContext } from '../../http/routes';
-import type { TenantDb } from '../../infra/database/tenant-db';
-import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
-import type { AuditRepository, AuditVisibility } from './audit.repository';
+import { TenantDbService } from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import type { ServiceError } from '../../infra/effect';
+import { cursorPosition, encodeAuditCursor } from './audit-cursor';
+import { AuditRepository, type AuditVisibility } from './audit.repository';
 
 function visibleTo(actor: BusinessContext): AuditVisibility {
   if (actor.roles.includes('owner') && !actor.acting) return 'business';
   return actor.storeIds.length > 0 ? actor.storeIds : 'any_store';
 }
 
-function positionOf(cursor: string | undefined) {
-  if (cursor === undefined) return null;
-  const position = decodeAuditCursor(cursor);
-  if (!position) {
-    throw apiError(400, 'VALIDATION_FAILED', 'Revisa los datos enviados.', {
-      fields: [{ path: 'cursor', message: 'No es un cursor válido.' }],
-    });
-  }
-  return position;
-}
+export class AuditLogService extends Context.Service<AuditLogService>()(
+  '@app/api/AuditLogService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const repository = new AuditRepository();
 
-export class AuditLogService {
-  constructor(
-    private readonly db: TenantDb,
-    private readonly repository: Pick<AuditRepository, 'list'>,
-  ) {}
+      /**
+       * Una página, de la entrada más nueva a la más antigua. Falla con 400
+       * `VALIDATION_FAILED` si el cursor no es válido.
+       */
+      const list = Effect.fn('AuditLogService.list')(function* (
+        actor: BusinessContext,
+        query: AuditQuery,
+      ): Effect.fn.Return<Page<AuditEntryDto>, ServiceError> {
+        const { cursor, limit = PAGE_LIMIT_DEFAULT, ...filters } = query;
+        const after = yield* cursorPosition(cursor);
+        const rows = yield* db.runEffect(actor.businessId, (tx) =>
+          dbEffect(() =>
+            repository.list(tx, actor.businessId, {
+              ...filters,
+              visible: visibleTo(actor),
+              after,
+              // Una de más dice si hay otra página.
+              limit: limit + 1,
+            }),
+          ),
+        );
 
-  /**
-   * Una página, de la entrada más nueva a la más antigua.
-   *
-   * @throws {ApiError} 400 `VALIDATION_FAILED` si el cursor no es válido.
-   */
-  async list(
-    actor: BusinessContext,
-    query: AuditQuery,
-  ): Promise<Page<AuditEntryDto>> {
-    const { cursor, limit = PAGE_LIMIT_DEFAULT, ...filters } = query;
-    const after = positionOf(cursor);
-    const rows = await this.db.run(actor.businessId, (tx) =>
-      this.repository.list(tx, actor.businessId, {
-        ...filters,
-        visible: visibleTo(actor),
-        after,
-        // Una de más dice si hay otra página.
-        limit: limit + 1,
-      }),
-    );
+        const page = rows.slice(0, limit);
+        const last = page.at(-1);
+        return {
+          items: page.map(({ entry }) => entry),
+          nextCursor:
+            rows.length > limit && last
+              ? encodeAuditCursor(last.position)
+              : null,
+        };
+      });
 
-    const page = rows.slice(0, limit);
-    const last = page.at(-1);
-    return {
-      items: page.map(({ entry }) => entry),
-      nextCursor:
-        rows.length > limit && last ? encodeAuditCursor(last.position) : null,
-    };
-  }
+      return { list };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

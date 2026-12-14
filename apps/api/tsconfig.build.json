@@ -6,7 +6,7 @@
     "outDir": "dist",
     "sourceMap": true,
     "inlineSources": true,
-    "types": ["node"]
+    "types": ["node", "bun"]
   },
   "include": ["src"],
   "exclude": ["src/**/*.spec.ts", "src/**/*.int-spec.ts"]

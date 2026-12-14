@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { captureLogger } from '../../test/support/capture-logger';
 import { LIMITS, RateLimiter, type RateLimitStore } from './rate-limit';

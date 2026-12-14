@@ -7,20 +7,27 @@ import type {
   PasswordResetConfirmRequest,
   PasswordResetPreviewResponse,
 } from '@app/types';
-import { apiError } from '../../http/api-error';
+import { Context, Effect, Layer } from 'effect';
+import { apiError, apiTry } from '../../http/api-error';
 import { normalizeEmail } from '../../http/email';
-import type { TenantDb } from '../../infra/database/tenant-db';
-import type { Logger } from '../../infra/logger/logger';
-import type { EmailSender } from '../../infra/queue/email-queue';
-import type { AccountRepository } from './account.repository';
+import {
+  AppConfigService,
+  EmailSenderService,
+  LoggerService,
+  PasswordHasherService,
+  TenantDbService,
+} from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import { originalError, type ServiceError } from '../../infra/effect';
+import { AccountRepository } from './account.repository';
 import { passwordResetEmail } from './one-time-link';
-import type {
+import {
   OneTimeTokenRepository,
-  UsableLink,
+  type UsableLink,
 } from './one-time-token.repository';
-import { assertStrongPassword, type PasswordHasher } from './password';
-import type { SessionRepository } from './session.repository';
-import { createSecretToken, hashSecretToken } from './tokens';
+import { assertStrongPassword } from './password';
+import { SessionRepository } from './session.repository';
+import { createSecretToken, hashSecretToken } from './secret-token';
 
 /** El mismo error si no existe, venció, ya se usó o la cuenta no sirve. */
 function invalidLink() {
@@ -35,108 +42,157 @@ function invalidLink() {
 const needsName = ({ purpose, hasPassword }: UsableLink) =>
   purpose === 'account_setup' && !hasPassword;
 
-export interface PasswordResetDependencies {
-  readonly db: TenantDb;
-  readonly accounts: AccountRepository;
-  readonly sessions: Pick<SessionRepository, 'revokeAll'>;
-  readonly tokens: OneTimeTokenRepository;
-  readonly hasher: PasswordHasher;
-  readonly emails: EmailSender;
-  readonly appUrl: string;
-  readonly logger: Logger;
-}
+export class PasswordResetService extends Context.Service<PasswordResetService>()(
+  '@app/api/PasswordResetService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* TenantDbService;
+      const hasher = yield* PasswordHasherService;
+      const emails = yield* EmailSenderService;
+      const { appUrl } = yield* AppConfigService;
+      const logger = yield* LoggerService;
+      const accounts = new AccountRepository();
+      const sessions = new SessionRepository();
+      const tokens = new OneTimeTokenRepository();
 
-export class PasswordResetService {
-  constructor(private readonly deps: PasswordResetDependencies) {}
-
-  /**
-   * Si la cuenta existe y está activa, deja sin efecto los enlaces anteriores y
-   * envía uno nuevo. Quien llama ya respondió, así que nunca rechaza: ni la
-   * respuesta ni su demora dicen si la cuenta existe.
-   */
-  async request(email: string, requestId: string): Promise<void> {
-    const { db, accounts, tokens, emails, appUrl, logger } = this.deps;
-    try {
-      const issued = await db.runGlobal(async (tx) => {
-        const found = await accounts.findByEmail(tx, normalizeEmail(email));
-        if (!found) return null;
-        // Con la cuenta bloqueada, dos pedidos no dejan dos enlaces vigentes.
-        const account = await accounts.lock(tx, found.id, 'update');
-        if (!account?.active) return null;
-        await tokens.invalidate(tx, account.id, 'password_reset');
-        const { token, hash } = createSecretToken();
-        const row = await tokens.insert(tx, account.id, 'password_reset', hash);
-        return { account, link: { ...row, token } };
+      const requireLink = Effect.fnUntraced(function* (
+        token: string,
+      ): Effect.fn.Return<UsableLink, ServiceError> {
+        const link = yield* db.runGlobalEffect((tx) =>
+          dbEffect(() => tokens.findUsable(tx, hashSecretToken(token))),
+        );
+        if (!link) return yield* invalidLink();
+        return link;
       });
-      if (!issued) return;
-      const delivery = await emails.send(
-        passwordResetEmail(appUrl, issued.account, issued.link),
-      );
-      logger.info(
-        { requestId, userId: issued.account.id, delivery },
-        'Password reset requested',
-      );
-    } catch (err) {
-      logger.error({ err, requestId }, 'Password reset request failed');
-    }
-  }
 
-  /** @throws {ApiError} 410 `RESET_LINK_INVALID`. */
-  async preview(token: string): Promise<PasswordResetPreviewResponse> {
-    const link = await this.require(token);
-    return {
-      purpose: link.purpose,
-      email: link.email,
-      nameRequired: needsName(link),
-      expiresAt: link.expiresAt.toISOString(),
-    };
-  }
-
-  /**
-   * Fija la clave, usa el enlace y revoca todas las sesiones de la persona, que
-   * vuelve a ingresar. Los demás enlaces de la cuenta dejan de servir.
-   *
-   * @throws {ApiError} 410 `RESET_LINK_INVALID`, 400 `WEAK_PASSWORD` o
-   * `VALIDATION_FAILED` si falta el nombre.
-   */
-  async confirm(
-    { token, password, name }: PasswordResetConfirmRequest,
-    requestId: string,
-  ): Promise<void> {
-    const { db, accounts, sessions, tokens, hasher, logger } = this.deps;
-    const link = await this.require(token);
-    const required = needsName(link);
-    if (required && !name) {
-      throw apiError(400, 'VALIDATION_FAILED', 'Revisa los datos enviados.', {
-        fields: [{ path: 'name', message: 'Es obligatorio.' }],
+      const sendLink = Effect.fnUntraced(function* (
+        email: string,
+        requestId: string,
+      ) {
+        const issued = yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            const found = yield* dbEffect(() =>
+              accounts.findByEmail(tx, normalizeEmail(email)),
+            );
+            if (!found) return null;
+            // Con la cuenta bloqueada, dos pedidos no dejan dos enlaces
+            // vigentes.
+            const account = yield* dbEffect(() =>
+              accounts.lock(tx, found.id, 'update'),
+            );
+            if (!account?.active) return null;
+            yield* dbEffect(() =>
+              tokens.invalidate(tx, account.id, 'password_reset'),
+            );
+            const { token, hash } = createSecretToken();
+            const row = yield* dbEffect(() =>
+              tokens.insert(tx, account.id, 'password_reset', hash),
+            );
+            return { account, link: { ...row, token } };
+          }),
+        );
+        if (!issued) return;
+        const delivery = yield* Effect.promise(() =>
+          emails.send(passwordResetEmail(appUrl, issued.account, issued.link)),
+        );
+        logger.info(
+          { requestId, userId: issued.account.id, delivery },
+          'Password reset requested',
+        );
       });
-    }
-    const finalName = required ? name! : link.name;
-    assertStrongPassword(password, { email: link.email, name: finalName });
-    // Fuera de la transacción: el hash tarda y no debe retener una conexión.
-    const passwordHash = await hasher.hash(password);
 
-    await db.runGlobal(async (tx) => {
-      // La cuenta primero, como en el cambio de clave; luego sus sesiones.
-      const account = await accounts.lock(tx, link.userId, 'update');
-      if (!account?.active || !(await tokens.consume(tx, link.id))) {
-        throw invalidLink();
-      }
-      await accounts.resetPassword(tx, link.userId, {
-        passwordHash,
-        name: finalName,
+      /**
+       * Si la cuenta existe y está activa, deja sin efecto los enlaces
+       * anteriores y envía uno nuevo. Quien llama ya respondió, así que nunca
+       * falla: ni la respuesta ni su demora dicen si la cuenta existe.
+       */
+      const request = (email: string, requestId: string): Effect.Effect<void> =>
+        sendLink(email, requestId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              logger.error(
+                { err: originalError(cause), requestId },
+                'Password reset request failed',
+              );
+            }),
+          ),
+        );
+
+      /** Falla con 410 `RESET_LINK_INVALID`. */
+      const preview = Effect.fn('PasswordResetService.preview')(function* (
+        token: string,
+      ): Effect.fn.Return<PasswordResetPreviewResponse, ServiceError> {
+        const link = yield* requireLink(token);
+        return {
+          purpose: link.purpose,
+          email: link.email,
+          nameRequired: needsName(link),
+          expiresAt: link.expiresAt.toISOString(),
+        };
       });
-      await tokens.invalidate(tx, link.userId);
-      await sessions.revokeAll(tx, link.userId, 'password_reset');
-    });
-    logger.info({ requestId, userId: link.userId }, 'Password reset');
-  }
 
-  private async require(token: string): Promise<UsableLink> {
-    const link = await this.deps.db.runGlobal((tx) =>
-      this.deps.tokens.findUsable(tx, hashSecretToken(token)),
-    );
-    if (!link) throw invalidLink();
-    return link;
-  }
+      /**
+       * Fija la clave, usa el enlace y revoca todas las sesiones de la persona,
+       * que vuelve a ingresar. Los demás enlaces de la cuenta dejan de servir.
+       * Falla con 410 `RESET_LINK_INVALID`, 400 `WEAK_PASSWORD` o
+       * `VALIDATION_FAILED` si falta el nombre.
+       */
+      const confirm = Effect.fn('PasswordResetService.confirm')(function* (
+        { token, password, name }: PasswordResetConfirmRequest,
+        requestId: string,
+      ): Effect.fn.Return<void, ServiceError> {
+        const link = yield* requireLink(token);
+        const required = needsName(link);
+        if (required && !name) {
+          return yield* apiError(
+            400,
+            'VALIDATION_FAILED',
+            'Revisa los datos enviados.',
+            { fields: [{ path: 'name', message: 'Es obligatorio.' }] },
+          );
+        }
+        const finalName = required ? name! : link.name;
+        yield* apiTry(() =>
+          assertStrongPassword(password, {
+            email: link.email,
+            name: finalName,
+          }),
+        );
+        // Fuera de la transacción: el hash tarda y no debe retener una
+        // conexión.
+        const passwordHash = yield* Effect.promise(() => hasher.hash(password));
+
+        yield* db.runGlobalEffect((tx) =>
+          Effect.gen(function* () {
+            // La cuenta primero, como en el cambio de clave; luego sus
+            // sesiones.
+            const account = yield* dbEffect(() =>
+              accounts.lock(tx, link.userId, 'update'),
+            );
+            if (
+              !account?.active ||
+              !(yield* dbEffect(() => tokens.consume(tx, link.id)))
+            ) {
+              return yield* invalidLink();
+            }
+            yield* dbEffect(() =>
+              accounts.resetPassword(tx, link.userId, {
+                passwordHash,
+                name: finalName,
+              }),
+            );
+            yield* dbEffect(() => tokens.invalidate(tx, link.userId));
+            yield* dbEffect(() =>
+              sessions.revokeAll(tx, link.userId, 'password_reset'),
+            );
+          }),
+        );
+        logger.info({ requestId, userId: link.userId }, 'Password reset');
+      });
+
+      return { request, preview, confirm };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

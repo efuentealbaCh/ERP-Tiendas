@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * PIN y cambio de cajero (diseño de la fase 1, secciones 7.4 y 9.3, decisiones
  * D5 y D6), por HTTP contra PostgreSQL y Valkey reales.
@@ -13,6 +14,14 @@ import { PinRepository } from './pin.repository';
 const PIN = '2580';
 const OWNER_PIN = '8642';
 const WRONG = '1379';
+
+const UUID_PATTERN =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
+
+/** Quita UUIDs y marcas de tiempo para que un PIN corto no coincida por azar. */
+const withoutIdsAndTimes = (text: string) =>
+  text.replace(UUID_PATTERN, '<uuid>').replace(ISO_TIME_PATTERN, '<time>');
 
 let api: BusinessApi;
 let A: TestBusiness;
@@ -237,7 +246,9 @@ describe('PUT …/stores/:storeId/pin', () => {
         },
       }),
     ]);
-    const written = JSON.stringify(audit) + api.log.output();
+    const written = withoutIdsAndTimes(
+      JSON.stringify(audit) + api.log.output(),
+    );
     expect(written).not.toContain('482916');
     expect(written).not.toContain('argon2');
     expect(written).not.toContain(PASSWORD);
@@ -294,7 +305,8 @@ describe('PUT …/stores/:storeId/pin', () => {
       async () => {
         await lockBusiness(business.id)();
         await api.sql(
-          `UPDATE users SET password_hash = 'changed' WHERE id = $1`,
+          `UPDATE accounts SET password = 'changed'
+           WHERE user_id = $1 AND provider_id = 'credential'`,
           [business.owner.id],
         );
       },
@@ -645,8 +657,11 @@ describe('POST …/stores/:storeId/cashier', () => {
         after: { locked: true },
       }),
     ]);
-    const written = JSON.stringify(audit) + api.log.output();
+    const written = withoutIdsAndTimes(
+      JSON.stringify(audit) + api.log.output(),
+    );
     expect(written).not.toContain(OWNER_PIN);
+    expect(written).not.toContain(WRONG);
     expect(written).not.toContain('argon2');
     // El bloqueo es de esa persona: las demás siguen entrando.
     expect((await enter(maria.membershipId)).status).toBe(200);
@@ -780,11 +795,11 @@ describe('a cashier that stopped being valid', () => {
 
     const list = await device.get(cashiers(business, business.storeId));
     const back = await enter(business.owner.membershipId, OWNER_PIN);
-    const out = await device.request('POST', '/auth/logout');
+    const out = await device.request('POST', '/auth/sign-out');
 
     expect(list.body).toMatchObject({ code: 'STORE_INACTIVE' });
     expect(back.body).toMatchObject({ code: 'STORE_INACTIVE' });
-    expect(out.status).toBe(204);
+    expect(out.status).toBe(200);
   });
 
   it('stays out after being deactivated, even if reactivated', async () => {

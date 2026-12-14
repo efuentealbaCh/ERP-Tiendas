@@ -1,3 +1,11 @@
+import {
+  describe,
+  expect,
+  it,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import { captureLogger } from '../../test/support/capture-logger';
 import {
@@ -519,7 +527,9 @@ describe('request limits', () => {
     access.identity = identity();
     await call(`${STORE_URL}/${suffix}`, { method, headers: sameOrigin });
 
-    expect(access.attempts.map((a) => [a.by, a.failClosed])).toEqual([
+    expect(
+      access.attempts.map((a): [string, boolean] => [a.by, a.failClosed]),
+    ).toEqual([
       ['ip', true],
       [by, true],
     ]);

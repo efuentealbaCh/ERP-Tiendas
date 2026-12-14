@@ -4,7 +4,7 @@
  * de ese negocio.
  */
 import { apiError } from '../../http/api-error';
-import { hashSecretToken } from '../auth/tokens';
+import { hashSecretToken } from '../auth/secret-token';
 
 const TOKEN =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;

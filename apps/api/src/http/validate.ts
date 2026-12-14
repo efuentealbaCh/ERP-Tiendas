@@ -1,8 +1,7 @@
-/** Validación de los cuerpos con los DTO de `class-validator`. */
+/** Validación de cuerpos y consultas con los esquemas Zod compartidos. */
 import type { ValidationFailedDetails } from '@app/types';
-import { plainToInstance } from 'class-transformer';
-import { validateSync, type ValidationError } from 'class-validator';
-import { apiError } from './api-error';
+import type { z } from 'zod';
+import { apiError, apiTry } from './api-error';
 
 type Field = ValidationFailedDetails['fields'][number];
 
@@ -15,38 +14,50 @@ function invalid(fields: Field[]) {
   } satisfies ValidationFailedDetails);
 }
 
-/** Un problema por campo. Nunca incluye el valor enviado. */
-function toField(error: ValidationError): Field {
-  const constraints = error.constraints ?? {};
-  return {
-    path: error.property.slice(0, MAX_PATH),
-    // Este mensaje lo pone la librería, en inglés.
-    message: constraints.whitelistValidation
-      ? 'Este campo no se admite.'
-      : (Object.values(constraints)[0] ?? 'El valor no es válido.'),
+/** Convierte incidencias de Zod en un problema por campo sin repetir valores. */
+function toFields(issues: readonly z.core.$ZodIssue[]): Field[] {
+  const seen = new Set<string>();
+  const fields: Field[] = [];
+  const push = (path: string, message: string) => {
+    const trimmed = path.slice(0, MAX_PATH);
+    if (seen.has(trimmed)) return;
+    seen.add(trimmed);
+    fields.push({ path: trimmed, message });
   };
+
+  for (const issue of issues) {
+    if (issue.code === 'unrecognized_keys') {
+      const prefix = issue.path.map(String).join('.');
+      for (const key of issue.keys) {
+        const path = prefix ? `${prefix}.${key}` : key;
+        push(path, 'Este campo no se admite.');
+      }
+      continue;
+    }
+    const path = issue.path.map(String).join('.');
+    push(path, issue.message || 'El valor no es válido.');
+  }
+
+  return fields;
 }
 
 /**
- * Convierte el cuerpo en el DTO. Rechaza los campos que el DTO no declara. Los
- * mensajes en español van en cada decorador.
+ * Valida y limpia el cuerpo o consulta con un esquema Zod. Rechaza campos no
+ * declarados (esquemas `z.strictObject`).
  *
  * @throws {ApiError} 400 `VALIDATION_FAILED`.
  */
-export function parseBody<T extends object>(
-  dto: new () => T,
-  body: unknown,
-): T {
+export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw invalid([{ path: '', message: 'Envía un objeto JSON.' }]);
   }
-  const instance = plainToInstance(dto, body);
-  const errors = validateSync(instance, {
-    whitelist: true,
-    forbidNonWhitelisted: true,
-    // Con esto el primer decorador que falla (el de abajo) da el mensaje.
-    stopAtFirstError: true,
-  });
-  if (errors.length > 0) throw invalid(errors.map(toField));
-  return instance;
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    throw invalid(toFields(result.error.issues));
+  }
+  return result.data;
 }
+
+/** `parseBody` para un controlador con Effect: el rechazo es un error tipado. */
+export const parseBodyEffect = <T>(schema: z.ZodType<T>, body: unknown) =>
+  apiTry(() => parseBody(schema, body));

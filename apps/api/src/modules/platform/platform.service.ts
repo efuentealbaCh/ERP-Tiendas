@@ -15,18 +15,22 @@ import {
   type PlatformBusinessQuery,
 } from '@app/types';
 import { normalizeRut } from '@app/utils';
+import { Context, Effect, Layer } from 'effect';
 import { apiError } from '../../http/api-error';
-import type { PlatformDb, Tx } from '../../infra/database/tenant-db';
-import { decodeAuditCursor, encodeAuditCursor } from '../audit/audit-cursor';
-import type { AuditEntry, AuditService } from '../audit/audit.service';
-import type { BusinessRepository } from '../businesses/business.repository';
+import { PlatformDbService } from '../../infra/context';
+import { dbEffect } from '../../infra/database/errors';
+import type { Tx } from '../../infra/database/tenant-db';
+import type { ServiceError } from '../../infra/effect';
+import { cursorPosition, encodeAuditCursor } from '../audit/audit-cursor';
+import { AuditService, type AuditEntry } from '../audit/audit.service';
+import { BusinessRepository } from '../businesses/business.repository';
 import { businessNotFound } from '../businesses/errors';
-import type { InvitationRepository } from '../members/invitation.repository';
-import type { InvitationIssuer } from '../members/invitation-issuer';
-import type { MembershipsService } from '../members/memberships.service';
-import type {
-  PlatformBusiness,
+import { InvitationRepository } from '../members/invitation.repository';
+import { InvitationIssuer } from '../members/invitation-issuer';
+import { MembershipRepository } from '../members/membership.repository';
+import {
   PlatformBusinessRepository,
+  type PlatformBusiness,
 } from './platform-business.repository';
 
 /** Así ve el negocio a quien lo administra desde la plataforma. */
@@ -34,26 +38,14 @@ export const PLATFORM_NAME = 'Plataforma';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** @throws {ApiError} 404 `BUSINESS_NOT_FOUND` si no tiene forma de id. */
-function parseBusinessId(value: string): string {
+/** Falla con 404 `BUSINESS_NOT_FOUND` si no tiene forma de id. */
+function parseBusinessId(value: string) {
   const id = value.toLowerCase();
-  if (!UUID.test(id)) throw businessNotFound();
-  return id;
+  return UUID.test(id) ? Effect.succeed(id) : Effect.fail(businessNotFound());
 }
 
 export function platformActor(operatorId: string | null): AuditEntry['actor'] {
   return { kind: 'platform', userId: operatorId, name: PLATFORM_NAME };
-}
-
-function positionOf(cursor: string | undefined) {
-  if (cursor === undefined) return null;
-  const position = decodeAuditCursor(cursor);
-  if (!position) {
-    throw apiError(400, 'VALIDATION_FAILED', 'Revisa los datos enviados.', {
-      fields: [{ path: 'cursor', message: 'No es un cursor válido.' }],
-    });
-  }
-  return position;
 }
 
 const STATUS_CHANGES = {
@@ -68,252 +60,284 @@ const STATUS_CHANGES = {
   { from: BusinessStatus; to: BusinessStatus; action: string }
 >;
 
-export interface PlatformDependencies {
-  readonly db: PlatformDb;
-  readonly businesses: PlatformBusinessRepository;
-  readonly businessRows: Pick<BusinessRepository, 'lock'>;
-  readonly invitations: InvitationRepository;
-  readonly issuer: InvitationIssuer;
-  readonly memberships: Pick<MembershipsService, 'activeOwners'>;
-  readonly audit: Pick<AuditService, 'record'>;
-}
+export class PlatformService extends Context.Service<PlatformService>()(
+  '@app/api/PlatformService',
+  {
+    make: Effect.gen(function* () {
+      const db = yield* PlatformDbService;
+      const issuer = yield* InvitationIssuer;
+      const audit = yield* AuditService;
+      const businesses = new PlatformBusinessRepository();
+      const businessRows = new BusinessRepository();
+      const invitations = new InvitationRepository();
+      const memberships = new MembershipRepository();
 
-export class PlatformService {
-  constructor(private readonly deps: PlatformDependencies) {}
+      /** Agrega a cada negocio la situación de su dueño, con dos consultas. */
+      const describe = Effect.fnUntraced(function* (
+        tx: Tx,
+        rows: readonly PlatformBusiness[],
+      ): Effect.fn.Return<PlatformBusinessDto[], ServiceError> {
+        const ids = rows.map(({ id }) => id);
+        const owners = yield* dbEffect(() =>
+          memberships.listActiveOwners(tx, ids),
+        );
+        const open = yield* dbEffect(() =>
+          invitations.listOpenOwnerInvitations(tx, ids),
+        );
 
-  /** @throws {ApiError} 400 `VALIDATION_FAILED` si el cursor no es válido. */
-  async list(query: PlatformBusinessQuery): Promise<Page<PlatformBusinessDto>> {
-    const { cursor, limit = PAGE_LIMIT_DEFAULT, status, q } = query;
-    const after = positionOf(cursor);
-    return this.deps.db.run(async (tx) => {
-      const rows = await this.deps.businesses.list(tx, {
-        status,
-        q,
-        after,
-        // Una de más dice si hay otra página.
-        limit: limit + 1,
+        return rows.map(({ id, name, rut, status, createdAt }) => {
+          const active = owners.find((owner) => owner.businessId === id);
+          const invitation = open.find((item) => item.businessId === id);
+          let owner: PlatformBusinessDto['owner'] = {
+            state: 'none',
+            email: null,
+            name: null,
+          };
+          if (active) {
+            owner = { state: 'active', email: active.email, name: active.name };
+          } else if (invitation) {
+            owner = {
+              state: invitation.expired ? 'invitation_expired' : 'invited',
+              email: invitation.email,
+              name: null,
+            };
+          }
+          return {
+            id,
+            name,
+            rut,
+            status,
+            createdAt: createdAt.toISOString(),
+            owner,
+          };
+        });
       });
-      const page = rows.slice(0, limit);
-      const last = page.at(-1);
-      return {
-        items: await this.describe(tx, page),
-        nextCursor:
-          rows.length > limit && last
-            ? encodeAuditCursor({ at: last.cursorAt, id: last.id })
-            : null,
-      };
-    });
-  }
 
-  /** @throws {ApiError} 404 `BUSINESS_NOT_FOUND`. */
-  async get(businessId: string): Promise<PlatformBusinessDto> {
-    const id = parseBusinessId(businessId);
-    return this.deps.db.run((tx) => this.requireDto(tx, id));
-  }
-
-  /**
-   * Crea el negocio, sin locales ni módulos, y la invitación de su dueño. El
-   * correo se encola después del `COMMIT`.
-   *
-   * @param operatorId Quien lo crea: queda como autor de la invitación.
-   * @throws {ApiError} 400 `INVALID_RUT`.
-   */
-  async createBusiness(
-    operatorId: string,
-    { name, rut, ownerEmail }: CreateBusinessRequest,
-    requestId: string | null,
-  ): Promise<CreateBusinessResponse> {
-    const { db, businesses, issuer, audit } = this.deps;
-    const normalized = rut ? normalizeRut(rut) : null;
-    if (rut && !normalized) {
-      throw apiError(400, 'INVALID_RUT', 'El RUT no es válido.');
-    }
-    const actor = platformActor(operatorId);
-
-    const created = await db.run(async (tx) => {
-      const business = await businesses.insert(tx, {
-        name,
-        rut: normalized,
-        createdByUserId: operatorId,
+      const requireDto = Effect.fnUntraced(function* (
+        tx: Tx,
+        businessId: string,
+      ): Effect.fn.Return<PlatformBusinessDto, ServiceError> {
+        const business = yield* dbEffect(() => businesses.find(tx, businessId));
+        if (!business) return yield* businessNotFound();
+        const [dto] = yield* describe(tx, [business]);
+        return dto!;
       });
-      await audit.record(tx, {
-        businessId: business.id,
-        actor,
-        action: 'business.created',
-        entity: 'business',
-        entityId: business.id,
-        after: { ...business },
-        requestId,
+
+      /** Falla con 400 `VALIDATION_FAILED` si el cursor no es válido. */
+      const list = Effect.fn('PlatformService.list')(function* (
+        query: PlatformBusinessQuery,
+      ): Effect.fn.Return<Page<PlatformBusinessDto>, ServiceError> {
+        const { cursor, limit = PAGE_LIMIT_DEFAULT, status, q } = query;
+        const after = yield* cursorPosition(cursor);
+        return yield* db.runEffect((tx) =>
+          Effect.gen(function* () {
+            const rows = yield* dbEffect(() =>
+              businesses.list(tx, {
+                status,
+                q,
+                after,
+                // Una de más dice si hay otra página.
+                limit: limit + 1,
+              }),
+            );
+            const page = rows.slice(0, limit);
+            const last = page.at(-1);
+            return {
+              items: yield* describe(tx, page),
+              nextCursor:
+                rows.length > limit && last
+                  ? encodeAuditCursor({ at: last.cursorAt, id: last.id })
+                  : null,
+            };
+          }),
+        );
       });
-      const issued = await issuer.create(
-        tx,
-        { businessId: business.id, actor, requestId },
-        {
-          email: ownerEmail,
-          roles: ['owner'],
-          storeIds: [],
-          invitedByUserId: operatorId,
-          invitedByName: PLATFORM_NAME,
+
+      /** Falla con 404 `BUSINESS_NOT_FOUND`. */
+      const get = Effect.fn('PlatformService.get')(function* (
+        businessId: string,
+      ): Effect.fn.Return<PlatformBusinessDto, ServiceError> {
+        const id = yield* parseBusinessId(businessId);
+        return yield* db.runEffect((tx) => requireDto(tx, id));
+      });
+
+      /**
+       * Crea el negocio, sin locales ni módulos, y la invitación de su dueño. El
+       * correo se encola después del `COMMIT`. Falla con 400 `INVALID_RUT`.
+       *
+       * @param operatorId Quien lo crea: queda como autor de la invitación.
+       */
+      const createBusiness = Effect.fn('PlatformService.createBusiness')(
+        function* (
+          operatorId: string,
+          { name, rut, ownerEmail }: CreateBusinessRequest,
+          requestId: string | null,
+        ): Effect.fn.Return<CreateBusinessResponse, ServiceError> {
+          const normalized = rut ? normalizeRut(rut) : null;
+          if (rut && !normalized) {
+            return yield* apiError(400, 'INVALID_RUT', 'El RUT no es válido.');
+          }
+          const actor = platformActor(operatorId);
+
+          const created = yield* db.runEffect((tx) =>
+            Effect.gen(function* () {
+              const business = yield* dbEffect(() =>
+                businesses.insert(tx, {
+                  name,
+                  rut: normalized,
+                  createdByUserId: operatorId,
+                }),
+              );
+              yield* audit.record(tx, {
+                businessId: business.id,
+                actor,
+                action: 'business.created',
+                entity: 'business',
+                entityId: business.id,
+                after: { ...business },
+                requestId,
+              });
+              const issued = yield* issuer.create(
+                tx,
+                { businessId: business.id, actor, requestId },
+                {
+                  email: ownerEmail,
+                  roles: ['owner'],
+                  storeIds: [],
+                  invitedByUserId: operatorId,
+                  invitedByName: PLATFORM_NAME,
+                },
+              );
+              return {
+                issued,
+                business: yield* requireDto(tx, business.id),
+              };
+            }),
+          );
+          const delivery = yield* issuer.deliver(
+            created.issued,
+            created.business,
+            PLATFORM_NAME,
+          );
+          return { business: created.business, delivery };
         },
       );
-      return { issued, business: await this.requireDto(tx, business.id) };
-    });
-    const delivery = await issuer.deliver(
-      created.issued,
-      created.business,
-      PLATFORM_NAME,
-    );
-    return { business: created.business, delivery };
-  }
 
-  /**
-   * Suspender deja el negocio en solo lectura y exige un motivo.
-   *
-   * @throws {ApiError} 400 `REASON_REQUIRED`, 404 `BUSINESS_NOT_FOUND` o 409
-   * `INVALID_TRANSITION`.
-   */
-  async changeStatus(
-    operatorId: string,
-    businessId: string,
-    change: keyof typeof STATUS_CHANGES,
-    reason: string | undefined,
-    requestId: string,
-  ): Promise<PlatformBusinessDto> {
-    if (change === 'suspend' && !reason) {
-      throw apiError(400, 'REASON_REQUIRED', 'Indica el motivo.');
-    }
-    const id = parseBusinessId(businessId);
-    const { db, businesses, audit } = this.deps;
-    const { from, to, action } = STATUS_CHANGES[change];
+      /**
+       * Suspender deja el negocio en solo lectura y exige un motivo. Falla con
+       * 400 `REASON_REQUIRED`, 404 `BUSINESS_NOT_FOUND` o 409
+       * `INVALID_TRANSITION`.
+       */
+      const changeStatus = Effect.fn('PlatformService.changeStatus')(function* (
+        operatorId: string,
+        businessId: string,
+        change: keyof typeof STATUS_CHANGES,
+        reason: string | undefined,
+        requestId: string,
+      ): Effect.fn.Return<PlatformBusinessDto, ServiceError> {
+        if (change === 'suspend' && !reason) {
+          return yield* apiError(400, 'REASON_REQUIRED', 'Indica el motivo.');
+        }
+        const id = yield* parseBusinessId(businessId);
+        const { from, to, action } = STATUS_CHANGES[change];
 
-    return db.run(async (tx) => {
-      if (!(await businesses.changeStatus(tx, id, from, to))) {
-        if (!(await businesses.find(tx, id))) throw businessNotFound();
-        throw apiError(
-          409,
-          'INVALID_TRANSITION',
-          change === 'suspend'
-            ? 'El negocio ya está suspendido.'
-            : 'El negocio ya está activo.',
+        return yield* db.runEffect((tx) =>
+          Effect.gen(function* () {
+            const moved = yield* dbEffect(() =>
+              businesses.changeStatus(tx, id, from, to),
+            );
+            if (!moved) {
+              if (!(yield* dbEffect(() => businesses.find(tx, id)))) {
+                return yield* businessNotFound();
+              }
+              return yield* apiError(
+                409,
+                'INVALID_TRANSITION',
+                change === 'suspend'
+                  ? 'El negocio ya está suspendido.'
+                  : 'El negocio ya está activo.',
+              );
+            }
+            yield* audit.record(tx, {
+              businessId: id,
+              actor: platformActor(operatorId),
+              action,
+              entity: 'business',
+              entityId: id,
+              before: { status: from },
+              after: { status: to },
+              reason: reason || null,
+              requestId,
+            });
+            return yield* requireDto(tx, id);
+          }),
         );
-      }
-      await audit.record(tx, {
-        businessId: id,
-        actor: platformActor(operatorId),
-        action,
-        entity: 'business',
-        entityId: id,
-        before: { status: from },
-        after: { status: to },
-        reason: reason || null,
-        requestId,
       });
-      return this.requireDto(tx, id);
-    });
-  }
 
-  /**
-   * Invita a un dueño. Si ya hay una invitación de dueño abierta para ese correo,
-   * la reenvía con un token nuevo.
-   *
-   * @throws {ApiError} 404 `BUSINESS_NOT_FOUND` o 409 `ALREADY_MEMBER` (ya es
-   * dueño activo) o `INVITATION_PENDING` sin su id: hay una invitación abierta de
-   * otro rol, que la plataforma no puede ver.
-   */
-  async inviteOwner(
-    operatorId: string,
-    businessId: string,
-    email: string,
-    requestId: string,
-  ): Promise<InviteOwnerResponse> {
-    const id = parseBusinessId(businessId);
-    const { db, businesses, businessRows, invitations, issuer, memberships } =
-      this.deps;
-    const actor = platformActor(operatorId);
+      /**
+       * Invita a un dueño. Si ya hay una invitación de dueño abierta para ese
+       * correo, la reenvía con un token nuevo. Falla con 404
+       * `BUSINESS_NOT_FOUND` o 409 `ALREADY_MEMBER` (ya es dueño activo) o
+       * `INVITATION_PENDING` sin su id: hay una invitación abierta de otro rol,
+       * que la plataforma no puede ver.
+       */
+      const inviteOwner = Effect.fn('PlatformService.inviteOwner')(function* (
+        operatorId: string,
+        businessId: string,
+        email: string,
+        requestId: string,
+      ): Effect.fn.Return<InviteOwnerResponse, ServiceError> {
+        const id = yield* parseBusinessId(businessId);
+        const actor = platformActor(operatorId);
 
-    const sent = await db.run(async (tx) => {
-      // La misma fila que bloquean las escrituras del negocio.
-      await businessRows.lock(tx, id);
-      const business = await businesses.find(tx, id);
-      if (!business) throw businessNotFound();
-      const owners = await memberships.activeOwners(tx, [id]);
-      if (owners.some((owner) => owner.email === email)) {
-        throw apiError(
-          409,
-          'ALREADY_MEMBER',
-          'Esa persona ya es dueña del negocio.',
+        const sent = yield* db.runEffect((tx) =>
+          Effect.gen(function* () {
+            // La misma fila que bloquean las escrituras del negocio.
+            yield* dbEffect(() => businessRows.lock(tx, id));
+            const business = yield* dbEffect(() => businesses.find(tx, id));
+            if (!business) return yield* businessNotFound();
+            const owners = yield* dbEffect(() =>
+              memberships.listActiveOwners(tx, [id]),
+            );
+            if (owners.some((owner) => owner.email === email)) {
+              return yield* apiError(
+                409,
+                'ALREADY_MEMBER',
+                'Esa persona ya es dueña del negocio.',
+              );
+            }
+            const issue = { businessId: id, actor, requestId };
+            const open = yield* dbEffect(() =>
+              invitations.findOpenByEmail(tx, id, email),
+            );
+            const issued = open
+              ? yield* issuer.resend(tx, issue, open)
+              : yield* issuer.create(tx, issue, {
+                  email,
+                  roles: ['owner'],
+                  storeIds: [],
+                  invitedByUserId: operatorId,
+                  invitedByName: PLATFORM_NAME,
+                });
+            return { issued, business };
+          }),
         );
-      }
-      const issue = { businessId: id, actor, requestId };
-      const open = await invitations.findOpenByEmail(tx, id, email);
-      const issued = open
-        ? await issuer.resend(tx, issue, open)
-        : await issuer.create(tx, issue, {
-            email,
-            roles: ['owner'],
-            storeIds: [],
-            invitedByUserId: operatorId,
-            invitedByName: PLATFORM_NAME,
-          });
-      return { issued, business };
-    });
-    const delivery = await issuer.deliver(
-      sent.issued,
-      sent.business,
-      PLATFORM_NAME,
-    );
-    const { invitation } = sent.issued;
-    return {
-      invitationId: invitation.id,
-      expiresAt: invitation.expiresAt.toISOString(),
-      delivery,
-    };
-  }
-
-  private async requireDto(
-    tx: Tx,
-    businessId: string,
-  ): Promise<PlatformBusinessDto> {
-    const business = await this.deps.businesses.find(tx, businessId);
-    if (!business) throw businessNotFound();
-    const [dto] = await this.describe(tx, [business]);
-    return dto!;
-  }
-
-  /** Agrega a cada negocio la situación de su dueño, con dos consultas. */
-  private async describe(
-    tx: Tx,
-    rows: readonly PlatformBusiness[],
-  ): Promise<PlatformBusinessDto[]> {
-    const ids = rows.map(({ id }) => id);
-    const owners = await this.deps.memberships.activeOwners(tx, ids);
-    const open = await this.deps.invitations.listOpenOwnerInvitations(tx, ids);
-
-    return rows.map(({ id, name, rut, status, createdAt }) => {
-      const active = owners.find((owner) => owner.businessId === id);
-      const invitation = open.find((item) => item.businessId === id);
-      let owner: PlatformBusinessDto['owner'] = {
-        state: 'none',
-        email: null,
-        name: null,
-      };
-      if (active) {
-        owner = { state: 'active', email: active.email, name: active.name };
-      } else if (invitation) {
-        owner = {
-          state: invitation.expired ? 'invitation_expired' : 'invited',
-          email: invitation.email,
-          name: null,
+        const delivery = yield* issuer.deliver(
+          sent.issued,
+          sent.business,
+          PLATFORM_NAME,
+        );
+        const { invitation } = sent.issued;
+        return {
+          invitationId: invitation.id,
+          expiresAt: invitation.expiresAt.toISOString(),
+          delivery,
         };
-      }
-      return {
-        id,
-        name,
-        rut,
-        status,
-        createdAt: createdAt.toISOString(),
-        owner,
-      };
-    });
-  }
+      });
+
+      return { list, get, createBusiness, changeStatus, inviteOwner };
+    }),
+  },
+) {
+  static readonly layer = Layer.effect(this, this.make);
 }

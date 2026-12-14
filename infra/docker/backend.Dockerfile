@@ -3,34 +3,32 @@
 #   docker build -f infra/docker/backend.Dockerfile --build-arg APP=api .
 # APP is the folder under apps/ and the name of the @app/<APP> package.
 
-FROM node:24.22.3-alpine AS base
-# Same version as `packageManager` in package.json.
-RUN npm install --global pnpm@12.9.1
+FROM oven/bun:1.4.5-alpine AS base
 WORKDIR /repo
 
-# Downloads every locked dependency into the store. This layer is only rebuilt
-# when the lockfile or the workspace settings change.
-FROM base AS fetch
-COPY pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm fetch
-
-FROM fetch AS build
+FROM base AS build
 ARG APP
 RUN test -n "$APP" || { echo 'Build argument APP is required (api or workers)' >&2; exit 1; }
-COPY package.json tsconfig.base.json tsconfig.package.json ./
+COPY package.json bun.lock bunfig.toml tsconfig.base.json tsconfig.package.json ./
 COPY packages ./packages
 COPY apps/${APP} ./apps/${APP}
-RUN pnpm install --offline --frozen-lockfile --filter "@app/${APP}..."
-# The trailing dots build the shared packages before the app.
-RUN pnpm --filter "@app/${APP}..." run build
-# Production dependencies plus the files listed in each package's "files".
-RUN pnpm --filter "@app/${APP}" deploy --prod /out
+RUN bun install --frozen-lockfile
+RUN bun run build:packages && bun run --filter "@app/${APP}" build
+RUN rm -rf node_modules apps/${APP}/node_modules packages/*/node_modules \
+ && bun install --frozen-lockfile --production
 
-FROM node:24.22.3-alpine AS runtime
+FROM oven/bun:1.4.5-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-# Owned by root, so read-only for the process, which runs as `node`.
-COPY --from=build /out ./
-USER node
-# Without pnpm or a shell in between, Node receives SIGTERM.
-CMD ["node", "--enable-source-maps", "dist/main.js"]
+ARG APP
+COPY --from=build /repo/package.json ./package.json
+COPY --from=build /repo/bunfig.toml ./bunfig.toml
+COPY --from=build /repo/node_modules ./node_modules
+COPY --from=build /repo/packages ./packages
+COPY --from=build /repo/apps/${APP}/package.json ./apps/${APP}/package.json
+COPY --from=build /repo/apps/${APP}/node_modules ./apps/${APP}/node_modules
+COPY --from=build /repo/apps/${APP}/dist ./apps/${APP}/dist
+WORKDIR /app/apps/${APP}
+USER bun
+# Without a shell in between, Bun receives SIGTERM directly.
+CMD ["bun", "--no-env-file", "dist/main.js"]

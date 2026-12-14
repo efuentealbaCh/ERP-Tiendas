@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Los locales (diseño de la fase 1, secciones 7.6 y 9.3, decisión D8), por HTTP
  * contra PostgreSQL y Valkey reales. Los dos negocios usan los mismos nombres.

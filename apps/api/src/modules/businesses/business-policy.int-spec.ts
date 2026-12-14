@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 /**
  * Requisitos de la política `business` que ninguna ruta de la fase usa todavía
  * (módulo apagado, local inactivo al escribir y exigir la cuenta). Se prueban
@@ -83,7 +84,7 @@ beforeAll(async () => {
   pool = createPostgresPool(api.postgres.url('erp_app'), logger);
   valkey = createValkeyClient(api.valkey.url(), logger);
   const { access } = createServices({
-    env: { APP_URL, JWT_ACCESS_SECRET: JWT_SECRET },
+    env: { APP_URL, BETTER_AUTH_SECRET: JWT_SECRET },
     postgres: pool,
     tenantDb: new TenantDb(pool),
     platformDb: new PlatformDb(pool),

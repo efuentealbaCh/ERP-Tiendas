@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeAll, afterAll } from 'bun:test';
 import {
   checkHealth,
   closeServer,
@@ -72,7 +73,7 @@ describe('health server', () => {
   it('rejects when the port is taken', async () => {
     const other = createHealthServer(healthy);
     await expect(listen(other, Number(new URL(base).port))).rejects.toThrow(
-      /EADDRINUSE/,
+      /EADDRINUSE|port .* in use/,
     );
   });
 });

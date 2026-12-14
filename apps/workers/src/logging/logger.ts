@@ -1,3 +1,4 @@
+import { Context } from 'effect';
 import { isNativeError } from 'node:util/types';
 import {
   pino,
@@ -42,3 +43,7 @@ export function createLogger(destination?: DestinationStream): Logger {
     destination,
   );
 }
+
+export class LoggerService extends Context.Service<LoggerService, Logger>()(
+  '@app/workers/Logger',
+) {}
