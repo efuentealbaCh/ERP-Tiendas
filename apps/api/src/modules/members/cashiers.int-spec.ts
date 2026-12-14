@@ -15,6 +15,14 @@ const PIN = '2580';
 const OWNER_PIN = '8642';
 const WRONG = '1379';
 
+const UUID_PATTERN =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
+
+/** Quita UUIDs y marcas de tiempo para que un PIN corto no coincida por azar. */
+const withoutIdsAndTimes = (text: string) =>
+  text.replace(UUID_PATTERN, '<uuid>').replace(ISO_TIME_PATTERN, '<time>');
+
 let api: BusinessApi;
 let A: TestBusiness;
 let B: TestBusiness;
@@ -238,7 +246,9 @@ describe('PUT …/stores/:storeId/pin', () => {
         },
       }),
     ]);
-    const written = JSON.stringify(audit) + api.log.output();
+    const written = withoutIdsAndTimes(
+      JSON.stringify(audit) + api.log.output(),
+    );
     expect(written).not.toContain('482916');
     expect(written).not.toContain('argon2');
     expect(written).not.toContain(PASSWORD);
@@ -647,8 +657,11 @@ describe('POST …/stores/:storeId/cashier', () => {
         after: { locked: true },
       }),
     ]);
-    const written = JSON.stringify(audit) + api.log.output();
+    const written = withoutIdsAndTimes(
+      JSON.stringify(audit) + api.log.output(),
+    );
     expect(written).not.toContain(OWNER_PIN);
+    expect(written).not.toContain(WRONG);
     expect(written).not.toContain('argon2');
     // El bloqueo es de esa persona: las demás siguen entrando.
     expect((await enter(maria.membershipId)).status).toBe(200);
