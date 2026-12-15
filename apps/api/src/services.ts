@@ -23,6 +23,7 @@ import { runDomain } from './infra/effect';
 import type { Logger } from './infra/logger/logger';
 import type { EmailSender } from './infra/queue/email-queue';
 import { MediaStorage } from './infra/storage/media-storage';
+import { mediaUrlOf } from './infra/storage/media-urls';
 import {
   SESSION_CLEANUP_JOB,
   type ScheduleHandlers,
@@ -106,7 +107,10 @@ function infraLayer({
     Layer.succeed(EmailSenderService, emails),
     Layer.succeed(MediaStorage, media),
     Layer.succeed(LoggerService, logger),
-    Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
+    Layer.succeed(AppConfigService, {
+      appUrl: env.APP_URL,
+      mediaUrl: mediaUrlOf(env),
+    }),
     Layer.succeed(PasswordHasherService, hasher),
     Layer.sync(BetterAuthService, () =>
       createBetterAuth({ env, pool: postgres, hasher, logger }),
