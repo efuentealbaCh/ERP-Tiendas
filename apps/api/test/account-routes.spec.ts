@@ -18,13 +18,22 @@ const routes = registeredRoutes().filter(
 const changes = routes.filter((route) => route.method !== 'get');
 
 describe('business routes and the account', () => {
-  it('leaves an active cashier a single change: switching cashier', () => {
+  // Además de cambiar de cajero, las escrituras del catálogo (D4): se nombran
+  // una por una, así una ruta nueva que escriba sigue cerrada por defecto.
+  it('leaves an active cashier only switching cashier and the catalog writes', () => {
     const open = changes
       .filter((route) => !route.policy.business.account)
-      .map(routeKey);
+      .map(routeKey)
+      .sort();
 
     expect(open).toEqual([
+      'DELETE /businesses/:businessId/stores/:storeId/catalog/items/:itemId/price',
+      'PATCH /businesses/:businessId/catalog/categories/:categoryId',
+      'PATCH /businesses/:businessId/catalog/items/:itemId',
+      'POST /businesses/:businessId/catalog/categories',
+      'POST /businesses/:businessId/catalog/items',
       'POST /businesses/:businessId/stores/:storeId/cashier',
+      'PUT /businesses/:businessId/stores/:storeId/catalog/items/:itemId/price',
     ]);
   });
 

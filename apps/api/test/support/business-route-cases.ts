@@ -15,6 +15,10 @@ export interface Ids {
   readonly membershipId: string;
   /** Una invitación pendiente. */
   readonly invitationId: string;
+  /** Una categoría activa. */
+  readonly categoryId: string;
+  /** Un producto de esa categoría con `SHARED_BARCODE`. */
+  readonly itemId: string;
 }
 
 /**
@@ -25,6 +29,8 @@ export const FOREIGN_PARAMS: Readonly<Record<keyof Ids, string>> = {
   storeId: 'STORE_NOT_FOUND',
   membershipId: 'MEMBER_NOT_FOUND',
   invitationId: 'INVITATION_NOT_FOUND',
+  categoryId: 'CATEGORY_NOT_FOUND',
+  itemId: 'ITEM_NOT_FOUND',
 };
 
 /** Parámetros que no son ids de un negocio, con el valor que usan los casos. */
@@ -34,6 +40,9 @@ export const FIXED_PARAMS: Readonly<Record<string, string>> = {
 
 /** El PIN de la cajera de `Ids`. */
 export const CASHIER_PIN = '2580';
+
+/** Cada negocio tiene un producto con este código: la búsqueda debe dar el propio. */
+export const SHARED_BARCODE = '7801234567894';
 
 /** La clave de las cuentas de prueba (`PASSWORD` de `business-api.ts`). */
 type Password = string;
@@ -49,6 +58,8 @@ export interface IsolationCase {
     readonly code: string;
     readonly body: (foreign: Ids) => unknown;
   };
+  /** La cadena de consulta, para las rutas que la piden. */
+  readonly query?: (ids: Ids) => Record<string, string>;
 }
 
 const BUSINESS = '/businesses/:businessId';
@@ -68,6 +79,19 @@ const memberStores = ({ storeId }: Ids) => ({
 const enterAsCashier = ({ membershipId }: Ids) => ({
   membershipId,
   pin: CASHIER_PIN,
+});
+
+const newProduct = ({ categoryId }: Ids) => ({
+  kind: 'product',
+  name: 'Pan amasado',
+  price: 1990,
+  categoryId,
+});
+
+const productChanges = ({ categoryId }: Ids) => ({
+  categoryId,
+  name: 'Pan integral',
+  revision: 1,
 });
 
 export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
@@ -103,4 +127,31 @@ export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
   },
   [`POST ${BUSINESS}/invitations/:invitationId/resend`]: {},
   [`POST ${BUSINESS}/invitations/:invitationId/revoke`]: {},
+  [`GET ${BUSINESS}/catalog/categories`]: {},
+  [`POST ${BUSINESS}/catalog/categories`]: {
+    body: () => ({ name: 'Bebidas' }),
+  },
+  [`PATCH ${BUSINESS}/catalog/categories/:categoryId`]: {
+    body: () => ({ name: 'Panadería', revision: 1 }),
+  },
+  [`GET ${BUSINESS}/catalog/items`]: { query: () => ({ q: 'pan' }) },
+  [`POST ${BUSINESS}/catalog/items`]: {
+    body: newProduct,
+    foreignInBody: { code: 'CATEGORY_NOT_FOUND', body: newProduct },
+  },
+  [`GET ${BUSINESS}/catalog/items/:itemId`]: {},
+  [`PATCH ${BUSINESS}/catalog/items/:itemId`]: {
+    body: productChanges,
+    foreignInBody: { code: 'CATEGORY_NOT_FOUND', body: productChanges },
+  },
+  [`GET ${STORE}/catalog/items`]: {
+    query: () => ({ barcode: SHARED_BARCODE }),
+  },
+  [`PUT ${STORE}/catalog/items/:itemId/price`]: {
+    body: () => ({ price: 1500 }),
+  },
+  [`DELETE ${STORE}/catalog/items/:itemId/price`]: {},
+  [`GET ${STORE}/catalog/lookup`]: {
+    query: () => ({ code: SHARED_BARCODE }),
+  },
 };

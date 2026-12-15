@@ -14,6 +14,7 @@ import {
   FIXED_PARAMS,
   FOREIGN_PARAMS,
   ISOLATION_CASES,
+  SHARED_BARCODE,
   type Ids,
 } from './support/business-route-cases';
 
@@ -32,7 +33,10 @@ interface World {
   readonly ids: Ids;
 }
 
-/** Un negocio con una cajera con PIN y una invitación pendiente. */
+/**
+ * Un negocio con una cajera con PIN, una invitación pendiente y un producto en
+ * una categoría, con el mismo código de barras que el del otro negocio.
+ */
 async function createWorld(): Promise<World> {
   const business = await api.createBusiness();
   const { id, storeId } = business;
@@ -47,12 +51,27 @@ async function createWorld(): Promise<World> {
   if (invited.status !== 201) {
     throw new Error(`The invitation failed with ${invited.status}`);
   }
+  const category = await owner.post(`/businesses/${id}/catalog/categories`, {
+    name: 'Panadería',
+  });
+  const item = await owner.post(`/businesses/${id}/catalog/items`, {
+    kind: 'product',
+    name: 'Marraqueta',
+    price: 2490,
+    categoryId: category.body.id,
+    barcodes: [SHARED_BARCODE],
+  });
+  if (item.status !== 201) {
+    throw new Error(`The product failed with ${item.status}`);
+  }
   return {
     business,
     ids: {
       storeId,
       membershipId: cashier.membershipId,
       invitationId: invited.body.invitation.id as string,
+      categoryId: category.body.id as string,
+      itemId: item.body.id as string,
     },
   };
 }
@@ -82,8 +101,16 @@ describe.each(Object.entries(ISOLATION_CASES))('%s', (key, isolation) => {
       await api.snapshot(victim.business.id),
       await api.snapshot(attacker.business.id),
     ];
-    const send = (businessId: string, ids: Ids, body: unknown) =>
-      intruder.request(method, fill(path, businessId, ids), body);
+    const send = (businessId: string, ids: Ids, body: unknown) => {
+      const query = isolation.query
+        ? `?${new URLSearchParams(isolation.query(ids))}`
+        : '';
+      return intruder.request(
+        method,
+        fill(path, businessId, ids) + query,
+        body,
+      );
+    };
     const bodyOf = (ids: Ids) => isolation.body?.(ids, PASSWORD);
     const expectNotFound = (reply: Reply, code: string) => {
       expect(reply.body).toMatchObject({ code });

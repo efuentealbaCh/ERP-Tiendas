@@ -43,6 +43,10 @@ import { SessionCleanup } from './modules/auth/session-cleanup';
 import { BusinessAccessService } from './modules/businesses/business-access.service';
 import { businessRoutes } from './modules/businesses/businesses.controller';
 import { BusinessesService } from './modules/businesses/businesses.service';
+import { catalogRoutes } from './modules/catalog/catalog.controller';
+import { CategoriesService } from './modules/catalog/categories.service';
+import { ItemsService } from './modules/catalog/items.service';
+import { StorePricesService } from './modules/catalog/store-prices.service';
 import { healthRoutes } from './modules/health/health.controller';
 import {
   HealthService,
@@ -136,6 +140,9 @@ const domainLayer = Layer.mergeAll(
   AuditLogService.layer,
   BusinessesService.layer,
   StoresService.layer,
+  CategoriesService.layer,
+  ItemsService.layer,
+  StorePricesService.layer,
   MembersService.layer,
   PinsService.layer,
   InvitationsService.layer,
@@ -178,6 +185,11 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
           ...platformRoutes(yield* PlatformService),
           ...businessRoutes(yield* BusinessesService),
           ...storeRoutes(yield* StoresService),
+          ...catalogRoutes({
+            categories: yield* CategoriesService,
+            items: yield* ItemsService,
+            storePrices: yield* StorePricesService,
+          }),
           ...auditRoutes(yield* AuditLogService),
         ],
         access: {

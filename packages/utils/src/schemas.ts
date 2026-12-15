@@ -420,8 +420,8 @@ export const auditQuerySchema: z.ZodType<AuditQuery> = z.strictObject({
 
 // --- Catalog ---
 
-/** Holgado: un cursor del catálogo lleva el `sort_key` de un nombre de 120 caracteres. */
-export const MAX_CATALOG_CURSOR_INPUT = 1_024;
+/** Holgado: lleva el `sort_key` de un nombre de 120 caracteres, en UTF-8 y base64url. */
+export const MAX_CATALOG_CURSOR_INPUT = 2_048;
 /** Holgado: un código inválido no es error, da una página vacía o 404. */
 export const MAX_BARCODE_INPUT = 32;
 /** Mayor stock mínimo en unidad base (gramos o mililitros incluidos). */

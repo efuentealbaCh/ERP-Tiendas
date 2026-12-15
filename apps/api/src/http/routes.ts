@@ -107,6 +107,11 @@ export interface BusinessContext {
   readonly roles: readonly Role[];
   /** Locales a los que alcanza. Vacío: todos. */
   readonly storeIds: readonly string[];
+  /**
+   * Los locales de la membresía efectiva: con un cajero activo, los de su
+   * membresía, no el del dispositivo. Solo para `canManageCatalog` (D3, D4).
+   */
+  readonly membershipStoreIds: readonly string[];
   readonly businessId: string;
   readonly storeId: string | null;
   /** Hay un cajero activo: `storeIds` trae solo su local. */
