@@ -11,26 +11,16 @@ import { get } from 'node:http';
 import sharp from 'sharp';
 import { captureLogger } from '../../../test/support/capture-logger';
 import { startGarage, type TestGarage } from '../../../test/support/containers';
-import {
-  createMediaStorage,
-  newMediaKey,
-  type MediaStorageEnv,
-} from './media-storage';
+import { createMediaStorage, newMediaKey } from './media-storage';
 
 let garage: TestGarage;
-let env: MediaStorageEnv;
+let env: TestGarage['env'];
 let storage: ReturnType<typeof createMediaStorage>;
 const log = captureLogger();
 
 beforeAll(async () => {
   garage = await startGarage();
-  env = {
-    S3_ENDPOINT: garage.s3Url,
-    S3_REGION: 'garage',
-    S3_MEDIA_BUCKET: garage.mediaBucket,
-    S3_MEDIA_ACCESS_KEY_ID: garage.mediaKey.id,
-    S3_MEDIA_SECRET_ACCESS_KEY: garage.mediaKey.secret,
-  };
+  env = garage.env;
   storage = createMediaStorage(env, log.logger);
 }, 120_000);
 

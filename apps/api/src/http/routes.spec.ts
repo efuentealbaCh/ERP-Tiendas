@@ -318,6 +318,33 @@ describe('route policies', () => {
       'GET /private',
     );
   });
+
+  // Un cuerpo de hasta 8 MB solo se lee de quien ya tiene acceso a un negocio.
+  it.each<[string, Route['method'], string, unknown]>([
+    ['a public route', 'put', '/photo', { public: true, body: 'image' }],
+    ['a session route', 'put', '/photo', { session: 'any', body: 'image' }],
+    [
+      'a read',
+      'get',
+      '/businesses/:businessId/logo',
+      { business: {}, body: 'image' },
+    ],
+    [
+      'an unknown body kind',
+      'put',
+      '/businesses/:businessId/logo',
+      { business: {}, body: 'multipart' },
+    ],
+  ])('refuses an image body on %s', (_case, method, path, policy) => {
+    const route = {
+      method,
+      path,
+      policy,
+      handler: () => undefined,
+    } as unknown as Route;
+
+    expect(() => createExpressApp([route], log.logger, access)).toThrow(path);
+  });
 });
 
 describe('business policy', () => {

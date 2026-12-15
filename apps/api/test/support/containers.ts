@@ -6,6 +6,7 @@ import {
   Wait,
   type StartedTestContainer,
 } from 'testcontainers';
+import type { MediaStorageEnv } from '../../src/infra/storage/media-storage';
 import { GARAGE_IMAGE, POSTGRES_IMAGE, VALKEY_IMAGE } from './images';
 
 /** El mismo script de primer arranque que usa Compose: roles y permisos. */
@@ -134,6 +135,8 @@ export interface TestGarage {
   readonly privateBucket: string;
   /** La llave de la api: solo el bucket público. */
   readonly mediaKey: { readonly id: string; readonly secret: string };
+  /** Las variables con que la api usa este Garage. */
+  readonly env: MediaStorageEnv;
 }
 
 /** Garage con los buckets y la llave de la api como los deja `garage-init.sh`. */
@@ -197,6 +200,13 @@ export async function startGarage(): Promise<TestGarage> {
     mediaBucket,
     privateBucket,
     mediaKey,
+    env: {
+      S3_ENDPOINT: urlOf(3900),
+      S3_REGION: 'garage',
+      S3_MEDIA_BUCKET: mediaBucket,
+      S3_MEDIA_ACCESS_KEY_ID: id,
+      S3_MEDIA_SECRET_ACCESS_KEY: secret,
+    },
   };
 }
 
