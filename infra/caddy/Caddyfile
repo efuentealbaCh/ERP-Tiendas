@@ -39,7 +39,17 @@ s3.{$DOMAIN} {
 media.{$DOMAIN} {
 	header {
 		X-Content-Type-Options nosniff
+		# Only re-encoded WebP is stored here; if anything else were ever served,
+		# it must not run scripts nor be embedded by another site.
+		Content-Security-Policy "default-src 'none'; sandbox"
+		Cross-Origin-Resource-Policy same-site
 		-Server
+	}
+	# Every upload gets a new key, so objects never change. Errors stay out: a
+	# cached 404 or 502 would outlive its cause.
+	header {
+		match status 2xx 304
+		Cache-Control "public, max-age=31536000, immutable"
 	}
 
 	reverse_proxy garage:3902 {
