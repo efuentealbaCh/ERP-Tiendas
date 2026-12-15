@@ -317,13 +317,18 @@ export class BusinessApi {
       pins: await of('member_pins'),
       invitations: await of('invitations'),
       audit: await of('audit_log'),
+      categories: await of('categories'),
+      items: await of('catalog_items'),
+      barcodes: await of('item_barcodes'),
+      storePrices: await of('store_prices'),
+      priceHistory: await of('price_history'),
     };
   }
 
   /** Las entradas de auditoría de un negocio, en orden de escritura. */
   auditOf(businessId: string) {
     return this.sql(
-      `SELECT store_id, actor_kind, actor_user_id, actor_name, action, entity,
+      `SELECT store_id, acting_store_id, actor_kind, actor_user_id, actor_name, action, entity,
               entity_id, before, after, reason, request_id
        FROM audit_log WHERE business_id = $1 ORDER BY at, id`,
       [businessId],

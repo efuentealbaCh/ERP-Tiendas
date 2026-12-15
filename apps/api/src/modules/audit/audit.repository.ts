@@ -25,6 +25,8 @@ import type { AuditPosition } from './audit-cursor';
 export interface AuditRow {
   readonly businessId: string | null;
   readonly storeId: string | null;
+  /** El local del dispositivo cuando el cambio se hizo con un PIN. */
+  readonly actingStoreId: string | null;
   readonly actorKind: AuditActorKind;
   readonly actorUserId: string | null;
   readonly actorName: string;
@@ -57,6 +59,7 @@ interface ListedRow {
   at: Date;
   cursorAt: string;
   storeId: string | null;
+  actingStoreId: string | null;
   actorKind: AuditActorKind;
   actorUserId: string | null;
   actorName: string;
@@ -75,6 +78,7 @@ const LISTED = {
   at: auditLog.at,
   cursorAt: sql<string>`to_char(${auditLog.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   storeId: auditLog.storeId,
+  actingStoreId: auditLog.actingStoreId,
   actorKind: auditLog.actorKind,
   actorUserId: auditLog.actorUserId,
   actorName: auditLog.actorName,
@@ -97,7 +101,7 @@ function toEntry(row: ListedRow): AuditEntryDto {
     id: row.id,
     at: row.at.toISOString(),
     storeId: row.storeId,
-    actingStoreId: null,
+    actingStoreId: row.actingStoreId,
     actor: {
       kind: row.actorKind,
       userId: row.actorUserId,
@@ -166,6 +170,7 @@ export class AuditRepository {
     await tx.db.insert(auditLog).values({
       businessId: row.businessId,
       storeId: row.storeId,
+      actingStoreId: row.actingStoreId,
       actorKind: row.actorKind,
       actorUserId: row.actorUserId,
       actorName: row.actorName,
