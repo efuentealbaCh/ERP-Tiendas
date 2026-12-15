@@ -47,6 +47,7 @@ export const API_ERROR_STATUS = {
   WEAK_PASSWORD: 400,
   WEAK_PIN: 400,
   REASON_REQUIRED: 400,
+  INVALID_IMAGE: 400,
 
   // Conflictos y estados
   INVALID_TRANSITION: 409,
@@ -88,6 +89,11 @@ export interface ModuleDisabledDetails {
 /** `details` de `WEAK_PASSWORD`. */
 export interface WeakPasswordDetails {
   reason: 'too_short' | 'too_long' | 'common' | 'contains_identity';
+}
+
+/** `details` de `INVALID_IMAGE`. */
+export interface InvalidImageDetails {
+  reason: 'format' | 'unreadable' | 'too_many_pixels';
 }
 
 /** `details` de `WEAK_PIN`. */
