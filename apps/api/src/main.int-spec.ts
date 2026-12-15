@@ -13,11 +13,13 @@ import {
   type TestValkey,
 } from '../test/support/containers';
 import { freePort, runNode, type NodeProcess } from '../test/support/run-node';
+import { UNREACHABLE_MEDIA_ENV } from '../test/support/media-env';
 import { waitFor } from '../test/support/wait-for';
 
 const AUTH_ENV = {
   APP_URL: 'https://erp.test',
   BETTER_AUTH_SECRET: 'integration-secret-of-at-least-32-characters',
+  ...UNREACHABLE_MEDIA_ENV,
 };
 
 let postgres: TestPostgres;
@@ -86,6 +88,7 @@ function expectOnlyJsonWithoutSecrets(output: string) {
   for (const password of [
     ...Object.values(PASSWORDS),
     AUTH_ENV.BETTER_AUTH_SECRET,
+    AUTH_ENV.S3_MEDIA_SECRET_ACCESS_KEY,
   ]) {
     expect(output).not.toContain(password);
   }

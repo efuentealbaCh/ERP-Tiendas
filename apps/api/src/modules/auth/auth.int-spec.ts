@@ -14,6 +14,7 @@ import {
   type TestPostgres,
   type TestValkey,
 } from '../../../test/support/containers';
+import { UNREACHABLE_MEDIA_ENV } from '../../../test/support/media-env';
 import { waitFor } from '../../../test/support/wait-for';
 import { createApi, type Api } from '../../app';
 import { runMigrations } from '../../infra/database/migrator';
@@ -45,6 +46,7 @@ async function startApi(valkeyUrl = valkey.url()): Promise<Running> {
       VALKEY_URL: valkeyUrl,
       APP_URL,
       BETTER_AUTH_SECRET: AUTH_SECRET,
+      ...UNREACHABLE_MEDIA_ENV,
     },
     logger: log.logger,
     timeouts: { healthMs: 1_000, rateLimitMs: 1_000 },

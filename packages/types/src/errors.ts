@@ -105,6 +105,11 @@ export interface WeakPasswordDetails {
   reason: 'too_short' | 'too_long' | 'common' | 'contains_identity';
 }
 
+/** `details` de `INVALID_IMAGE`. */
+export interface InvalidImageDetails {
+  reason: 'format' | 'unreadable' | 'too_many_pixels';
+}
+
 /** `details` de `WEAK_PIN`. */
 export interface WeakPinDetails {
   reason: 'format' | 'trivial';
@@ -145,9 +150,4 @@ export interface BarcodeTakenDetails {
   barcode: string;
   index: number;
   itemId: Uuid;
-}
-
-/** `details` de `INVALID_IMAGE`. */
-export interface InvalidImageDetails {
-  reason: 'format' | 'unreadable' | 'too_many_pixels';
 }

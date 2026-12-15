@@ -12,6 +12,7 @@ export function registeredRoutes(): Route[] {
       BETTER_AUTH_SECRET: 'unit-secret-of-at-least-32-characters-long',
     },
     emails: unused,
+    media: unused,
     postgres: unused,
     tenantDb: unused,
     platformDb: unused,

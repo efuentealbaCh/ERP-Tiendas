@@ -15,6 +15,7 @@ import { runMigrations } from '../../src/infra/database/migrator';
 import type { Tx } from '../../src/infra/database/tenant-db';
 import { PasswordHasher } from '../../src/modules/auth/password';
 import { captureLogger } from './capture-logger';
+import { UNREACHABLE_MEDIA_ENV } from './media-env';
 import {
   startPostgres,
   startValkey,
@@ -106,6 +107,7 @@ export class BusinessApi {
         VALKEY_URL: valkey.url(),
         APP_URL,
         BETTER_AUTH_SECRET: JWT_SECRET,
+        ...UNREACHABLE_MEDIA_ENV,
       },
       logger: log.logger,
     });
