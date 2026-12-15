@@ -324,6 +324,8 @@ export class BusinessAccessService extends Context.Service<BusinessAccessService
             membershipId,
             name,
             roles,
+            storeIds:
+              cashier && business ? [...cashier.membershipStoreIds] : [],
             since: acting.since.toISOString(),
             valid: cashier !== null && business !== null,
           },

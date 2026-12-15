@@ -295,6 +295,7 @@ export class PinsService extends Context.Service<PinsService>()(
                 ...key,
                 name: account.name,
                 roles: member.roles,
+                storeIds: member.storeIds,
                 since: since.toISOString(),
                 valid: true,
               },

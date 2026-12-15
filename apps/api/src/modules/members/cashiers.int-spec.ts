@@ -526,6 +526,7 @@ describe('POST …/stores/:storeId/cashier', () => {
       name: 'María',
       roles: ['cashier'],
       since: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+      storeIds: [],
       valid: true,
     });
     const members = await device.get(`${root(business)}/members`);
@@ -957,6 +958,32 @@ describe('GET /auth/me with an active cashier', () => {
       ],
       acting: reply.body,
     });
+  });
+
+  it('lists the stores of the cashier’s membership, not only the device’s', async () => {
+    const { business, north, device } = await register();
+    const limited = await api.createMember(
+      business.id,
+      ['manager'],
+      [north, business.storeId],
+    );
+    await api.createPin(
+      business.id,
+      business.storeId,
+      limited.membershipId,
+      PIN,
+    );
+
+    const reply = await device.post(cashier(business, business.storeId), {
+      membershipId: limited.membershipId,
+      pin: PIN,
+    });
+    const me = await device.get('/auth/me');
+
+    const stores = [north, business.storeId].sort();
+    expect([...reply.body.storeIds].sort()).toEqual(stores);
+    expect([...me.body.acting.storeIds].sort()).toEqual(stores);
+    expect(me.body.memberships[0].storeIds).toEqual([business.storeId]);
   });
 
   it('says the cashier is not valid, without permissions', async () => {

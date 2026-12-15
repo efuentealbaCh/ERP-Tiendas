@@ -47,6 +47,11 @@ export interface ActingMember {
   membershipId: Uuid;
   name: string;
   roles: Role[];
+  /**
+   * Locales de su membresía (vacío: todos), aunque solo actúe en `storeId`:
+   * deciden si cambia el catálogo general (`canManageCatalog`, D4).
+   */
+  storeIds: Uuid[];
   since: IsoDateTime;
   /** `false` si la membresía o el local dejaron de ser válidos. */
   valid: boolean;
