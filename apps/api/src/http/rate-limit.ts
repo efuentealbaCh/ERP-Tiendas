@@ -54,6 +54,12 @@ export const LIMITS = {
   ],
   /** Fijar el PIN propio: pide la clave. */
   pin: [DEFAULT_RULE, { by: 'user', max: 5, windowMs: 15 * MINUTE }],
+  /** Subir una foto o el logo: cada subida vuelve a codificar la imagen. */
+  photos: [
+    DEFAULT_RULE,
+    { by: 'user', max: 30, windowMs: 15 * MINUTE },
+    { by: 'business', max: 120, windowMs: HOUR, shared: true },
+  ],
   /** Entrar con un PIN; cada PIN se bloquea además al quinto fallo. */
   cashier: [DEFAULT_RULE, { by: 'session', max: 20, windowMs: 15 * MINUTE }],
 } as const satisfies Record<string, readonly LimitRule[]>;
