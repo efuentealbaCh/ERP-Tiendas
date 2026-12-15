@@ -11,7 +11,7 @@
 
 **Se puede tomar ya:** T2.1, T2.2 y las maquetas de las pantallas. Son independientes entre sí.
 
-**T2.5a ya está programada** en la rama `feat/t2-5a-storage`, pendiente de revisión de código y de seguridad. Antes de usarla, agrega a tu `.env` `S3_MEDIA_ACCESS_KEY_ID` y `S3_MEDIA_SECRET_ACCESS_KEY` (ver `.env.example`) y corre `pnpm infra:init`; sin ellas la api no arranca. Pasó lint, tipos, pruebas unitarias y de integración y la construcción en `amd64` y `arm64`; no se corrió el humo ni CI. Su límite de memoria es `1536m`, porque un PNG de 16 bits entrelazado puede llegar a 1,2 GiB.
+**T2.5a está integrada en `develop`.** Antes de usarla, agrega a tu `.env` `S3_MEDIA_ACCESS_KEY_ID` y `S3_MEDIA_SECRET_ACCESS_KEY` (ver `.env.example`) y corre `bun run infra:init`; sin ellas la api no arranca. Pasó lint, tipos, pruebas unitarias y de integración y la construcción en `amd64` y `arm64`; no se corrió el humo ni CI. Su límite de memoria es `1536m`, porque un PNG de 16 bits entrelazado puede llegar a 1,2 GiB.
 
 ### Plan por olas
 
@@ -101,12 +101,14 @@ T2.4 y T2.5b tocan el mismo módulo y el mismo archivo de pruebas de aislamiento
   - Listo cuando: un archivo que no es imagen o excede los límites se rechaza, la copia no tiene EXIF y la llave de la api no escribe en el bucket privado.
 - [ ] **T2.5b Fotos del catálogo.** Rutas de imagen con cuerpo binario (`body: 'image'`), `PUT` y `DELETE` de la foto, límite `photos`, cabeceras de `media.` en Caddy y origen único de las URLs. La foto reemplazada o quitada se borra; la de un ítem desactivado se conserva. Actualizar la sección 6.4 del diseño de la fase 1 («JSON, salvo las rutas declaradas como imagen»).
   - Listo cuando: los controles corren antes de leer el cuerpo, la CSP muestra las fotos y no quedan objetos sobrantes en las carreras.
+  - Hecho: `body: 'image'`, límite `photos`, cabeceras de `media.` e `imageChanges` (subir, confirmar y borrar lo que sobre). Falta: `PUT` y `DELETE` de la foto del ítem.
 - [ ] **T2.6 Pantallas** (en tres pull requests: T2.6a categorías, lista y ficha; T2.6b códigos, cámara y precios por local; T2.6c fotos). Listado y ficha de productos y servicios, categorías, códigos (digitar, lector y **cámara del teléfono** con área de lectura amplia), precios por local, fotos con vista previa e **imagen por defecto**, «con PIN en <local>» en la auditoría, y `Permissions-Policy` con `camera=(self)`. Botones según roles, también con un cajero activo. Rutas y menú según permisos. El catálogo no depende de un módulo: lo usan caja, inventario y agenda. Librería de la cámara: `barcode-detector` (diseño, 12.1).
   - Listo cuando: el catálogo completo se administra desde la web, la cámara lee códigos en un iPhone y un Android, y estas pantallas no usan `lib/demo`. Los datos de ejemplo que otras pantallas aún usen se quitan en su fase.
 - [ ] **T2.7 Cierre.** Playwright (crear un producto con código y foto, fijar un precio de local, subir el logo), humo (subir y leer una imagen por `media.`, `Permissions-Policy`; no se crea en el VPS), revisión de código y auditoría de seguridad, con foco en la subida de archivos, la cámara, lo marcado [Nuevo] y el riesgo aceptado R10. Anotar que **los objetos de Garage no tienen respaldo** (ver [later.md](later.md)).
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 - [ ] **T2.8 Logo del negocio.** `PUT` y `DELETE` del logo con la tubería de las fotos, solo el dueño **con su cuenta** (`settings.manage`, `account: true`), auditoría `business.logo_changed`, `BusinessDto.logo` y sección «Logo» en `/ajustes` con vista previa e imagen por defecto. Lo usará el comprobante de T4.9.
   - Listo cuando: con un cajero activo responde 403 `ACCOUNT_REQUIRED`, el logo reemplazado se borra y subirlo no deja en conflicto el formulario de Ajustes.
+  - Hecho: la api (rutas, auditoría y `BusinessDto.logo`). Falta: la sección «Logo» en `/ajustes`.
 
 ## Fuera de esta fase
 
