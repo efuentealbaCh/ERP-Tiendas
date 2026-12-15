@@ -9,6 +9,7 @@ import {
   type Reply,
   type TestBusiness,
 } from './support/business-api';
+import { startGarage, type TestGarage } from './support/containers';
 import {
   CASHIER_PIN,
   FIXED_PARAMS,
@@ -18,13 +19,17 @@ import {
 } from './support/business-route-cases';
 
 let api: BusinessApi;
+// Las rutas de imagen necesitan dónde guardar para que su control funcione.
+let garage: TestGarage;
 
 beforeAll(async () => {
-  api = await BusinessApi.start();
-});
+  garage = await startGarage();
+  api = await BusinessApi.start(garage.env);
+}, 120_000);
 
 afterAll(async () => {
   await api?.stop();
+  await garage?.container.stop();
 });
 
 interface World {

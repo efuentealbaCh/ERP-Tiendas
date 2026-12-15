@@ -39,7 +39,10 @@ export const CASHIER_PIN = '2580';
 type Password = string;
 
 export interface IsolationCase {
-  /** Un cuerpo válido, para las rutas que lo piden. */
+  /**
+   * Un cuerpo válido, para las rutas que lo piden. Se envía como JSON; un
+   * `Blob` viaja tal cual, con su tipo (rutas de imagen).
+   */
   readonly body?: (ids: Ids, password: Password) => unknown;
   /**
    * Un id ajeno que viaja en el cuerpo. La guarda no puede descubrirlos: quien
@@ -65,6 +68,13 @@ const memberStores = ({ storeId }: Ids) => ({
   revision: 1,
 });
 
+/** Un PNG válido de 1 × 1. */
+export const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+const image = () => new Blob([TINY_PNG], { type: 'image/png' });
+
 const enterAsCashier = ({ membershipId }: Ids) => ({
   membershipId,
   pin: CASHIER_PIN,
@@ -75,6 +85,8 @@ export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
   [`PATCH ${BUSINESS}`]: {
     body: () => ({ name: 'Otro nombre', revision: 1 }),
   },
+  [`PUT ${BUSINESS}/logo`]: { body: image },
+  [`DELETE ${BUSINESS}/logo`]: {},
   [`PUT ${BUSINESS}/modules/:module`]: { body: () => ({ enabled: true }) },
   [`GET ${BUSINESS}/audit`]: {},
   [`GET ${BUSINESS}/stores`]: {},

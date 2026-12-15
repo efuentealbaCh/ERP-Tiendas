@@ -9,10 +9,17 @@ import { normalizeRut } from '@app/utils';
 import { Context, Effect, Layer } from 'effect';
 import { apiError } from '../../http/api-error';
 import type { BusinessContext } from '../../http/routes';
-import { TenantDbService } from '../../infra/context';
+import {
+  AppConfigService,
+  LoggerService,
+  TenantDbService,
+} from '../../infra/context';
 import { dbEffect } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
+import { imageChanges } from '../../infra/storage/image-changes';
+import { MediaStorage } from '../../infra/storage/media-storage';
+import { mediaImage } from '../../infra/storage/media-urls';
 import { AuditService, memberActor } from '../audit/audit.service';
 import { BusinessAccessService } from './business-access.service';
 import { BusinessModuleRepository } from './business-module.repository';
@@ -36,6 +43,8 @@ export class BusinessesService extends Context.Service<BusinessesService>()(
       const db = yield* TenantDbService;
       const access = yield* BusinessAccessService;
       const audit = yield* AuditService;
+      const { mediaUrl } = yield* AppConfigService;
+      const images = imageChanges(yield* MediaStorage, yield* LoggerService);
       const businesses = new BusinessRepository();
       const modules = new BusinessModuleRepository();
 
@@ -52,9 +61,10 @@ export class BusinessesService extends Context.Service<BusinessesService>()(
         tx: Tx,
         business: Business,
       ): Effect.fn.Return<BusinessDto, ServiceError> {
-        const { id, name, rut, status, revision } = business;
+        const { id, name, rut, status, logoKey, revision } = business;
         const states = yield* dbEffect(() => modules.states(tx, id));
-        return { id, name, rut, status, modules: states, logo: null, revision };
+        const logo = mediaImage(mediaUrl, logoKey);
+        return { id, name, rut, status, modules: states, logo, revision };
       });
 
       const get = Effect.fn('BusinessesService.get')(function* ({
@@ -116,6 +126,71 @@ export class BusinessesService extends Context.Service<BusinessesService>()(
         );
       });
 
+      /** Guarda `logoKey` y lo audita, dentro de la transacción del cambio. */
+      const saveLogo = Effect.fnUntraced(function* (
+        tx: Tx,
+        current: BusinessContext,
+        logoKey: string | null,
+        requestId: string,
+      ) {
+        const { businessId } = current;
+        const saved = yield* dbEffect(() =>
+          businesses.setLogoKey(tx, businessId, logoKey),
+        );
+        if (!saved) return yield* businessNotFound();
+        const hadLogo = saved.previous !== null;
+        const hasLogo = logoKey !== null;
+        yield* audit.record(tx, {
+          businessId,
+          actor: memberActor(current),
+          action: 'business.logo_changed',
+          entity: 'business',
+          entityId: businessId,
+          // Al reemplazar no hay `before`: la comparación borraría `hasLogo`.
+          before: hadLogo === hasLogo ? null : { hasLogo: hadLogo },
+          after: { hasLogo },
+          requestId,
+        });
+        return {
+          previous: saved.previous,
+          value: yield* describe(tx, saved.business),
+        };
+      });
+
+      /** Falla con 400 `INVALID_IMAGE` o 503 `SERVICE_UNAVAILABLE`. */
+      const setLogo = Effect.fn('BusinessesService.setLogo')(function* (
+        actor: BusinessContext,
+        image: Buffer,
+        requestId: string,
+      ): Effect.fn.Return<BusinessDto, ServiceError> {
+        return yield* images.replace({
+          prefix: `businesses/${actor.businessId}/logo`,
+          image,
+          commit: (key) =>
+            access.write(actor, (tx, current) =>
+              saveLogo(tx, current, key, requestId),
+            ),
+        });
+      });
+
+      /** Quita el logo; sin logo no cambia ni registra nada. */
+      const removeLogo = Effect.fn('BusinessesService.removeLogo')(function* (
+        actor: BusinessContext,
+        requestId: string,
+      ): Effect.fn.Return<BusinessDto, ServiceError> {
+        return yield* images.remove(
+          access.write(actor, (tx, current) =>
+            Effect.gen(function* () {
+              const business = yield* find(tx, current.businessId);
+              if (business.logoKey === null) {
+                return { previous: null, value: yield* describe(tx, business) };
+              }
+              return yield* saveLogo(tx, current, null, requestId);
+            }),
+          ),
+        );
+      });
+
       /** Activa o desactiva un módulo; repetirlo no cambia ni registra nada. */
       const setModule = Effect.fn('BusinessesService.setModule')(function* (
         actor: BusinessContext,
@@ -148,7 +223,7 @@ export class BusinessesService extends Context.Service<BusinessesService>()(
         );
       });
 
-      return { get, update, setModule };
+      return { get, update, setLogo, removeLogo, setModule };
     }),
   },
 ) {
