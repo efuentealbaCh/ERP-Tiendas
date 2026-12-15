@@ -28,12 +28,13 @@ export function dbEffect<A>(
   });
 }
 
-/** Traduce la violación de esa restricción única a un error del dominio. */
+/**
+ * Traduce la violación de esa restricción única a un error del dominio. Se
+ * pueden encadenar varias: cada una deja pasar los demás errores.
+ */
 export const onUniqueViolation =
   <Conflict>(constraint: string, conflict: () => Conflict) =>
-  <A, R>(
-    write: Effect.Effect<A, DatabaseError, R>,
-  ): Effect.Effect<A, DatabaseError | Conflict, R> =>
+  <A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<A, E | Conflict, R> =>
     Effect.mapError(write, (error) =>
       isUniqueViolation(error, constraint) ? conflict() : error,
     );
