@@ -139,7 +139,7 @@ function BusinessArea({
       data={data}
       membership={membership}
       memberships={me.memberships}
-      acting={me.acting !== null}
+      cashier={me.acting}
       reload={reload}
       selectBusiness={selectBusiness}
     >
