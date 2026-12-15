@@ -4,3 +4,4 @@
  */
 export const POSTGRES_IMAGE = 'postgres:18.7-alpine';
 export const VALKEY_IMAGE = 'valkey/valkey:8.1.10-alpine';
+export const GARAGE_IMAGE = 'dxflrs/garage:v2.4.1';

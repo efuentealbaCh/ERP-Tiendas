@@ -49,10 +49,10 @@ const valkeyUrl = z.string({ error: 'es obligatoria' }).refine(
 );
 
 /**
- * Dirección pública de la web, que es también la de la api. Se entrega ya como
- * origen (esquema, host y puerto): es lo que se compara con la cabecera `Origin`.
+ * Una dirección pública, que se entrega ya como origen (esquema, host y puerto).
+ * `APP_URL` se compara así con la cabecera `Origin`.
  */
-const appUrl = z
+const publicOrigin = z
   .string({ error: 'es obligatoria' })
   .refine(
     (value) => {
@@ -72,6 +72,22 @@ const appUrl = z
     },
   )
   .transform((value) => new URL(value).origin);
+
+const required = z.string({ error: 'es obligatoria' }).min(1, 'es obligatoria');
+
+/** API S3 de Garage. Las claves van en sus variables, nunca en la URL. */
+const s3Endpoint = z.string({ error: 'es obligatoria' }).refine(
+  (value) => {
+    const url = parseUrl(value);
+    return (
+      url !== null &&
+      ['http:', 'https:'].includes(url.protocol) &&
+      url.username === '' &&
+      url.password === ''
+    );
+  },
+  { error: 'debe ser una URL http(s):// sin credenciales' },
+);
 
 const MIN_SECRET_LENGTH = 32;
 const secret = z
@@ -108,9 +124,32 @@ export const apiEnvSchema = z.object({
   /** Pool aparte, solo para el módulo del operador (`PlatformDb`). */
   DATABASE_URL_PLATFORM: postgresUrl('erp_platform'),
   VALKEY_URL: valkeyUrl,
-  APP_URL: appUrl,
+  APP_URL: publicOrigin,
   /** Firma las cookies de sesión de Better Auth. Cambiarlo cierra todas las sesiones. */
   BETTER_AUTH_SECRET: secret,
+  S3_ENDPOINT: s3Endpoint,
+  S3_REGION: required,
+  /** Bucket público (fotos): el único que la api puede leer y escribir. */
+  S3_MEDIA_BUCKET: required,
+  /**
+   * Llave propia de la api, con permiso solo sobre `S3_MEDIA_BUCKET`. No es
+   * `S3_ACCESS_KEY_ID`, que además llega al bucket privado.
+   */
+  S3_MEDIA_ACCESS_KEY_ID: required,
+  S3_MEDIA_SECRET_ACCESS_KEY: required,
+  /** Origen de las fotos solo en desarrollo; fuera de él sale de `APP_URL`. */
+  MEDIA_PUBLIC_URL: emptyAsMissing(publicOrigin.optional()),
+});
+
+// Aparte de `apiEnvSchema`, porque zod no deja hacer `pick` de un objeto con reglas.
+const checkedApiEnvSchema = apiEnvSchema.superRefine((env, context) => {
+  if (env.MEDIA_PUBLIC_URL !== undefined && env.NODE_ENV !== 'development') {
+    context.addIssue({
+      code: 'custom',
+      path: ['MEDIA_PUBLIC_URL'],
+      message: 'solo se admite con NODE_ENV=development',
+    });
+  }
 });
 
 /**
@@ -166,7 +205,7 @@ function parseEnvWith<T extends z.ZodType>(
 export function parseApiEnv(
   source: Record<string, string | undefined>,
 ): ApiEnv {
-  return parseEnvWith(apiEnvSchema, source);
+  return parseEnvWith(checkedApiEnvSchema, source);
 }
 
 /**

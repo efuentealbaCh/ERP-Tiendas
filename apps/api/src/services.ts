@@ -22,6 +22,7 @@ import type { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import { runDomain } from './infra/effect';
 import type { Logger } from './infra/logger/logger';
 import type { EmailSender } from './infra/queue/email-queue';
+import { MediaStorage } from './infra/storage/media-storage';
 import {
   SESSION_CLEANUP_JOB,
   type ScheduleHandlers,
@@ -64,6 +65,8 @@ export interface ServiceDependencies {
   readonly env: Pick<ApiEnv, 'APP_URL' | 'BETTER_AUTH_SECRET'>;
   /** La cola de correos. */
   readonly emails: EmailSender;
+  /** Las fotos en Garage. */
+  readonly media: MediaStorage['Service'];
   /** Pool de `erp_app`, solo para la salud. Los datos van por `tenantDb`. */
   readonly postgres: Pool;
   readonly tenantDb: TenantDb;
@@ -86,6 +89,7 @@ export class ApiWiring extends Context.Service<
 function infraLayer({
   env,
   emails,
+  media,
   postgres,
   tenantDb,
   platformDb,
@@ -100,6 +104,7 @@ function infraLayer({
     Layer.succeed(TenantDbService, tenantDb),
     Layer.succeed(PlatformDbService, platformDb),
     Layer.succeed(EmailSenderService, emails),
+    Layer.succeed(MediaStorage, media),
     Layer.succeed(LoggerService, logger),
     Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
     Layer.succeed(PasswordHasherService, hasher),
