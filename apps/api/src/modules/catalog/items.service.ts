@@ -28,10 +28,16 @@ import { Context, Effect, Layer } from 'effect';
 import { cursorPosition } from '../../http/cursor';
 import { apiError } from '../../http/api-error';
 import type { BusinessContext } from '../../http/routes';
-import { AppConfigService, TenantDbService } from '../../infra/context';
+import {
+  AppConfigService,
+  LoggerService,
+  TenantDbService,
+} from '../../infra/context';
 import { dbEffect, onUniqueViolation } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
+import { imageChanges } from '../../infra/storage/image-changes';
+import { MediaStorage } from '../../infra/storage/media-storage';
 import { mediaImage } from '../../infra/storage/media-urls';
 import { AuditService, memberActor } from '../audit/audit.service';
 import { BusinessAccessService } from '../businesses/business-access.service';
@@ -229,6 +235,7 @@ export class ItemsService extends Context.Service<ItemsService>()(
       const access = yield* BusinessAccessService;
       const audit = yield* AuditService;
       const { mediaUrl } = yield* AppConfigService;
+      const images = imageChanges(yield* MediaStorage, yield* LoggerService);
       const items = new ItemRepository();
       const categories = new CategoryRepository();
       const storePrices = new StorePriceRepository();
@@ -561,7 +568,108 @@ export class ItemsService extends Context.Service<ItemsService>()(
         };
       });
 
-      return { list, get, kindOf, create, update, lookup };
+      /**
+       * Guarda la clave de la foto (o la quita) y la audita; devuelve la clave
+       * anterior para que `imageChanges` la borre después del `COMMIT`.
+       */
+      const savePhoto = Effect.fnUntraced(function* (
+        tx: Tx,
+        current: BusinessContext,
+        itemId: string,
+        photoKey: string | null,
+        requestId: string,
+      ) {
+        yield* requireCatalogManager(current);
+        const { businessId } = current;
+        const previous = yield* dbEffect(() =>
+          items.setPhotoKey(tx, businessId, itemId, photoKey),
+        );
+        if (previous === undefined) return yield* itemNotFound();
+        const hadPhoto = previous !== null;
+        const hasPhoto = photoKey !== null;
+        yield* audit.record(tx, {
+          businessId,
+          actor: memberActor(current),
+          action: 'catalog_item.photo_changed',
+          entity: 'catalog_item',
+          entityId: itemId,
+          // Al reemplazar no hay `before`: la comparación borraría `hasPhoto`.
+          before: hadPhoto === hasPhoto ? null : { hasPhoto: hadPhoto },
+          after: { hasPhoto },
+          requestId,
+        });
+        const row = yield* findOrFail(tx, businessId, itemId);
+        return { previous, value: toItemDto(row, viewOf(current)) };
+      });
+
+      /**
+       * Paso 1 de 10.3, sin bloquear el negocio: un id falso o sin permiso no
+       * gasta CPU en codificar. La escritura vuelve a comprobar ambos.
+       */
+      const photoTarget = (actor: BusinessContext, itemId: string) =>
+        Effect.gen(function* () {
+          if (!isUuid(itemId)) return yield* itemNotFound();
+          yield* requireCatalogManager(actor);
+          yield* db.runEffect(actor.businessId, (tx) =>
+            findOrFail(tx, actor.businessId, itemId),
+          );
+        });
+
+      /**
+       * Reemplaza la foto y borra la anterior. Falla con 400 `INVALID_IMAGE`,
+       * 403 `FORBIDDEN_ROLE`, 404 `ITEM_NOT_FOUND` o 503 `SERVICE_UNAVAILABLE`.
+       */
+      const setPhoto = Effect.fn('ItemsService.setPhoto')(function* (
+        actor: BusinessContext,
+        itemId: string,
+        image: Buffer,
+        requestId: string,
+      ): Effect.fn.Return<CatalogItemDto, ServiceError> {
+        yield* photoTarget(actor, itemId);
+        return yield* images.replace({
+          prefix: `businesses/${actor.businessId}/catalog`,
+          image,
+          commit: (key) =>
+            access.write(actor, (tx, current) =>
+              savePhoto(tx, current, itemId, key, requestId),
+            ),
+        });
+      });
+
+      /** Quita la foto; sin foto no cambia ni registra nada. */
+      const removePhoto = Effect.fn('ItemsService.removePhoto')(function* (
+        actor: BusinessContext,
+        itemId: string,
+        requestId: string,
+      ): Effect.fn.Return<CatalogItemDto, ServiceError> {
+        if (!isUuid(itemId)) return yield* itemNotFound();
+        return yield* images.remove(
+          access.write(actor, (tx, current) =>
+            Effect.gen(function* () {
+              yield* requireCatalogManager(current);
+              const row = yield* findOrFail(tx, current.businessId, itemId);
+              if (row.photoKey === null) {
+                return {
+                  previous: null,
+                  value: toItemDto(row, viewOf(current)),
+                };
+              }
+              return yield* savePhoto(tx, current, itemId, null, requestId);
+            }),
+          ),
+        );
+      });
+
+      return {
+        list,
+        get,
+        kindOf,
+        create,
+        update,
+        lookup,
+        setPhoto,
+        removePhoto,
+      };
     }),
   },
 ) {

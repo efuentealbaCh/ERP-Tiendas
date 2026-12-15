@@ -27,12 +27,14 @@ describe('business routes and the account', () => {
       .sort();
 
     expect(open).toEqual([
+      'DELETE /businesses/:businessId/catalog/items/:itemId/photo',
       'DELETE /businesses/:businessId/stores/:storeId/catalog/items/:itemId/price',
       'PATCH /businesses/:businessId/catalog/categories/:categoryId',
       'PATCH /businesses/:businessId/catalog/items/:itemId',
       'POST /businesses/:businessId/catalog/categories',
       'POST /businesses/:businessId/catalog/items',
       'POST /businesses/:businessId/stores/:storeId/cashier',
+      'PUT /businesses/:businessId/catalog/items/:itemId/photo',
       'PUT /businesses/:businessId/stores/:storeId/catalog/items/:itemId/price',
     ]);
   });

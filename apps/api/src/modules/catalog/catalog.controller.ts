@@ -13,7 +13,7 @@ import {
   updateServiceRequestSchema,
 } from '@app/utils';
 import { Effect } from 'effect';
-import { businessOf, type Route } from '../../http/routes';
+import { businessOf, imageOf, type Route } from '../../http/routes';
 import { parseBodyEffect } from '../../http/validate';
 import type { CategoriesService } from './categories.service';
 import type { ItemsService } from './items.service';
@@ -160,6 +160,41 @@ export function catalogRoutes(services: {
           response
             .status(200)
             .json(yield* items.update(actor, itemId, body, context.requestId));
+        }),
+    },
+    {
+      method: 'put',
+      path: `${BUSINESS}/items/:itemId/photo`,
+      policy: { ...MANAGE, limit: 'photos', body: 'image' },
+      handler: (request, response, context) =>
+        Effect.gen(function* () {
+          response
+            .status(200)
+            .json(
+              yield* items.setPhoto(
+                businessOf(context),
+                String(request.params.itemId),
+                imageOf(context),
+                context.requestId,
+              ),
+            );
+        }),
+    },
+    {
+      method: 'delete',
+      path: `${BUSINESS}/items/:itemId/photo`,
+      policy: MANAGE,
+      handler: (request, response, context) =>
+        Effect.gen(function* () {
+          response
+            .status(200)
+            .json(
+              yield* items.removePhoto(
+                businessOf(context),
+                String(request.params.itemId),
+                context.requestId,
+              ),
+            );
         }),
     },
     {

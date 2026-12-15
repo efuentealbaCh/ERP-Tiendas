@@ -156,6 +156,8 @@ export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
     body: productChanges,
     foreignInBody: { code: 'CATEGORY_NOT_FOUND', body: productChanges },
   },
+  [`PUT ${BUSINESS}/catalog/items/:itemId/photo`]: { body: image },
+  [`DELETE ${BUSINESS}/catalog/items/:itemId/photo`]: {},
   [`GET ${STORE}/catalog/items`]: {
     query: () => ({ barcode: SHARED_BARCODE }),
   },

@@ -295,6 +295,29 @@ export class ItemRepository {
     return rows[0]!.id;
   }
 
+  /**
+   * Cambia la foto sin subir la revisión (8). @returns la clave anterior, o
+   * `undefined` si el ítem no existe.
+   */
+  async setPhotoKey(
+    tx: Tx,
+    businessId: string,
+    itemId: string,
+    photoKey: string | null,
+  ): Promise<string | null | undefined> {
+    const rows = await tx.db
+      .update(catalogItems)
+      .set({ photoKey, updatedAt: sql`now()` })
+      .where(
+        and(
+          eq(catalogItems.businessId, businessId),
+          eq(catalogItems.id, itemId),
+        ),
+      )
+      .returning({ previous: sql<string | null>`old.photo_key` });
+    return rows[0]?.previous;
+  }
+
   /** @returns `false` si la revisión ya no es `revision`. */
   async update(
     tx: Tx,
