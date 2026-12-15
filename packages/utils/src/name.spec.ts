@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isNameTaken, nameKey } from './name.js';
+import { isNameTaken, nameKey, NAME_KEY_UNICODE_VERSION } from './name.js';
 
 describe('nameKey', () => {
   it.each([
@@ -79,5 +79,11 @@ describe('isNameTaken', () => {
   it('revisa el nombre si el elemento editado no está en la lista', () => {
     // Por ejemplo, un producto que cambia a una categoría que ya usa su nombre.
     expect(isNameTaken('Bebidas', items, '9')).toBe(true);
+  });
+});
+
+describe('NAME_KEY_UNICODE_VERSION', () => {
+  it('coincide con el Unicode del runtime (al cambiar, regenerar las claves)', () => {
+    expect(process.versions.unicode).toBe(NAME_KEY_UNICODE_VERSION);
   });
 });

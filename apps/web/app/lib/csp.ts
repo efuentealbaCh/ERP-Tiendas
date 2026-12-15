@@ -12,13 +12,7 @@ export function createNonce(): string {
   );
 }
 
-/** El origen de las imágenes públicas: `media.<dominio>` de la URL pública. */
-export function mediaOrigin(appUrl: string | undefined): string | null {
-  if (!appUrl || !URL.canParse(appUrl)) return null;
-  const { protocol, host } = new URL(appUrl);
-  return `${protocol}//media.${host}`;
-}
-
+/** `media` es `mediaOrigin(VITE_APP_URL)` de `@app/utils`, la misma regla de la api. */
 export function buildCsp(nonce: string, media: string | null): string {
   return [
     "default-src 'self'",

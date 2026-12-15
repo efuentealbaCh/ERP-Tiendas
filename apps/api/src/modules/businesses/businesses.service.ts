@@ -54,7 +54,7 @@ export class BusinessesService extends Context.Service<BusinessesService>()(
       ): Effect.fn.Return<BusinessDto, ServiceError> {
         const { id, name, rut, status, revision } = business;
         const states = yield* dbEffect(() => modules.states(tx, id));
-        return { id, name, rut, status, modules: states, revision };
+        return { id, name, rut, status, modules: states, logo: null, revision };
       });
 
       const get = Effect.fn('BusinessesService.get')(function* ({

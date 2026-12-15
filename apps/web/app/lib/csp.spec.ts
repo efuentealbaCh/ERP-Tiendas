@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCsp, createNonce, mediaOrigin } from './csp';
+import { buildCsp, createNonce } from './csp';
 
 describe('CSP', () => {
   const policy = buildCsp('abc123', 'https://media.tienda.cl');
@@ -24,13 +24,7 @@ describe('CSP', () => {
     expect(directive('object-src')).toBe("'none'");
   });
 
-  it('el origen de las imágenes sale de la URL pública', () => {
-    expect(mediaOrigin('https://tienda.cl')).toBe('https://media.tienda.cl');
-    expect(mediaOrigin('https://localhost:8443/')).toBe(
-      'https://media.localhost:8443',
-    );
-    expect(mediaOrigin(undefined)).toBeNull();
-    expect(mediaOrigin('no es una url')).toBeNull();
+  it('sin origen de imágenes solo admite las propias', () => {
     expect(buildCsp('n', null)).toContain("img-src 'self' data:;");
   });
 

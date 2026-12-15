@@ -97,6 +97,7 @@ function toEntry(row: ListedRow): AuditEntryDto {
     id: row.id,
     at: row.at.toISOString(),
     storeId: row.storeId,
+    actingStoreId: null,
     actor: {
       kind: row.actorKind,
       userId: row.actorUserId,

@@ -3,7 +3,8 @@ import {
   createMiddleware,
   createStart,
 } from '@tanstack/react-start';
-import { buildCsp, createNonce, mediaOrigin } from '@/lib/csp';
+import { mediaOrigin } from '@app/utils';
+import { buildCsp, createNonce } from '@/lib/csp';
 
 /**
  * Un nonce por solicitud: va en la CSP y, por el contexto, al router

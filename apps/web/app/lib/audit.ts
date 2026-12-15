@@ -33,6 +33,19 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'member_pin.reset': 'PIN restablecido',
   'member_pin.locked': 'PIN bloqueado',
   'platform.admin_granted': 'Permiso de operador otorgado',
+  'business.logo_changed': 'Logo cambiado',
+  'category.created': 'Categoría creada',
+  'category.updated': 'Categoría modificada',
+  'category.deactivated': 'Categoría desactivada',
+  'category.reactivated': 'Categoría reactivada',
+  'catalog_item.created': 'Ítem creado',
+  'catalog_item.updated': 'Ítem modificado',
+  'catalog_item.price_changed': 'Precio modificado',
+  'catalog_item.deactivated': 'Ítem desactivado',
+  'catalog_item.reactivated': 'Ítem reactivado',
+  'catalog_item.photo_changed': 'Foto cambiada',
+  'store_price.set': 'Precio del local fijado',
+  'store_price.removed': 'Precio del local quitado',
 };
 
 export const ENTITY_LABELS: Record<AuditEntity, string> = {
@@ -43,6 +56,9 @@ export const ENTITY_LABELS: Record<AuditEntity, string> = {
   membership: 'Equipo',
   member_pin: 'PIN',
   user: 'Cuentas',
+  category: 'Categorías',
+  catalog_item: 'Catálogo',
+  store_price: 'Precios por local',
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -61,10 +77,32 @@ const FIELD_LABELS: Record<string, string> = {
   sentCount: 'Envíos',
   locked: 'Bloqueado',
   isPlatformAdmin: 'Operador',
+  hasLogo: 'Logo',
+  kind: 'Tipo',
+  categoryId: 'Categoría',
+  price: 'Precio',
+  taxRate: 'IVA',
+  currency: 'Moneda',
+  sku: 'SKU',
+  unit: 'Unidad',
+  minStock: 'Stock mínimo',
+  cost: 'Costo',
+  tracksExpiry: 'Controla vencimiento',
+  durationMinutes: 'Duración',
+  bufferBeforeMinutes: 'Preparación antes',
+  bufferAfterMinutes: 'Preparación después',
+  requiresDeposit: 'Pide seña',
+  barcodes: 'Códigos de barras',
+  hasPhoto: 'Foto',
 };
 
 /** Ids internos que no le dicen nada a quien lee el registro. */
-const HIDDEN_FIELDS = new Set(['userId', 'invitationId', 'membershipId']);
+const HIDDEN_FIELDS = new Set([
+  'userId',
+  'invitationId',
+  'membershipId',
+  'itemId',
+]);
 
 const STATUS_LABELS: Record<string, string> = {
   ...(BUSINESS_STATUS_LABELS satisfies Record<BusinessStatus, string>),

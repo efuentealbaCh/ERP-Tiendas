@@ -1,3 +1,4 @@
+import type { MediaImageDto } from './catalog.js';
 import type { Uuid } from './common.js';
 import type { ModuleKey } from './index.js';
 
@@ -22,6 +23,8 @@ export interface BusinessDto {
   status: BusinessStatus;
   /** Módulos activados. Un módulo sin fila cuenta como desactivado. */
   modules: Record<ModuleKey, boolean>;
+  /** Sin logo, la web muestra la inicial del negocio. Subirlo no cambia `revision`. */
+  logo: MediaImageDto | null;
   revision: number;
 }
 

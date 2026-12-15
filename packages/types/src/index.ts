@@ -42,4 +42,5 @@ export * from './businesses.js';
 export * from './members.js';
 export * from './platform.js';
 export * from './audit.js';
+export * from './catalog.js';
 export * from './email-jobs.js';
