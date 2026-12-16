@@ -88,6 +88,7 @@
     "valkey",
     "vitest",
     "webp",
-    "zod"
+    "zod",
+    "zxing"
   ]
 }

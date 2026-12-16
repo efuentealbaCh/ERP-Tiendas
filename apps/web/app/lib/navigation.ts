@@ -5,6 +5,7 @@ export interface NavItem {
   to:
     | '/inicio'
     | '/caja'
+    | '/catalogo'
     | '/inventario'
     | '/agenda'
     | '/clientes'
@@ -24,6 +25,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/inicio', label: 'Inicio', action: 'dashboard.view', demo: true },
   { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos', demo: true },
+  { to: '/catalogo', label: 'Catálogo', action: 'catalog.view' },
   {
     to: '/inventario',
     label: 'Inventario',
@@ -48,6 +50,16 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/auditoria', label: 'Auditoría', action: 'audit.view' },
   { to: '/ajustes', label: 'Ajustes', action: 'settings.manage' },
 ];
+
+/**
+ * La sección a la que pertenece una ruta: `/catalogo/nuevo` y
+ * `/catalogo/<id>` son de `/catalogo`, así que heredan su acceso.
+ */
+export function sectionOf(pathname: string): NavItem | undefined {
+  return NAV_ITEMS.find(
+    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
+  );
+}
 
 export type Access = 'allowed' | 'module_disabled' | 'forbidden';
 

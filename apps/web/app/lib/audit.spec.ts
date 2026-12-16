@@ -4,7 +4,12 @@ import {
   AUDIT_ENTITIES,
 } from '@app/types';
 import { describe, expect, it } from 'vitest';
-import { ACTION_LABELS, describeChanges, ENTITY_LABELS } from './audit';
+import {
+  ACTION_LABELS,
+  describeActing,
+  describeChanges,
+  ENTITY_LABELS,
+} from './audit';
 
 const context = { storeNames: new Map([['s1', 'Centro']]) };
 
@@ -92,5 +97,33 @@ describe('describeChanges', () => {
 
   it('sin datos no hay líneas', () => {
     expect(describeChanges({ before: null, after: null }, context)).toEqual([]);
+  });
+});
+
+describe('catálogo', () => {
+  it('muestra montos, unidad, IVA y la categoría por su nombre', () => {
+    const lines = describeChanges(
+      {
+        before: { price: 1990, taxRate: 19, unit: 'unit', categoryId: 'c1' },
+        after: { price: 12990, taxRate: 0, unit: 'kg', categoryId: 'c2' },
+      },
+      { ...context, categoryNames: new Map([['c1', 'Lácteos']]) },
+    );
+    expect(lines).toEqual([
+      { label: 'Precio', before: '$1.990', after: '$12.990' },
+      { label: 'IVA', before: '19 %', after: 'Exento' },
+      { label: 'Unidad', before: 'Unidad', after: 'Kilo' },
+      { label: 'Categoría', before: 'Lácteos', after: 'Otra categoría' },
+    ]);
+  });
+});
+
+describe('describeActing', () => {
+  it.each([
+    [null, null],
+    ['s1', 'con PIN en Centro'],
+    ['s9', 'con PIN en otro local'],
+  ])('local %s', (storeId, expected) => {
+    expect(describeActing(storeId, context)).toBe(expected);
   });
 });

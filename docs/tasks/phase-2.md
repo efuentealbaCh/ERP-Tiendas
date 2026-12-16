@@ -104,11 +104,12 @@ T2.4 y T2.5b tocan el mismo módulo y el mismo archivo de pruebas de aislamiento
   - Hecho: `body: 'image'`, límite `photos`, cabeceras de `media.` e `imageChanges` (subir, confirmar y borrar lo que sobre). Falta: `PUT` y `DELETE` de la foto del ítem.
 - [ ] **T2.6 Pantallas** (en tres pull requests: T2.6a categorías, lista y ficha; T2.6b códigos, cámara y precios por local; T2.6c fotos). Listado y ficha de productos y servicios, categorías, códigos (digitar, lector y **cámara del teléfono** con área de lectura amplia), precios por local, fotos con vista previa e **imagen por defecto**, «con PIN en <local>» en la auditoría, y `Permissions-Policy` con `camera=(self)`. Botones según roles, también con un cajero activo. Rutas y menú según permisos. El catálogo no depende de un módulo: lo usan caja, inventario y agenda. Librería de la cámara: `barcode-detector` (diseño, 12.1).
   - Listo cuando: el catálogo completo se administra desde la web, la cámara lee códigos en un iPhone y un Android, y estas pantallas no usan `lib/demo`. Los datos de ejemplo que otras pantallas aún usen se quitan en su fase.
+  - Hecho: T2.6a, T2.6b y T2.6c en la rama `feat/t2-6-catalog-web`. Falta: probar la cámara en un iPhone y un Android reales.
 - [ ] **T2.7 Cierre.** Playwright (crear un producto con código y foto, fijar un precio de local, subir el logo), humo (subir y leer una imagen por `media.`, `Permissions-Policy`; no se crea en el VPS), revisión de código y auditoría de seguridad, con foco en la subida de archivos, la cámara, lo marcado [Nuevo] y el riesgo aceptado R10. Anotar que **los objetos de Garage no tienen respaldo** (ver [later.md](later.md)).
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
-- [ ] **T2.8 Logo del negocio.** `PUT` y `DELETE` del logo con la tubería de las fotos, solo el dueño **con su cuenta** (`settings.manage`, `account: true`), auditoría `business.logo_changed`, `BusinessDto.logo` y sección «Logo» en `/ajustes` con vista previa e imagen por defecto. Lo usará el comprobante de T4.9.
+- [x] **T2.8 Logo del negocio.** `PUT` y `DELETE` del logo con la tubería de las fotos, solo el dueño **con su cuenta** (`settings.manage`, `account: true`), auditoría `business.logo_changed`, `BusinessDto.logo` y sección «Logo» en `/ajustes` con vista previa e imagen por defecto. Lo usará el comprobante de T4.9.
   - Listo cuando: con un cajero activo responde 403 `ACCOUNT_REQUIRED`, el logo reemplazado se borra y subirlo no deja en conflicto el formulario de Ajustes.
-  - Hecho: la api (rutas, auditoría y `BusinessDto.logo`). Falta: la sección «Logo» en `/ajustes`.
+  - Hecho: la api (rutas, auditoría y `BusinessDto.logo`) y la sección «Logo» en `/ajustes`.
 
 ## Fuera de esta fase
 

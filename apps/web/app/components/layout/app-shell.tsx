@@ -12,6 +12,7 @@ import {
   Settings,
   ShieldAlert,
   Store,
+  Tags,
   UserCog,
   UserRound,
   Users,
@@ -26,7 +27,7 @@ import { Button } from '@/components/ui/button';
 import { useBusiness, type CurrentBusiness } from '@/lib/business';
 import {
   accessTo,
-  NAV_ITEMS,
+  sectionOf,
   visibleItems,
   type NavItem,
 } from '@/lib/navigation';
@@ -34,6 +35,7 @@ import {
 const ICONS: Record<NavItem['to'], LucideIcon> = {
   '/inicio': LayoutDashboard,
   '/caja': Receipt,
+  '/catalogo': Tags,
   '/inventario': Package,
   '/agenda': CalendarDays,
   '/clientes': Users,
@@ -290,7 +292,7 @@ export function AppShell({
     select: (state) => state.location.pathname,
   });
   const { roles } = business.membership;
-  const current = NAV_ITEMS.find((item) => item.to === pathname);
+  const current = sectionOf(pathname);
   const access = current
     ? accessTo(current, roles, business.enabledModules)
     : 'allowed';

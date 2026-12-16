@@ -1,6 +1,6 @@
 # Web: guía de la aplicación
 
-Las pantallas de la fase 1 usan la api. Caja, inventario, agenda, clientes e inicio todavía muestran **datos de ejemplo**: exigen ingresar y lo avisan en pantalla. Las reglas generales están en el [CLAUDE.md](../../CLAUDE.md) de la raíz.
+Las pantallas de la fase 1 y el catálogo usan la api. Caja, inventario, agenda, clientes e inicio todavía muestran **datos de ejemplo**: exigen ingresar y lo avisan en pantalla. Las reglas generales están en el [CLAUDE.md](../../CLAUDE.md) de la raíz.
 
 ```bash
 pnpm dev          # http://localhost:3100 (la api en :3000; APP_URL debe ser el origen de la web)
@@ -32,6 +32,7 @@ pnpm build && pnpm --filter @app/web start
 | `/ingresar`, `/invitacion`, `/recuperar` | Acceso. No hay registro público. Los enlaces de correo llevan `#token=…` | Servidor |
 | `/plataforma` | Operador | Cliente |
 | `/equipo`, `/auditoria`, `/ajustes`, `/cuenta` | Aplicación del negocio (`routes/_app/`), conectada | Cliente |
+| `/catalogo`, `/catalogo/nuevo?tipo=producto\|servicio`, `/catalogo/$itemId`, `/catalogo/categorias` | Productos, servicios y categorías, conectada. Qué puede cambiar cada persona sale de `useCatalogAccess()` | Cliente |
 | `/inicio`, `/caja`, `/inventario`, `/agenda`, `/clientes` | Igual, con datos de ejemplo | Cliente |
 | `/healthz` | Señal de vida del contenedor | Servidor |
 
@@ -73,7 +74,8 @@ Solo en el build de producción (Vite en desarrollo inserta scripts sin nonce). 
 
 - Sin `style={…}`, `<style>` ni librerías que inyecten estilos (el `Dialog` de Radix lo hace).
 - Zod va con `jitless` (se configura en `lib/validation.ts`): los esquemas se declaran ahí.
-- El origen de imágenes públicas sale de `VITE_APP_URL` (`media.<dominio>`), que se fija al compilar.
+- El origen de imágenes públicas sale de `VITE_APP_URL` (`media.<dominio>`), que se fija al compilar. `img-src` admite además `blob:`, para la vista previa antes de subir una imagen.
+- `'wasm-unsafe-eval'` existe solo para el lector de códigos con la cámara, cuyo `.wasm` se sirve desde el propio origen. La cámara necesita además `camera=(self)` en `Permissions-Policy` (Caddyfile).
 
 ## Pruebas de punta a punta
 
