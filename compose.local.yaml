@@ -9,6 +9,9 @@ services:
       DOMAIN: localhost
       # No HSTS on localhost: it would also force HTTPS on http://localhost:3100.
       HSTS_MAX_AGE: '0'
+      # localhost and media.localhost are different sites for the browser, so
+      # same-site would block every photo and logo.
+      MEDIA_RESOURCE_POLICY: cross-origin
 
   api:
     environment:

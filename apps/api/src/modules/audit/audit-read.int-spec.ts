@@ -211,6 +211,7 @@ describe('the entries', () => {
           id: expect.any(String),
           at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
           storeId: created.body.id,
+          actingStoreId: null,
           actor: { kind: 'member', userId: A.owner.id, name: 'Dueña' },
           authorizedBy: null,
           action: 'store.created',

@@ -7,7 +7,8 @@ import type {
   ModuleKey,
   Role,
 } from '@app/types';
-import { formatRut, normalizeRut } from '@app/utils';
+import { formatClp, formatRut, normalizeRut } from '@app/utils';
+import { UNIT_LABELS } from './catalog';
 import { formatDateTime } from './format';
 import { BUSINESS_STATUS_LABELS, describeRoles, MODULE_LABELS } from './labels';
 
@@ -33,6 +34,19 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'member_pin.reset': 'PIN restablecido',
   'member_pin.locked': 'PIN bloqueado',
   'platform.admin_granted': 'Permiso de operador otorgado',
+  'business.logo_changed': 'Logo cambiado',
+  'category.created': 'Categoría creada',
+  'category.updated': 'Categoría modificada',
+  'category.deactivated': 'Categoría desactivada',
+  'category.reactivated': 'Categoría reactivada',
+  'catalog_item.created': 'Ítem creado',
+  'catalog_item.updated': 'Ítem modificado',
+  'catalog_item.price_changed': 'Precio modificado',
+  'catalog_item.deactivated': 'Ítem desactivado',
+  'catalog_item.reactivated': 'Ítem reactivado',
+  'catalog_item.photo_changed': 'Foto cambiada',
+  'store_price.set': 'Precio del local fijado',
+  'store_price.removed': 'Precio del local quitado',
 };
 
 export const ENTITY_LABELS: Record<AuditEntity, string> = {
@@ -43,6 +57,9 @@ export const ENTITY_LABELS: Record<AuditEntity, string> = {
   membership: 'Equipo',
   member_pin: 'PIN',
   user: 'Cuentas',
+  category: 'Categorías',
+  catalog_item: 'Catálogo',
+  store_price: 'Precios por local',
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -61,10 +78,32 @@ const FIELD_LABELS: Record<string, string> = {
   sentCount: 'Envíos',
   locked: 'Bloqueado',
   isPlatformAdmin: 'Operador',
+  hasLogo: 'Logo',
+  kind: 'Tipo',
+  categoryId: 'Categoría',
+  price: 'Precio',
+  taxRate: 'IVA',
+  currency: 'Moneda',
+  sku: 'SKU',
+  unit: 'Unidad',
+  minStock: 'Stock mínimo',
+  cost: 'Costo',
+  tracksExpiry: 'Controla vencimiento',
+  durationMinutes: 'Duración',
+  bufferBeforeMinutes: 'Preparación antes',
+  bufferAfterMinutes: 'Preparación después',
+  requiresDeposit: 'Pide seña',
+  barcodes: 'Códigos de barras',
+  hasPhoto: 'Foto',
 };
 
 /** Ids internos que no le dicen nada a quien lee el registro. */
-const HIDDEN_FIELDS = new Set(['userId', 'invitationId', 'membershipId']);
+const HIDDEN_FIELDS = new Set([
+  'userId',
+  'invitationId',
+  'membershipId',
+  'itemId',
+]);
 
 const STATUS_LABELS: Record<string, string> = {
   ...(BUSINESS_STATUS_LABELS satisfies Record<BusinessStatus, string>),
@@ -74,15 +113,30 @@ const STATUS_LABELS: Record<string, string> = {
   revoked: 'Revocada',
 };
 
+const KIND_LABELS: Record<string, string> = {
+  product: 'Producto',
+  service: 'Servicio',
+};
+
 export interface AuditContext {
   /** Nombre de cada local que la persona puede ver. */
   storeNames: ReadonlyMap<string, string>;
+  categoryNames?: ReadonlyMap<string, string>;
+}
+
+/** Con qué PIN se hizo el cambio; `null` si fue con la cuenta. */
+export function describeActing(
+  actingStoreId: string | null,
+  { storeNames }: AuditContext,
+): string | null {
+  if (actingStoreId === null) return null;
+  return `con PIN en ${storeNames.get(actingStoreId) ?? 'otro local'}`;
 }
 
 function formatValue(
   field: string,
   value: unknown,
-  { storeNames }: AuditContext,
+  { storeNames, categoryNames }: AuditContext,
 ): string {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
@@ -105,6 +159,19 @@ function formatValue(
       return normalizeRut(text) ? formatRut(text) : text;
     case 'expiresAt':
       return formatDateTime(text);
+    case 'kind':
+      return KIND_LABELS[text] ?? text;
+    case 'unit':
+      return (UNIT_LABELS as Record<string, string>)[text] ?? text;
+    case 'price':
+    case 'cost':
+      return typeof value === 'number' ? formatClp(value) : text;
+    case 'taxRate':
+      return value === 0 ? 'Exento' : `${text} %`;
+    case 'categoryId':
+      return categoryNames?.get(text) ?? 'Otra categoría';
+    case 'barcodes':
+      return Array.isArray(value) ? value.join(', ') || '—' : text;
     default:
       return text;
   }

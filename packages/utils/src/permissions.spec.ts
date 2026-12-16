@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   assignableRoles,
   can,
+  canManageCatalog,
   changeNeedsAccount,
   isAction,
 } from './permissions.js';
@@ -74,5 +75,38 @@ describe('assignableRoles', () => {
 
   it('no permite asignar roles a un cajero', () => {
     expect(assignableRoles(['cashier'])).toEqual([]);
+  });
+});
+
+describe('catálogo', () => {
+  it('todos lo ven; dueño y administrador lo cambian', () => {
+    expect(can('cashier', 'catalog.view')).toBe(true);
+    expect(can('professional', 'catalog.view')).toBe(true);
+    expect(can('owner', 'catalog.manage')).toBe(true);
+    expect(can('manager', 'catalog.manage')).toBe(true);
+    expect(can('stock', 'catalog.manage')).toBe(false);
+    expect(can('cashier', 'catalog.store_price.manage')).toBe(false);
+  });
+
+  it('el costo lo ven dueño, administrador y bodega', () => {
+    expect(can('stock', 'catalog.cost.view')).toBe(true);
+    expect(can('cashier', 'catalog.cost.view')).toBe(false);
+    expect(can('reception', 'catalog.cost.view')).toBe(false);
+  });
+
+  it('un administrador limitado a algunos locales no cambia el catálogo (D3)', () => {
+    expect(canManageCatalog({ roles: ['manager'], storeIds: [] })).toBe(true);
+    expect(
+      canManageCatalog({ roles: ['manager'], storeIds: ['local-a'] }),
+    ).toBe(false);
+    expect(canManageCatalog({ roles: ['stock'], storeIds: [] })).toBe(false);
+  });
+
+  it('con PIN el cambio depende de los roles del cajero activo (D4)', () => {
+    // El dueño que entra con el PIN de un cajero queda con los roles del cajero.
+    expect(canManageCatalog({ roles: ['cashier'], storeIds: [] })).toBe(false);
+    expect(
+      canManageCatalog({ roles: ['cashier', 'manager'], storeIds: [] }),
+    ).toBe(true);
   });
 });

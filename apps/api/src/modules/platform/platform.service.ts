@@ -21,7 +21,8 @@ import { PlatformDbService } from '../../infra/context';
 import { dbEffect } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
-import { cursorPosition, encodeAuditCursor } from '../audit/audit-cursor';
+import { cursorPosition } from '../../http/cursor';
+import { decodeAuditCursor, encodeAuditCursor } from '../audit/audit-cursor';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { BusinessRepository } from '../businesses/business.repository';
 import { businessNotFound } from '../businesses/errors';
@@ -128,7 +129,7 @@ export class PlatformService extends Context.Service<PlatformService>()(
         query: PlatformBusinessQuery,
       ): Effect.fn.Return<Page<PlatformBusinessDto>, ServiceError> {
         const { cursor, limit = PAGE_LIMIT_DEFAULT, status, q } = query;
-        const after = yield* cursorPosition(cursor);
+        const after = yield* cursorPosition(cursor, decodeAuditCursor);
         return yield* db.runEffect((tx) =>
           Effect.gen(function* () {
             const rows = yield* dbEffect(() =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { cleanLine, cleanText } from './text.js';
+import { cleanLine, cleanText, hasVisibleText } from './text.js';
 
 describe('cleanLine', () => {
   it.each([
@@ -104,4 +104,21 @@ describe('entradas que no son texto', () => {
       expect(cleanText(value)).toBe(value);
     },
   );
+});
+
+describe('hasVisibleText', () => {
+  it.each(['Ñ', '7', '#', 'a b', '😀'])('%p tiene algo visible', (value) => {
+    expect(hasVisibleText(value)).toBe(true);
+  });
+
+  it.each([
+    ['vacío', ''],
+    ['espacios', '   '],
+    ['braille en blanco', '\u2800'],
+    ['uso privado', '\uE000'],
+    ['tilde combinable suelta', '\u0303'],
+    ['ancho cero', '\u200B'],
+  ])('%s no tiene nada visible', (_case, value) => {
+    expect(hasVisibleText(value)).toBe(false);
+  });
 });

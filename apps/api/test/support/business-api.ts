@@ -15,6 +15,8 @@ import { runMigrations } from '../../src/infra/database/migrator';
 import type { Tx } from '../../src/infra/database/tenant-db';
 import { PasswordHasher } from '../../src/modules/auth/password';
 import { captureLogger } from './capture-logger';
+import { UNREACHABLE_MEDIA_ENV } from './media-env';
+import type { MediaStorageEnv } from '../../src/infra/storage/media-storage';
 import {
   startPostgres,
   startValkey,
@@ -87,7 +89,10 @@ export class BusinessApi {
     private readonly passwordHash: string,
   ) {}
 
-  static async start(): Promise<BusinessApi> {
+  /** @param media Un Garage real; sin él, las rutas que suben fotos dan 503. */
+  static async start(
+    media: MediaStorageEnv = UNREACHABLE_MEDIA_ENV,
+  ): Promise<BusinessApi> {
     const [postgres, valkey] = await Promise.all([
       startPostgres(),
       startValkey(),
@@ -106,6 +111,7 @@ export class BusinessApi {
         VALKEY_URL: valkey.url(),
         APP_URL,
         BETTER_AUTH_SECRET: JWT_SECRET,
+        ...media,
       },
       logger: log.logger,
     });
@@ -317,13 +323,18 @@ export class BusinessApi {
       pins: await of('member_pins'),
       invitations: await of('invitations'),
       audit: await of('audit_log'),
+      categories: await of('categories'),
+      items: await of('catalog_items'),
+      barcodes: await of('item_barcodes'),
+      storePrices: await of('store_prices'),
+      priceHistory: await of('price_history'),
     };
   }
 
   /** Las entradas de auditoría de un negocio, en orden de escritura. */
   auditOf(businessId: string) {
     return this.sql(
-      `SELECT store_id, actor_kind, actor_user_id, actor_name, action, entity,
+      `SELECT store_id, acting_store_id, actor_kind, actor_user_id, actor_name, action, entity,
               entity_id, before, after, reason, request_id
        FROM audit_log WHERE business_id = $1 ORDER BY at, id`,
       [businessId],
@@ -382,15 +393,23 @@ export class BusinessApi {
     return cookie;
   }
 
-  /** Ingresa y devuelve un cliente que envía su cookie y su `Origin`. */
-  async signIn(user: TestUser, base = this.base) {
-    const ip = this.newIp();
+  /** La cabecera `Cookie` de su sesión, para armar solicitudes a mano. */
+  cookieOf(user: TestUser, ip = this.newIp()): Promise<string> {
     let session = this.sessions.get(user.id);
     if (!session) {
       session = this.accessCookie(user, ip);
       this.sessions.set(user.id, session);
     }
-    const cookie = await session;
+    return session;
+  }
+
+  /**
+   * Ingresa y devuelve un cliente que envía su cookie y su `Origin`. Un cuerpo
+   * `Blob` viaja tal cual, con su tipo; cualquier otro, como JSON.
+   */
+  async signIn(user: TestUser, base = this.base) {
+    const ip = this.newIp();
+    const cookie = await this.cookieOf(user, ip);
 
     const request = async (
       method: string,
@@ -403,9 +422,14 @@ export class BusinessApi {
           cookie,
           'x-forwarded-for': ip,
           ...(method === 'GET' ? {} : { origin: APP_URL }),
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(body === undefined || body instanceof Blob
+            ? {}
+            : { 'content-type': 'application/json' }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body:
+          body === undefined || body instanceof Blob
+            ? body
+            : JSON.stringify(body),
         signal: AbortSignal.timeout(15_000),
       });
       const text = await response.text();

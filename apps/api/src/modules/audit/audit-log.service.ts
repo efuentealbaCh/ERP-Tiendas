@@ -15,7 +15,8 @@ import type { BusinessContext } from '../../http/routes';
 import { TenantDbService } from '../../infra/context';
 import { dbEffect } from '../../infra/database/errors';
 import type { ServiceError } from '../../infra/effect';
-import { cursorPosition, encodeAuditCursor } from './audit-cursor';
+import { cursorPosition } from '../../http/cursor';
+import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
 import { AuditRepository, type AuditVisibility } from './audit.repository';
 
 function visibleTo(actor: BusinessContext): AuditVisibility {
@@ -39,7 +40,7 @@ export class AuditLogService extends Context.Service<AuditLogService>()(
         query: AuditQuery,
       ): Effect.fn.Return<Page<AuditEntryDto>, ServiceError> {
         const { cursor, limit = PAGE_LIMIT_DEFAULT, ...filters } = query;
-        const after = yield* cursorPosition(cursor);
+        const after = yield* cursorPosition(cursor, decodeAuditCursor);
         const rows = yield* db.runEffect(actor.businessId, (tx) =>
           dbEffect(() =>
             repository.list(tx, actor.businessId, {

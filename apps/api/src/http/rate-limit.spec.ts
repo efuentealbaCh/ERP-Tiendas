@@ -72,6 +72,11 @@ describe('the approved limits', () => {
         { by: 'ip', max: 300, windowMs: MINUTE },
         { by: 'user', max: 5, windowMs: 15 * MINUTE },
       ],
+      photos: [
+        { by: 'ip', max: 300, windowMs: MINUTE },
+        { by: 'user', max: 30, windowMs: 15 * MINUTE },
+        { by: 'business', max: 120, windowMs: HOUR, shared: true },
+      ],
       cashier: [
         { by: 'ip', max: 300, windowMs: MINUTE },
         { by: 'session', max: 20, windowMs: 15 * MINUTE },

@@ -27,6 +27,37 @@ export function Loading({
   );
 }
 
+/** Filas en gris, quietas, mientras llega un listado. */
+export function ListSkeleton({
+  label,
+  rows = 6,
+}: {
+  label: string;
+  rows?: number;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      className="grid gap-0.5 rounded-lg border bg-card p-1"
+    >
+      {Array.from({ length: rows }, (_, row) => (
+        <div
+          key={row}
+          aria-hidden
+          className="flex min-h-16 items-center gap-3 px-2.5 py-2"
+        >
+          <div className="size-12 shrink-0 rounded-lg bg-muted" />
+          <div className="grid flex-1 gap-2">
+            <div className="h-3.5 w-2/5 rounded bg-muted" />
+            <div className="h-3 w-1/4 rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Un fallo con salida: siempre se puede reintentar. */
 export function ErrorState({
   error,

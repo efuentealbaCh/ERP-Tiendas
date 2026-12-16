@@ -63,6 +63,7 @@ interface EffectiveMember {
   readonly membershipId: string;
   readonly roles: readonly Role[];
   readonly storeIds: readonly string[];
+  readonly membershipStoreIds: readonly string[];
 }
 
 export class BusinessAccessService extends Context.Service<BusinessAccessService>()(
@@ -95,7 +96,12 @@ export class BusinessAccessService extends Context.Service<BusinessAccessService
           stores.find(tx, businessId, storeId),
         );
         if (!account?.active || !store?.active) return null;
-        return { ...membership, actorName: account.name, storeIds: [storeId] };
+        return {
+          ...membership,
+          actorName: account.name,
+          storeIds: [storeId],
+          membershipStoreIds: membership.storeIds,
+        };
       });
 
       /**
@@ -116,7 +122,11 @@ export class BusinessAccessService extends Context.Service<BusinessAccessService
           session.userId,
         );
         if (!opener) return yield* businessNotFound();
-        const own = { ...opener, actorName: session.name };
+        const own = {
+          ...opener,
+          actorName: session.name,
+          membershipStoreIds: opener.storeIds,
+        };
         if (!acting) return own;
         if (requirement.cashierSwitch) {
           // Una lista vacía significa todos los locales: no se puede devolver
@@ -314,6 +324,8 @@ export class BusinessAccessService extends Context.Service<BusinessAccessService
             membershipId,
             name,
             roles,
+            storeIds:
+              cashier && business ? [...cashier.membershipStoreIds] : [],
             since: acting.since.toISOString(),
             valid: cashier !== null && business !== null,
           },

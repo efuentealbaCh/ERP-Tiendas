@@ -4,6 +4,26 @@
  * `jitless: true` evita `new Function`, que la CSP estricta de la web bloquea.
  */
 import {
+  CATALOG_QUERY_MAX,
+  CATEGORY_NAME_MAX,
+  ITEM_KINDS,
+  ITEM_NAME_MAX,
+  MAX_BARCODES_PER_ITEM,
+  MAX_PRICE,
+  PRODUCT_UNITS,
+  SERVICE_BUFFER_MAX,
+  SERVICE_DURATION_MAX,
+  SKU_MAX,
+  TAX_RATES,
+  type CatalogItemQuery,
+  type CatalogLookupQuery,
+  type CreateCategoryRequest,
+  type CreateProductRequest,
+  type CreateServiceRequest,
+  type SetStorePriceRequest,
+  type UpdateCategoryRequest,
+  type UpdateProductRequest,
+  type UpdateServiceRequest,
   AUDIT_ACTIONS,
   AUDIT_ENTITIES,
   BUSINESS_STATUSES,
@@ -34,9 +54,10 @@ import {
   type UpdateStoreRequest,
 } from '@app/types';
 import { z } from 'zod';
+import { normalizeBarcode } from './barcode.js';
 import { checkPin } from './pin.js';
 import { normalizeRut } from './rut.js';
-import { cleanLine, cleanText } from './text.js';
+import { cleanLine, cleanText, hasVisibleText } from './text.js';
 
 z.config({ jitless: true });
 
@@ -396,3 +417,222 @@ export const auditQuerySchema: z.ZodType<AuditQuery> = z.strictObject({
   from: calendarDaySchema.optional(),
   to: calendarDaySchema.optional(),
 });
+
+// --- Catalog ---
+
+/** Holgado: lleva el `sort_key` de un nombre de 120 caracteres, en UTF-8 y base64url. */
+export const MAX_CATALOG_CURSOR_INPUT = 2_048;
+/** Holgado: un código inválido no es error, da una página vacía o 404. */
+export const MAX_BARCODE_INPUT = 32;
+/** Mayor stock mínimo en unidad base (gramos o mililitros incluidos). */
+export const MAX_MIN_STOCK = 999_999_999;
+
+const SKU_PATTERN = new RegExp(`^[A-Z0-9][A-Z0-9._/-]{0,${SKU_MAX - 1}}$`);
+const BOOLEAN = 'Debe ser verdadero o falso.';
+const NO_VISIBLE_TEXT = 'Escribe un nombre con letras o números.';
+
+/**
+ * Nombre de una línea: `cleanLine`, al menos un carácter visible y largo
+ * máximo, en ese orden.
+ */
+export function visibleNameSchema(max: number) {
+  return z
+    .string({ error: TEXT })
+    .transform((value) => cleanLine(value))
+    .pipe(
+      z
+        .string()
+        .min(1, REQUIRED)
+        .refine(hasVisibleText, NO_VISIBLE_TEXT)
+        .max(max, TOO_LONG),
+    );
+}
+
+/** Monto entero en CLP, de 0 a `MAX_PRICE`. */
+export const priceSchema = z
+  .int({ error: 'Debe ser un monto entero en pesos.' })
+  .min(0, 'No puede ser negativo.')
+  .max(MAX_PRICE, 'Es demasiado alto.');
+
+const taxRateSchema = z.union(
+  TAX_RATES.map((rate) => z.literal(rate)),
+  { error: 'El IVA debe ser 19 o 0 (exento).' },
+);
+
+/** `sku` en mayúsculas; vacío o `null` lo quita. */
+export const skuSchema = z.union([
+  z.null(),
+  z
+    .string({ error: TEXT })
+    .transform((value) => value.trim().toUpperCase())
+    .pipe(
+      z.union([
+        z.literal('').transform(() => null),
+        z
+          .string()
+          .max(SKU_MAX, TOO_LONG)
+          .regex(
+            SKU_PATTERN,
+            'Usa letras, números y . _ / - (empieza con letra o número).',
+          ),
+      ]),
+    ),
+]);
+
+/**
+ * Lista completa de códigos de un producto, ya normalizados (D14). Un código
+ * inválido o repetido tras normalizar (un UPC-A y su EAN-13, R11) se informa en
+ * `barcodes.<índice>`.
+ */
+export const barcodeListSchema = z
+  .array(z.string({ error: TEXT }).max(MAX_BARCODE_INPUT, TOO_LONG), {
+    error: 'Debe ser una lista de códigos.',
+  })
+  .max(
+    MAX_BARCODES_PER_ITEM,
+    `Usa como máximo ${MAX_BARCODES_PER_ITEM} códigos.`,
+  )
+  .transform((codes, context) => {
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+    codes.forEach((code, index) => {
+      const value = normalizeBarcode(code);
+      if (!value) {
+        context.addIssue({
+          code: 'custom',
+          path: [index],
+          message:
+            'No es un código de barras válido (EAN-8, EAN-13, UPC-A o UPC-E).',
+        });
+      } else if (seen.has(value)) {
+        context.addIssue({
+          code: 'custom',
+          path: [index],
+          message: 'Este código ya está en la lista.',
+        });
+      } else {
+        seen.add(value);
+        normalized.push(value);
+      }
+    });
+    return normalized;
+  });
+
+const categoryIdSchema = z.union([z.null(), uuidSchema]);
+const unitSchema = z.enum(PRODUCT_UNITS, { error: INVALID_OPTION });
+const minStockSchema = z
+  .int({ error: 'Debe ser un número entero.' })
+  .min(0, 'No puede ser negativo.')
+  .max(MAX_MIN_STOCK, 'Es demasiado alto.');
+const costSchema = z.union([z.null(), priceSchema]);
+const durationSchema = z
+  .int({ error: 'Debe ser un número entero de minutos.' })
+  .min(1, 'Debe durar al menos un minuto.')
+  .max(SERVICE_DURATION_MAX, 'Es demasiado largo.');
+const bufferSchema = z
+  .int({ error: 'Debe ser un número entero de minutos.' })
+  .min(0, 'No puede ser negativo.')
+  .max(SERVICE_BUFFER_MAX, 'Es demasiado largo.');
+const itemNameSchema = visibleNameSchema(ITEM_NAME_MAX);
+
+export const createCategoryRequestSchema: z.ZodType<CreateCategoryRequest> =
+  z.strictObject({ name: visibleNameSchema(CATEGORY_NAME_MAX) });
+
+export const updateCategoryRequestSchema: z.ZodType<UpdateCategoryRequest> =
+  z.strictObject({
+    name: visibleNameSchema(CATEGORY_NAME_MAX).optional(),
+    active: z.boolean({ error: BOOLEAN }).optional(),
+    revision: revisionSchema,
+  });
+
+const productFields = {
+  name: itemNameSchema,
+  categoryId: categoryIdSchema.optional(),
+  price: priceSchema,
+  taxRate: taxRateSchema.optional(),
+  sku: skuSchema.optional(),
+  unit: unitSchema.optional(),
+  minStock: minStockSchema.optional(),
+  cost: costSchema.optional(),
+  tracksExpiry: z.boolean({ error: BOOLEAN }).optional(),
+  barcodes: barcodeListSchema.optional(),
+};
+
+const serviceFields = {
+  name: itemNameSchema,
+  categoryId: categoryIdSchema.optional(),
+  price: z.union([z.null(), priceSchema]),
+  taxRate: taxRateSchema.optional(),
+  durationMinutes: durationSchema,
+  bufferBeforeMinutes: bufferSchema.optional(),
+  bufferAfterMinutes: bufferSchema.optional(),
+  requiresDeposit: z.boolean({ error: BOOLEAN }).optional(),
+};
+
+export const createProductRequestSchema: z.ZodType<CreateProductRequest> =
+  z.strictObject({ kind: z.literal('product'), ...productFields });
+
+export const createServiceRequestSchema: z.ZodType<CreateServiceRequest> =
+  z.strictObject({ kind: z.literal('service'), ...serviceFields });
+
+/** Elige el esquema por `kind`: un servicio con `barcodes` falla (estricto). */
+export const createCatalogItemRequestSchema = z.discriminatedUnion(
+  'kind',
+  [
+    z.strictObject({ kind: z.literal('product'), ...productFields }),
+    z.strictObject({ kind: z.literal('service'), ...serviceFields }),
+  ],
+  { error: 'Indica si es un producto o un servicio.' },
+);
+
+const editable = {
+  active: z.boolean({ error: BOOLEAN }).optional(),
+  revision: revisionSchema,
+};
+
+/** El `PATCH` de un producto: la api lo elige por el `kind` guardado. */
+export const updateProductRequestSchema: z.ZodType<UpdateProductRequest> =
+  z.strictObject({
+    ...z.object(productFields).partial().shape,
+    ...editable,
+  });
+
+export const updateServiceRequestSchema: z.ZodType<UpdateServiceRequest> =
+  z.strictObject({
+    ...z.object(serviceFields).partial().shape,
+    ...editable,
+  });
+
+export const catalogItemQuerySchema: z.ZodType<CatalogItemQuery> =
+  z.strictObject({
+    cursor: z
+      .string({ error: CURSOR_MSG })
+      .max(MAX_CATALOG_CURSOR_INPUT, CURSOR_MSG)
+      .optional(),
+    limit: pageLimitSchema.optional(),
+    q: z
+      .string({ error: TEXT })
+      .transform((value) => cleanLine(value))
+      .pipe(z.string().max(CATALOG_QUERY_MAX, TOO_LONG))
+      .optional(),
+    barcode: z
+      .string({ error: TEXT })
+      .max(MAX_BARCODE_INPUT, TOO_LONG)
+      .optional(),
+    kind: z.enum(ITEM_KINDS, { error: INVALID_OPTION }).optional(),
+    categoryId: z.union([z.literal('none'), uuidSchema]).optional(),
+    active: z
+      .enum(['true', 'false', 'all'], { error: INVALID_OPTION })
+      .optional(),
+  });
+
+export const setStorePriceRequestSchema: z.ZodType<SetStorePriceRequest> =
+  z.strictObject({ price: priceSchema });
+
+export const catalogLookupQuerySchema: z.ZodType<CatalogLookupQuery> =
+  z.strictObject({
+    code: z
+      .string({ error: TEXT })
+      .min(1, REQUIRED)
+      .max(MAX_BARCODE_INPUT, TOO_LONG),
+  });

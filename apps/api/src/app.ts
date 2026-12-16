@@ -13,6 +13,11 @@ import { PlatformDb, TenantDb } from './infra/database/tenant-db';
 import type { Logger } from './infra/logger/logger';
 import { createApiQueues } from './infra/queue/api-queues';
 import {
+  createMediaStorage,
+  MediaStorage,
+  type MediaStorageEnv,
+} from './infra/storage/media-storage';
+import {
   closeValkeyClient,
   createValkeyClient,
   type ValkeyClient,
@@ -48,7 +53,8 @@ export interface ApiOptions {
     | 'VALKEY_URL'
     | 'APP_URL'
     | 'BETTER_AUTH_SECRET'
-  >;
+  > &
+    MediaStorageEnv;
   readonly logger: Logger;
   readonly timeouts?: Partial<ApiTimeouts>;
 }
@@ -94,7 +100,7 @@ class ApiServer extends Context.Service<ApiServer, Server>()(
 /**
  * Capa dueña de los recursos. Cada uno depende del anterior, así que se liberan
  * en orden inverso: primero el servidor HTTP (deja de entrar trabajo), luego
- * Valkey con sus colas y al final PostgreSQL.
+ * Valkey con sus colas, después PostgreSQL y al final el cliente de Garage.
  */
 function apiLayer({ env, logger, timeouts }: ApiOptions) {
   const limits = { ...DEFAULT_TIMEOUTS, ...timeouts };
@@ -159,10 +165,21 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
     ),
   );
 
+  // Crear el cliente no conecta con Garage: si está caído, solo fallan las fotos.
+  const mediaLayer = Layer.effect(
+    MediaStorage,
+    resource(
+      'media-storage',
+      () => createMediaStorage(env, logger),
+      async (storage) => storage.close(),
+    ),
+  );
+
   const wiringLayer = Layer.unwrap(
     Effect.gen(function* () {
       const postgres = yield* Postgres;
       const valkey = yield* Valkey;
+      const media = yield* MediaStorage;
       return apiWiringLayer({
         env,
         postgres: postgres.app,
@@ -170,6 +187,7 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
         platformDb: new PlatformDb(postgres.platform),
         valkey: valkey.client,
         emails: valkey.queues.emails,
+        media,
         logger,
         healthTimeoutMs: limits.healthMs,
         rateLimitTimeoutMs: limits.rateLimitMs,
@@ -196,7 +214,11 @@ function apiLayer({ env, logger, timeouts }: ApiOptions) {
 
   return serverLayer.pipe(
     Layer.provide(wiringLayer),
-    Layer.provide(valkeyLayer.pipe(Layer.provideMerge(postgresLayer))),
+    Layer.provide(
+      valkeyLayer.pipe(
+        Layer.provideMerge(postgresLayer.pipe(Layer.provideMerge(mediaLayer))),
+      ),
+    ),
   );
 }
 

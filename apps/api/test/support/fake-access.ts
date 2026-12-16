@@ -66,6 +66,7 @@ export function fakeAccess() {
         membershipId: '0193f1a2-0000-7000-8000-0000000000cc',
         roles: ['owner'],
         storeIds: [],
+        membershipStoreIds: [],
         businessId: target.businessId,
         storeId: target.storeId,
         acting: false,

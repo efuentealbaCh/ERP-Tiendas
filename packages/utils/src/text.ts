@@ -65,3 +65,19 @@ export function cleanText(value: unknown): unknown {
       .trim()
   );
 }
+
+/**
+ * Lo que cuenta como visible: letras, números, puntuación y símbolos, salvo el
+ * braille en blanco (U+2800) y lo que Unicode manda no dibujar. Las categorías
+ * dejan fuera los de uso privado, los no asignados y las marcas sueltas.
+ */
+const VISIBLE =
+  /(?!⠀)(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/**
+ * Indica si el texto tiene al menos un carácter visible. Se usa después de
+ * `cleanLine`: un nombre como «⠀» o una tilde suelta parece vacío.
+ */
+export function hasVisibleText(value: string): boolean {
+  return VISIBLE.test(value);
+}

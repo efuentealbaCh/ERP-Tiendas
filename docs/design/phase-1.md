@@ -565,7 +565,7 @@ Las cuatro pruebas de `CLAUDE.md` (T1.2) corren como `erp_app` contra PostgreSQL
 
 - `app.set('trust proxy', 1)`: un salto (Caddy en producción; el proxy de Nitro en desarrollo).
 - En `POST`, `PUT`, `PATCH` y `DELETE`, también en rutas públicas (evita forzar un ingreso desde otro sitio): `Origin` debe ser exactamente el origen de `APP_URL`. Si falta `Origin`, se acepta solo con `Sec-Fetch-Site: same-origin`. Si no, 403 `ORIGIN_NOT_ALLOWED`.
-- Los cuerpos deben ser `application/json` (415 `UNSUPPORTED_MEDIA_TYPE`): un formulario de otro sitio no puede enviar JSON sin un preflight.
+- Los cuerpos deben ser `application/json` (415 `UNSUPPORTED_MEDIA_TYPE`): un formulario de otro sitio no puede enviar JSON sin un preflight. La excepción son las rutas declaradas como imagen (`body: 'image'`, fase 2, D18), que aceptan solo `image/jpeg`, `image/png` e `image/webp`: esos tipos también exigen un preflight. `multipart/form-data` no se acepta.
 - **[Sin verificar; T1.5]** que el `devProxy` de Nitro conserve `Origin` y agregue `X-Forwarded-For`.
 
 ### 6.5 Límites de solicitudes [Propuesto]

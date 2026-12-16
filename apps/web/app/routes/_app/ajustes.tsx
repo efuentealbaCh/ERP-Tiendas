@@ -2,8 +2,9 @@ import type { BusinessDto, StoreDto } from '@app/types';
 import { formatRut } from '@app/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { LogoSection } from '@/components/settings/logo-section';
 import { ModulesForm } from '@/components/settings/modules-form';
 import { StoreForm, timezoneLabel } from '@/components/settings/store-form';
 import { DataTable } from '@/components/shared/data-table';
@@ -11,10 +12,10 @@ import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
+import { Section } from '@/components/shared/section';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { useAction } from '@/hooks/use-action';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
@@ -25,30 +26,6 @@ import { businessSchema } from '@/lib/validation';
 export const Route = createFileRoute('/_app/ajustes')({
   component: SettingsPage,
 });
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card>
-      <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4">
-        <div className="grid gap-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          {description && (
-            <p className="text-sm text-muted-foreground">{description}</p>
-          )}
-        </div>
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
 
 function SettingsPage() {
   const { stores } = useBusiness();
@@ -143,6 +120,7 @@ function Settings() {
         {/* Con cada revisión nueva el formulario parte de lo guardado. */}
         <BusinessForm key={business.revision} onMessage={setBusinessMessage} />
       </Section>
+      <LogoSection />
       <Stores />
       <Section
         title="Módulos"

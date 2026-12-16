@@ -12,6 +12,7 @@ export interface Business {
   readonly name: string;
   readonly rut: string | null;
   readonly status: BusinessStatus;
+  readonly logoKey: string | null;
   readonly revision: number;
 }
 
@@ -20,6 +21,7 @@ const COLUMNS = {
   name: businesses.name,
   rut: businesses.rut,
   status: businesses.status,
+  logoKey: businesses.logoKey,
   revision: businesses.revision,
 };
 
@@ -42,6 +44,29 @@ export class BusinessRepository {
       .from(businesses)
       .where(eq(businesses.id, businessId))
       .for('no key update');
+  }
+
+  /**
+   * Cambia la imagen del logo, sin subir la revisión: no debe dejar en
+   * conflicto el formulario del negocio.
+   *
+   * @param logoKey `null` lo quita.
+   * @returns El negocio como quedó y la clave que tenía, o `null` si no existe.
+   */
+  async setLogoKey(
+    tx: Tx,
+    businessId: string,
+    logoKey: string | null,
+  ): Promise<{ business: Business; previous: string | null } | null> {
+    const rows = await tx.db
+      .update(businesses)
+      .set({ logoKey, updatedAt: sql`now()` })
+      .where(eq(businesses.id, businessId))
+      .returning({ ...COLUMNS, previous: sql<string | null>`old.logo_key` });
+    const row = rows[0];
+    if (!row) return null;
+    const { previous, ...business } = row;
+    return { business, previous };
   }
 
   /** @returns `null` si la revisión ya no es `revision`. */
