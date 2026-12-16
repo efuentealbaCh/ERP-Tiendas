@@ -2,6 +2,7 @@ import {
   AUDIT_ACTIONS,
   type AuditEntryDto,
   type AuditQuery,
+  type CategoryDto,
   type Page,
 } from '@app/types';
 import { createFileRoute } from '@tanstack/react-router';
@@ -14,8 +15,14 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePaged } from '@/hooks/use-paged';
+import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { ACTION_LABELS, describeChanges, ENTITY_LABELS } from '@/lib/audit';
+import {
+  ACTION_LABELS,
+  describeActing,
+  describeChanges,
+  ENTITY_LABELS,
+} from '@/lib/audit';
 import { businessPath, useBusiness } from '@/lib/business';
 import { formatDateTime } from '@/lib/format';
 
@@ -53,7 +60,16 @@ function AuditPage() {
         query: { ...filters, cursor },
       }),
   );
-  const storeNames = new Map(stores.map((store) => [store.id, store.name]));
+  // Solo ponen nombre a las categorías del detalle: si no llegan, se lee igual.
+  const categories = useResource(`categories|${businessId}`, () =>
+    api.request<CategoryDto[]>(businessPath(businessId, '/catalog/categories')),
+  );
+  const context = {
+    storeNames: new Map(stores.map((store) => [store.id, store.name])),
+    categoryNames: new Map(
+      (categories.data ?? []).map((category) => [category.id, category.name]),
+    ),
+  };
   const filtered = Object.keys(filters).length > 0;
 
   function apply(event: FormEvent<HTMLFormElement>) {
@@ -156,8 +172,19 @@ function AuditPage() {
             },
             {
               header: 'Quién',
-              cell: (row) =>
-                row.actor.kind === 'platform' ? 'Plataforma' : row.actor.name,
+              cell: (row) => {
+                if (row.actor.kind === 'platform') return 'Plataforma';
+                const acting = describeActing(row.actingStoreId, context);
+                if (!acting) return row.actor.name;
+                return (
+                  <div className="grid">
+                    {row.actor.name}
+                    <span className="text-xs text-muted-foreground">
+                      {acting}
+                    </span>
+                  </div>
+                );
+              },
             },
             {
               header: 'Autorizó',
@@ -173,7 +200,7 @@ function AuditPage() {
                   <span className="text-xs text-muted-foreground">
                     {ENTITY_LABELS[row.entity] ?? row.entity}
                     {row.storeId &&
-                      ` · ${storeNames.get(row.storeId) ?? 'Otro local'}`}
+                      ` · ${context.storeNames.get(row.storeId) ?? 'Otro local'}`}
                   </span>
                 </div>
               ),
@@ -181,7 +208,7 @@ function AuditPage() {
             {
               header: 'Detalle',
               cell: (row) => {
-                const changes = describeChanges(row, { storeNames });
+                const changes = describeChanges(row, context);
                 if (changes.length === 0 && !row.reason) return '—';
                 return (
                   <ul className="w-64 whitespace-normal">

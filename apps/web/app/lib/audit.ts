@@ -7,7 +7,8 @@ import type {
   ModuleKey,
   Role,
 } from '@app/types';
-import { formatRut, normalizeRut } from '@app/utils';
+import { formatClp, formatRut, normalizeRut } from '@app/utils';
+import { UNIT_LABELS } from './catalog';
 import { formatDateTime } from './format';
 import { BUSINESS_STATUS_LABELS, describeRoles, MODULE_LABELS } from './labels';
 
@@ -112,15 +113,30 @@ const STATUS_LABELS: Record<string, string> = {
   revoked: 'Revocada',
 };
 
+const KIND_LABELS: Record<string, string> = {
+  product: 'Producto',
+  service: 'Servicio',
+};
+
 export interface AuditContext {
   /** Nombre de cada local que la persona puede ver. */
   storeNames: ReadonlyMap<string, string>;
+  categoryNames?: ReadonlyMap<string, string>;
+}
+
+/** Con qué PIN se hizo el cambio; `null` si fue con la cuenta. */
+export function describeActing(
+  actingStoreId: string | null,
+  { storeNames }: AuditContext,
+): string | null {
+  if (actingStoreId === null) return null;
+  return `con PIN en ${storeNames.get(actingStoreId) ?? 'otro local'}`;
 }
 
 function formatValue(
   field: string,
   value: unknown,
-  { storeNames }: AuditContext,
+  { storeNames, categoryNames }: AuditContext,
 ): string {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
@@ -143,6 +159,19 @@ function formatValue(
       return normalizeRut(text) ? formatRut(text) : text;
     case 'expiresAt':
       return formatDateTime(text);
+    case 'kind':
+      return KIND_LABELS[text] ?? text;
+    case 'unit':
+      return (UNIT_LABELS as Record<string, string>)[text] ?? text;
+    case 'price':
+    case 'cost':
+      return typeof value === 'number' ? formatClp(value) : text;
+    case 'taxRate':
+      return value === 0 ? 'Exento' : `${text} %`;
+    case 'categoryId':
+      return categoryNames?.get(text) ?? 'Otra categoría';
+    case 'barcodes':
+      return Array.isArray(value) ? value.join(', ') || '—' : text;
     default:
       return text;
   }
