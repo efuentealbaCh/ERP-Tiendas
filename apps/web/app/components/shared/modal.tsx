@@ -6,7 +6,9 @@ import { cn } from '@/lib/utils';
 /**
  * Ventana sobre la pantalla con el `<dialog>` del navegador: atrapa el foco, se
  * cierra con Escape y lo devuelve al botón que la abrió. No inserta estilos en
- * línea, que la CSP bloquearía.
+ * línea, que la CSP bloquearía. El foco empieza en el campo marcado con
+ * `data-autofocus`: `autoFocus` de React no sirve, porque enfoca antes de que
+ * se abra la ventana.
  */
 export function Modal({
   title,
@@ -30,6 +32,7 @@ export function Modal({
   useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    dialog?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => dialog?.close();
   }, []);
 

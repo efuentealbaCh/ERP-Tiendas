@@ -176,7 +176,7 @@ function StorePriceModal({
           label="Precio con IVA"
           inputMode="numeric"
           autoComplete="off"
-          autoFocus
+          data-autofocus
           error={errors.price?.message}
           {...register('price')}
         />

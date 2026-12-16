@@ -228,7 +228,7 @@ function CategoryModal({
         <FormField
           label="Nombre"
           autoComplete="off"
-          autoFocus
+          data-autofocus
           error={errors.name?.message}
           {...register('name')}
         />
