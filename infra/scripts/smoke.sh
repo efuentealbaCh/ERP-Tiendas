@@ -844,8 +844,11 @@ check_media_key() {
 		pass "$name"
 		headers_text=$(tr -d '\r' <"$headers")
 		wrong=
+		# localhost and media.localhost are not one site: compose.local.yaml opens it.
+		resource_policy=same-site
+		[ "$host" != localhost ] || resource_policy=cross-origin
 		for expected in 'content-type: *image/webp' 'cache-control: *public, max-age=31536000, immutable' \
-			"content-security-policy: *default-src 'none'; sandbox" 'cross-origin-resource-policy: *same-site' \
+			"content-security-policy: *default-src 'none'; sandbox" "cross-origin-resource-policy: *$resource_policy" \
 			'x-content-type-options: *nosniff'; do
 			printf '%s\n' "$headers_text" | grep -qiE "^$expected\$" || wrong="$wrong${expected%%:*} "
 		done

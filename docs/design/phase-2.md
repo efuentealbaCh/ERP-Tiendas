@@ -911,7 +911,7 @@ Orden, sin trabajo pesado con el negocio bloqueado (R8):
 ### 10.4 Servir las fotos
 
 - **Una sola fuente para el origen (R14) [Propuesto]:** la api arma las URLs con `mediaOrigin(APP_URL)` de `@app/utils` (`https://media.<host>`), la misma regla que la CSP de la web aplica a `VITE_APP_URL`. `MEDIA_PUBLIC_URL` pasa a ser **solo una excepción de desarrollo** (la api la rechaza fuera de `NODE_ENV=development`), para apuntar al endpoint web de Garage; se corrige el comentario de `.env.example`. Una prueba de la api comprueba que, sin la excepción, el origen coincide con `mediaOrigin(APP_URL)`.
-- **Cabeceras en `media.{$DOMAIN}` de Caddy (R5) [Propuesto]:** `Content-Security-Policy "default-src 'none'; sandbox"`, `Cross-Origin-Resource-Policy same-site`, `Cache-Control "public, max-age=31536000, immutable"` (solo en 2xx y 304, para que un 404 o un 502 no quede en caché), además del `X-Content-Type-Options nosniff` que ya tiene. Así un archivo servido por error como HTML no ejecuta nada, y las fotos solo se incrustan desde el mismo sitio. **[Sin verificar; T2.5b]** que `localhost` y `media.localhost` cuenten como el mismo sitio en el stack local.
+- **Cabeceras en `media.{$DOMAIN}` de Caddy (R5) [Propuesto]:** `Content-Security-Policy "default-src 'none'; sandbox"`, `Cross-Origin-Resource-Policy same-site`, `Cache-Control "public, max-age=31536000, immutable"` (solo en 2xx y 304, para que un 404 o un 502 no quede en caché), además del `X-Content-Type-Options nosniff` que ya tiene. Así un archivo servido por error como HTML no ejecuta nada, y las fotos solo se incrustan desde el mismo sitio. Para el navegador `localhost` y `media.localhost` **no** son el mismo sitio (comprobado en T2.7: Chromium bloquea la imagen con `ERR_BLOCKED_BY_RESPONSE.NotSameSite`), así que `compose.local.yaml` usa `cross-origin` (`MEDIA_RESOURCE_POLICY`) y el humo exige el valor que corresponde a cada stack.
 - **[Sin verificar; T2.5a]** que el endpoint web de Garage devuelva el `Content-Type` guardado. El `Cache-Control` lo fija Caddy de todas formas (todas las claves son inmutables).
 - **[Sin verificar]** `*.localhost` en Safari para la URL de desarrollo.
 
@@ -1099,7 +1099,7 @@ Casos de aislamiento nuevos (`business-route-cases.ts`): las 15 rutas de la secc
 - Lectura de UPC-E y de la cámara con productos y teléfonos reales (T2.6).
 - sharp en la imagen Alpine con `pnpm deploy`, en `amd64` y `arm64`; salida sin EXIF; `.timeout()` cortando una imagen lenta (T2.5a).
 - Sumas de verificación del SDK v3 contra Garage v2.4.1; `Content-Type` servido por el endpoint web; permisos de una llave limitada a un bucket (T2.5a).
-- `express.raw` rechazando por `Content-Length` sin leer; cuerpo binario por el proxy de Nitro; `localhost` y `media.localhost` como mismo sitio para CORP (T2.5b).
+- `express.raw` rechazando por `Content-Length` sin leer; cuerpo binario por el proxy de Nitro (T2.5b).
 - El valor de `mem_limit` (T2.5a).
 - HEIC desde Safari en iPhone; `*.localhost` en Safari (T2.6).
 - Regla de redondeo del SII para el neto de una boleta.

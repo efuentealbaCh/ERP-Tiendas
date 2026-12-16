@@ -28,6 +28,7 @@ services:
       DOMAIN: ${DOMAIN:?run pnpm env:init}
       S3_MEDIA_BUCKET: ${S3_MEDIA_BUCKET:?run pnpm env:init}
       HSTS_MAX_AGE: '31536000'
+      MEDIA_RESOURCE_POLICY: same-site
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       # Certificates and the local authority. Losing them means requesting them

@@ -42,9 +42,11 @@ media.{$DOMAIN} {
 	header {
 		X-Content-Type-Options nosniff
 		# Only re-encoded WebP is stored here; if anything else were ever served,
-		# it must not run scripts nor be embedded by another site.
+		# it must not run scripts nor be embedded by another site. Browsers do not
+		# take localhost and media.localhost as one site: compose.local.yaml sets
+		# cross-origin, or the local release gate would show no image.
 		Content-Security-Policy "default-src 'none'; sandbox"
-		Cross-Origin-Resource-Policy same-site
+		Cross-Origin-Resource-Policy {$MEDIA_RESOURCE_POLICY:same-site}
 		-Server
 	}
 	# Every upload gets a new key, so objects never change. Errors stay out: a
