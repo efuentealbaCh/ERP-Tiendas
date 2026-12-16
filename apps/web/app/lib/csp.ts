@@ -12,12 +12,17 @@ export function createNonce(): string {
   );
 }
 
-/** `media` es `mediaOrigin(VITE_APP_URL)` de `@app/utils`, la misma regla de la api. */
+/**
+ * `media` es `mediaOrigin(VITE_APP_URL)` de `@app/utils`, la misma regla de la
+ * api. `wasm-unsafe-eval` es para el lector de códigos de la cámara, que
+ * compila WebAssembly, y `blob:` para la vista previa de una foto antes de
+ * subirla.
+ */
 export function buildCsp(nonce: string, media: string | null): string {
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'`,
-    `img-src 'self' data:${media ? ` ${media}` : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    `img-src 'self' data: blob:${media ? ` ${media}` : ''}`,
     "connect-src 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",

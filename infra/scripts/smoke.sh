@@ -539,6 +539,7 @@ expect_header 'sends Strict-Transport-Security' "$base_url/ingresar" Strict-Tran
 expect_header 'sends X-Content-Type-Options' "$base_url/ingresar" X-Content-Type-Options 'nosniff'
 expect_header 'sends Referrer-Policy' "$base_url/ingresar" Referrer-Policy 'strict-origin-when-cross-origin'
 expect_header 'forbids framing' "$base_url/ingresar" X-Frame-Options 'DENY'
+expect_header 'allows the camera only on its own origin' "$base_url/ingresar" Permissions-Policy 'camera=\(self\), microphone=\(\), geolocation=\(\)'
 
 # --- Access (phase 1) -------------------------------------------------------------
 # No account, no session and no email: safe on the VPS. Nothing here uses the
