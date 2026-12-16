@@ -611,7 +611,8 @@ else
 fi
 
 # The pages carry a CSP with a nonce of their own on every request: no inline or
-# evaluated script gets in without it, and the page's scripts carry it.
+# evaluated script gets in without it, and the page's scripts carry it. The only
+# other source is 'wasm-unsafe-eval', for the camera barcode reader (WebAssembly).
 check_csp() {
 	name='the web sends a CSP with a nonce per request'
 	previous=
@@ -636,9 +637,9 @@ check_csp() {
 			fi
 		done
 		nonce=$(printf '%s\n' "$directives" |
-			sed -n "s/^script-src 'self' 'nonce-\([A-Za-z0-9+\/=_-]\{16,\}\)'\$/\1/p")
+			sed -n "s/^script-src 'self' 'nonce-\([A-Za-z0-9+\/=_-]\{16,\}\)' 'wasm-unsafe-eval'\$/\1/p")
 		if [ -z "$nonce" ]; then
-			flunk "$name" "script-src is not exactly 'self' plus one nonce"
+			flunk "$name" "script-src is not exactly 'self', one nonce and 'wasm-unsafe-eval'"
 			return
 		fi
 		if ! printf '%s\n' "$response" | sed '1,/^$/d' | grep -qF "nonce=\"$nonce\""; then
