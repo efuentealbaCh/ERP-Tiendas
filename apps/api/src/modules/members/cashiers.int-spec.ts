@@ -653,6 +653,8 @@ describe('POST …/stores/:storeId/cashier', () => {
         store_id: business.storeId,
         actor_user_id: business.owner.id,
         actor_name: 'Dueña',
+        // Firma la cuenta, no la cajera activa: no es un cambio «con PIN».
+        acting_store_id: null,
         action: 'member_pin.locked',
         entity_id: owner,
         after: { locked: true },

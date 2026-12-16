@@ -213,7 +213,10 @@ export class PinsService extends Context.Service<PinsService>()(
         );
       });
 
-      /** Lo firma quien abrió la sesión: responde por el dispositivo. */
+      /**
+       * Lo firma quien abrió la sesión: responde por el dispositivo. Sin el
+       * local de un cajero activo, porque no es un cambio hecho con su PIN.
+       */
       const auditLock = (
         tx: Tx,
         opener: BusinessContext,
@@ -223,7 +226,10 @@ export class PinsService extends Context.Service<PinsService>()(
         audit.record(tx, {
           businessId: key.businessId,
           storeId: key.storeId,
-          actor: memberActor(opener),
+          actor: memberActor({
+            userId: opener.userId,
+            actorName: opener.actorName,
+          }),
           action: 'member_pin.locked',
           entity: 'member_pin',
           entityId: key.membershipId,
