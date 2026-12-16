@@ -539,6 +539,9 @@ expect_header 'sends Strict-Transport-Security' "$base_url/ingresar" Strict-Tran
 expect_header 'sends X-Content-Type-Options' "$base_url/ingresar" X-Content-Type-Options 'nosniff'
 expect_header 'sends Referrer-Policy' "$base_url/ingresar" Referrer-Policy 'strict-origin-when-cross-origin'
 expect_header 'forbids framing' "$base_url/ingresar" X-Frame-Options 'DENY'
+# The catalog reads barcodes with the camera (phase 2, D16): only this origin.
+expect_header 'allows the camera only to the app' "$base_url/ingresar" Permissions-Policy \
+	'camera=\(self\), microphone=\(\), geolocation=\(\)'
 
 # --- Access (phase 1) -------------------------------------------------------------
 # No account, no session and no email: safe on the VPS. Nothing here uses the
@@ -662,12 +665,22 @@ expect_status 'S3 denies an anonymous read of the private bucket' 403 "$s3_url/$
 # 404 comes from Garage's website endpoint; a broken route would give 502.
 expect_status 'media answers 404 for a missing object' 404 "$media_url/$probe"
 expect_status 'media does not expose the private bucket by path' 404 "$media_url/$private_bucket/$probe"
+# A cached error would outlive its cause.
+fetch -D - "$media_url/$probe"
+if [ "$status" != 404 ]; then
+	flunk 'media does not cache a 404' "expected HTTP 404, $(got)"
+elif printf '%s\n' "$body" | tr -d '\r' | sed '/^$/q' | grep -qi '^cache-control:.*immutable'; then
+	flunk 'media does not cache a 404' 'the 404 is marked immutable'
+else
+	pass 'media does not cache a 404'
+fi
 
 # --- Write checks ---------------------------------------------------------------
 
 cleanup_pending=false
 url_private_delete=
 url_media_delete=
+url_image_delete=
 
 # Presigned URLs carry a signature: curl reads them from standard input, so they
 # are neither printed nor visible in a process list.
@@ -682,7 +695,8 @@ EOF
 cleanup() {
 	[ "$cleanup_pending" = true ] || return 0
 	cleanup_pending=false
-	for url in "$url_private_delete" "$url_media_delete"; do
+	for url in "$url_private_delete" "$url_media_delete" "$url_image_delete"; do
+		[ -n "$url" ] || continue
 		fetch_signed "$url" -X DELETE
 		case $status in
 		204 | 200 | 404) ;;
@@ -787,6 +801,84 @@ check_s3() {
 	fi
 }
 
+# The api's own key (S3_MEDIA_*), the one that stores photos and logos: it
+# writes the media bucket, which serves the image with the headers set in Caddy,
+# and it cannot touch the private bucket (phase 2, R6).
+check_media_key() {
+	key_id=$(env_value S3_MEDIA_ACCESS_KEY_ID)
+	key_secret=$(env_value S3_MEDIA_SECRET_ACCESS_KEY)
+	region=$(env_value S3_REGION)
+	region=${region:-garage}
+	name='the api key uploads an image that media serves'
+	if [ -z "$key_id" ] || [ -z "$key_secret" ]; then
+		flunk "$name" 'S3_MEDIA_ACCESS_KEY_ID and S3_MEDIA_SECRET_ACCESS_KEY are required'
+		return
+	fi
+	image="smoke/$probe.webp"
+	if ! urls=$(printf '%s\n' "$s3_url" "$region" "$key_id" "$key_secret" \
+		"PUT $media_bucket/$image" "DELETE $media_bucket/$image" \
+		"PUT $private_bucket/$image" "GET $private_bucket/$image" |
+		docker compose -f compose.yaml exec -T api bun -e "$(cat infra/scripts/smoke/presign.js)" 2>/dev/null); then
+		flunk "$name" 'could not sign the URLs in the api container'
+		return
+	fi
+	urls=$(printf '%s' "$urls" | tr -d '\r')
+	signed() { printf '%s\n' "$urls" | sed -n "$1p"; }
+	url_image_put=$(signed 1)
+	url_image_delete=$(signed 2)
+	cleanup_pending=true
+
+	# A 1x1 WebP, like the variants the api writes.
+	# Relative names: on Git Bash the Windows curl cannot open /tmp paths.
+	webp=$(mktemp ./.smoke-image.XXXXXX)
+	headers=$(mktemp ./.smoke-headers.XXXXXX)
+	printf '%s' 'UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==' | base64 -d >"$webp"
+	fetch_signed "$url_image_put" -X PUT -H 'Content-Type: image/webp' --data-binary "@$webp"
+	if [ "$status" != 200 ]; then
+		flunk "$name" "the signed upload failed: $(got)"
+	elif ! served=$(request -D "$headers" "$media_url/$image" | cksum) ||
+		[ "$served" != "$(cksum <"$webp")" ]; then
+		flunk "$name" 'media does not return the bytes that were uploaded'
+	else
+		pass "$name"
+		headers_text=$(tr -d '\r' <"$headers")
+		wrong=
+		for expected in 'content-type: *image/webp' 'cache-control: *public, max-age=31536000, immutable' \
+			"content-security-policy: *default-src 'none'; sandbox" 'cross-origin-resource-policy: *same-site' \
+			'x-content-type-options: *nosniff'; do
+			printf '%s\n' "$headers_text" | grep -qiE "^$expected\$" || wrong="$wrong${expected%%:*} "
+		done
+		if [ -z "$wrong" ]; then
+			pass 'media serves the image with its security and cache headers'
+		else
+			flunk 'media serves the image with its security and cache headers' "missing or unexpected: $wrong"
+		fi
+	fi
+	rm -f "$webp" "$headers"
+
+	fetch_signed "$(signed 3)" -X PUT -H 'Content-Type: image/webp' --data-binary 'x'
+	if [ "$status" = 403 ]; then
+		pass 'the api key cannot write the private bucket'
+	else
+		flunk 'the api key cannot write the private bucket' "expected HTTP 403, $(got)"
+	fi
+	fetch_signed "$(signed 4)"
+	if [ "$status" = 403 ]; then
+		pass 'the api key cannot read the private bucket'
+	else
+		flunk 'the api key cannot read the private bucket' "expected HTTP 403, $(got)"
+	fi
+
+	fetch_signed "$url_image_delete" -X DELETE
+	case $status in
+	204 | 200)
+		url_image_delete=
+		pass 'the test image was deleted'
+		;;
+	*) flunk 'the test image was deleted' "check smoke/ in $media_bucket ($(got))" ;;
+	esac
+}
+
 check_job() {
 	if output=$(docker compose -f compose.yaml exec -T \
 		-e "SMOKE_JOB_TIMEOUT_MS=${SMOKE_JOB_TIMEOUT_MS:-20000}" \
@@ -805,6 +897,7 @@ elif [ "$stack_here" != true ]; then
 		"they need the stack of this URL on this machine: $stack_reason"
 else
 	check_s3
+	check_media_key
 	check_job
 fi
 
