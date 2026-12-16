@@ -4,6 +4,14 @@
  */
 import { normalizeBarcode } from '@app/utils';
 
+/** Solo con HTTPS (o `localhost`) y un navegador que sepa abrir la cámara. */
+export function cameraAvailable(): boolean {
+  return (
+    window.isSecureContext &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  );
+}
+
 /**
  * Decide cuándo una lectura es confiable: un código válido leído igual dos
  * veces seguidas. Un cuadro sin lectura no interrumpe; uno con otro código sí.

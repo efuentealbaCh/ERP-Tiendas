@@ -5,14 +5,6 @@ import { Notice } from '@/components/shared/notice';
 import { Button } from '@/components/ui/button';
 import { startCameraScan } from '@/lib/camera-scan';
 
-/** Solo con HTTPS (o `localhost`) y un navegador que sepa abrir la cámara. */
-export function cameraAvailable(): boolean {
-  return (
-    window.isSecureContext &&
-    typeof navigator.mediaDevices?.getUserMedia === 'function'
-  );
-}
-
 /**
  * El lector se baja recién al abrir la cámara, y su `.wasm` sale del propio
  * origen: por defecto la librería lo pediría a jsDelivr.

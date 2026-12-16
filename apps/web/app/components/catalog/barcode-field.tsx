@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router';
 import { Camera, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { BarcodeScanner, cameraAvailable } from '@/components/barcode-scanner';
+import { BarcodeScanner } from '@/components/barcode-scanner';
 import { FieldError } from '@/components/shared/form-controls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cameraAvailable } from '@/lib/camera-scan';
 import { readCodeEntry, type BarcodeProblem } from '@/lib/catalog';
 
 /**

@@ -55,8 +55,7 @@ export function ImageUpload<Saved>({
   const { pending, error, run, clear } = useAction();
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const the = noun === 'foto' ? 'la foto' : 'el logo';
-  const failure = problem ?? (removing ? null : error);
+  const failure = problem ?? error;
 
   return (
     <div className="grid justify-items-start gap-4">
@@ -151,38 +150,57 @@ export function ImageUpload<Saved>({
         </>
       )}
       {removing && (
-        <Modal
-          title={`Quitar ${the}`}
-          description="Se borra y no se puede recuperar. Puedes subir otra imagen cuando quieras."
+        <RemoveImage
+          path={path}
+          noun={noun}
+          onRemoved={onChanged}
           onClose={() => setRemoving(false)}
-        >
-          {error && <Notice tone="error">{error}</Notice>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setRemoving(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={pending}
-              onClick={() =>
-                void run(async () => {
-                  await onChanged(
-                    await api.request<Saved>(path, { method: 'DELETE' }),
-                  );
-                  setRemoving(false);
-                })
-              }
-            >
-              {pending ? 'Quitando…' : `Quitar ${noun}`}
-            </Button>
-          </div>
-        </Modal>
+        />
       )}
     </div>
+  );
+}
+
+/** Confirma antes de quitar la imagen, que se borra sin vuelta atrás. */
+function RemoveImage<Saved>({
+  path,
+  noun,
+  onRemoved,
+  onClose,
+}: {
+  path: string;
+  noun: 'foto' | 'logo';
+  onRemoved: (saved: Saved) => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const { pending, error, run } = useAction();
+  return (
+    <Modal
+      title={`Quitar ${noun === 'foto' ? 'la foto' : 'el logo'}`}
+      description="Se borra y no se puede recuperar. Puedes subir otra imagen cuando quieras."
+      onClose={onClose}
+    >
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={pending}
+          onClick={() =>
+            void run(async () => {
+              await onRemoved(
+                await api.request<Saved>(path, { method: 'DELETE' }),
+              );
+              onClose();
+            })
+          }
+        >
+          {pending ? 'Quitando…' : `Quitar ${noun}`}
+        </Button>
+      </div>
+    </Modal>
   );
 }
