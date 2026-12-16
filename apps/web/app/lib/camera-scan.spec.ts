@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createReadGate, startCameraScan } from './camera-scan';
 
@@ -162,5 +163,23 @@ describe('startCameraScan', () => {
 
     await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
     expect(stop).toHaveBeenCalledOnce();
+  });
+});
+
+describe('el lector de la cámara', () => {
+  const manifest = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../../node_modules/${name}/package.json`, import.meta.url),
+        'utf8',
+      ),
+    ) as { version: string; dependencies?: Record<string, string> };
+
+  // barcode-detector trae el JS de zxing-wasm empaquetado, y la web sirve el
+  // `.wasm` de su propia copia: con versiones distintas la cámara no lee nada.
+  it('sirve el .wasm de la misma versión de zxing-wasm que empaqueta barcode-detector', () => {
+    expect(manifest('zxing-wasm').version).toBe(
+      manifest('barcode-detector').dependencies?.['zxing-wasm'],
+    );
   });
 });
