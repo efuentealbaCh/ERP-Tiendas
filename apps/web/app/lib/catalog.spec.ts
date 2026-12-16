@@ -1,7 +1,13 @@
 import type { ApiErrorCode } from '@app/types';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { barcodeProblems, catalogAccess, readCodeEntry } from './catalog';
+import {
+  barcodeProblems,
+  catalogAccess,
+  imageProblem,
+  readCodeEntry,
+  takenBy,
+} from './catalog';
 
 const ALL = [] as const;
 const device = 'store-device';
@@ -111,7 +117,11 @@ const failure = (code: ApiErrorCode, details?: unknown) =>
 describe('barcodeProblems', () => {
   it('BARCODE_TAKEN señala el código por su posición y enlaza al dueño', () => {
     const problems = barcodeProblems(
-      failure('BARCODE_TAKEN', { barcode: '7801234567894', index: 2, itemId: 'p9' }),
+      failure('BARCODE_TAKEN', {
+        barcode: '7801234567894',
+        index: 2,
+        itemId: 'p9',
+      }),
     );
     expect(problems).toEqual([
       { index: 2, message: 'Otro producto ya usa este código.', itemId: 'p9' },
@@ -128,7 +138,9 @@ describe('barcodeProblems', () => {
         ],
       }),
     );
-    expect(problems).toEqual([{ index: 1, message: 'No es un código válido.' }]);
+    expect(problems).toEqual([
+      { index: 1, message: 'No es un código válido.' },
+    ]);
   });
 
   it('otros errores no dicen nada de los códigos', () => {
@@ -174,5 +186,35 @@ describe('readCodeEntry', () => {
       ok: false,
       message: 'Usa como máximo 10 códigos.',
     });
+  });
+});
+
+describe('takenBy', () => {
+  it('entrega el ítem que ya usa el SKU, para enlazarlo', () => {
+    expect(takenBy(failure('SKU_TAKEN', { itemId: 'p3' }))).toBe('p3');
+  });
+
+  it('no confunde otros conflictos ni un 409 sin detalles', () => {
+    expect(takenBy(failure('BARCODE_TAKEN', { itemId: 'p3' }))).toBeNull();
+    expect(takenBy(failure('SKU_TAKEN'))).toBeNull();
+  });
+});
+
+describe('imageProblem', () => {
+  it.each(['image/jpeg', 'image/png', 'image/webp'])('admite %s', (type) => {
+    expect(imageProblem({ type, size: 1000 })).toBeNull();
+  });
+
+  it.each(['image/heic', 'image/svg+xml', ''])(
+    'rechaza el tipo «%s»',
+    (type) => {
+      expect(imageProblem({ type, size: 1000 })).toMatch(/JPEG, PNG o WebP/);
+    },
+  );
+
+  it('rechaza lo que pasa de 8 MB, y no lo que pesa justo eso', () => {
+    const max = 8 * 1024 * 1024;
+    expect(imageProblem({ type: 'image/png', size: max })).toBeNull();
+    expect(imageProblem({ type: 'image/png', size: max + 1 })).toMatch(/8 MB/);
   });
 });

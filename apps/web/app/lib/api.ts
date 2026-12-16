@@ -27,10 +27,12 @@ export class ApiError extends Error {
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  /** Se envía como JSON. */
+  /** Se envía como JSON; un `Blob` (una foto) se envía tal cual, con su tipo. */
   body?: unknown;
   /** Los valores vacíos o ausentes no se envían. */
   query?: Record<string, string | number | undefined>;
+  /** Plazo de la solicitud. Por defecto, 20 s. */
+  timeoutMs?: number;
 }
 
 const TIMEOUT_MS = 20_000;
@@ -63,6 +65,18 @@ function unknownError(status: number): ApiError {
   return status === 502 || status === 503 || status === 504
     ? new ApiError(status, 'SERVICE_UNAVAILABLE', FALLBACK.unavailable)
     : new ApiError(status, 'INTERNAL_ERROR', FALLBACK.internal);
+}
+
+/** El cuerpo de la solicitud y el tipo con el que se declara. */
+function encodeBody(body: unknown): Pick<RequestInit, 'body' | 'headers'> {
+  if (body === undefined) return { headers: {} };
+  if (body instanceof Blob) {
+    return { headers: { 'Content-Type': body.type }, body };
+  }
+  return {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
 }
 
 function buildUrl(path: string, query: RequestOptions['query']): string {
@@ -113,16 +127,14 @@ export function createApiClient(dependencies: ApiClientDependencies = {}) {
       path: string,
       options: RequestOptions = {},
     ): Promise<T> {
-      const hasBody = options.body !== undefined;
       let response: Response;
       let text: string;
       try {
         response = await doFetch(buildUrl(path, options.query), {
           method: options.method ?? 'GET',
           credentials: 'same-origin',
-          headers: hasBody ? { 'Content-Type': 'application/json' } : {},
-          body: hasBody ? JSON.stringify(options.body) : undefined,
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          ...encodeBody(options.body),
+          signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
         });
         text = await response.text();
       } catch {

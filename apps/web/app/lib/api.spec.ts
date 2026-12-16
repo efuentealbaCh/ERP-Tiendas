@@ -50,6 +50,36 @@ describe('request', () => {
     expect(init?.body).toBeUndefined();
   });
 
+  it('envía un Blob tal cual, con su tipo y no como JSON', async () => {
+    const fetch = always(() => json(200, {}));
+    const photo = new Blob(['bytes'], { type: 'image/webp' });
+
+    await createApiClient({ fetch }).request('/x', {
+      method: 'PUT',
+      body: photo,
+    });
+
+    const [, init] = fetch.mock.calls[0]!;
+    expect(init?.body).toBe(photo);
+    expect(init?.headers).toEqual({ 'Content-Type': 'image/webp' });
+  });
+
+  it.each([
+    [undefined, 20_000],
+    [60_000, 60_000],
+  ])('con timeoutMs %s corta a los %i ms', async (timeoutMs, expected) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetch = always(() => json(200, {}));
+
+    await createApiClient({ fetch }).request('/x', { timeoutMs });
+
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(fetch.mock.calls[0]![1]?.signal).toBe(
+      timeout.mock.results[0]!.value,
+    );
+    timeout.mockRestore();
+  });
+
   it.each([202, 204])('no espera cuerpo con %i', async (status) => {
     const client = createApiClient({ fetch: always(() => empty(status)) });
     await expect(client.request('/x')).resolves.toBeUndefined();

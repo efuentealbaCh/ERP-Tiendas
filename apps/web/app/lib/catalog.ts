@@ -8,6 +8,8 @@ import {
   type ActingMember,
   type BarcodeTakenDetails,
   type ProductUnit,
+  PHOTO_CONTENT_TYPES,
+  PHOTO_MAX_BYTES,
   type Role,
   type ValidationFailedDetails,
 } from '@app/types';
@@ -102,6 +104,30 @@ export function barcodeProblems(error: unknown): BarcodeProblem[] {
   });
 }
 
+/** El ítem que ya usa el SKU que se quiso guardar; `null` con cualquier otro error. */
+export function takenBy(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== 'SKU_TAKEN') return null;
+  const details = error.details as { itemId?: string } | undefined;
+  return details?.itemId ?? null;
+}
+
+/**
+ * Por qué una imagen elegida no se puede subir, antes de enviarla. El formato
+ * real lo decide la api mirando los bytes.
+ */
+export function imageProblem(file: {
+  type: string;
+  size: number;
+}): string | null {
+  if (!(PHOTO_CONTENT_TYPES as readonly string[]).includes(file.type)) {
+    return 'La imagen debe ser JPEG, PNG o WebP.';
+  }
+  if (file.size > PHOTO_MAX_BYTES) {
+    return 'La imagen pesa más de 8 MB. Elige una más liviana.';
+  }
+  return null;
+}
+
 export type CodeEntry =
   { ok: true; code: string } | { ok: false; message: string };
 
@@ -115,7 +141,8 @@ export function readCodeEntry(
   existing: readonly string[],
 ): CodeEntry {
   const text = raw.replace(/[\s\p{Cc}]/gu, '');
-  if (text === '') return { ok: false, message: 'Escribe o escanea un código.' };
+  if (text === '')
+    return { ok: false, message: 'Escribe o escanea un código.' };
   const code = normalizeBarcode(text);
   if (!code) {
     return {
