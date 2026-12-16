@@ -186,9 +186,11 @@ test('the operator creates a business, the owner invites a cashier and the cashi
       secure: true,
       httpOnly: true,
     });
+    // Todos los roles ven el catálogo (fase 2), aunque no lo cambien.
     await expect(sections(cashierPage)).toHaveText([
       'Inicio',
       'Caja',
+      'Catálogo',
       'Clientes',
     ]);
     await cashierPage.goto('/equipo');
