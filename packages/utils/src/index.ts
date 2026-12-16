@@ -1,9 +1,4 @@
-export {
-  barcodeCandidates,
-  expandUpcE,
-  isValidBarcode,
-  normalizeBarcode,
-} from './barcode.js';
+export { expandUpcE, isValidBarcode, normalizeBarcode } from './barcode.js';
 export { mediaOrigin } from './media.js';
 export { formatClp, roundCashTotal } from './money.js';
 export { NAME_KEY_UNICODE_VERSION, isNameTaken, nameKey } from './name.js';

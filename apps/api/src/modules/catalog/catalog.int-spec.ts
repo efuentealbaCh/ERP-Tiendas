@@ -638,6 +638,30 @@ describe('barcodes', () => {
     expect(again.body.code).toBe('BARCODE_TAKEN');
   });
 
+  it('treats a UPC-E that is also a valid EAN-8 and its UPC-A as the same code (R11)', async () => {
+    const business = await api.createBusiness();
+    const owner = await api.signIn(business.owner);
+    // 01234565 passes the EAN-8 check and is the UPC-E of 012345000065.
+    const first = await created(
+      owner.post(
+        `${catalog(business)}/items`,
+        product({ barcodes: ['01234565'] }),
+      ),
+    );
+
+    const again = await owner.post(
+      `${catalog(business)}/items`,
+      product({ name: 'Otro', barcodes: ['012345000065'] }),
+    );
+    const found = await owner.get(`${catalog(business)}/items?q=012345000065`);
+
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('BARCODE_TAKEN');
+    expect(found.body.items.map((item: { id: string }) => item.id)).toEqual([
+      first.id,
+    ]);
+  });
+
   it('frees a code removed from a product', async () => {
     const business = await api.createBusiness();
     const owner = await api.signIn(business.owner);

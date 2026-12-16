@@ -64,7 +64,8 @@ export interface ItemSearch {
   readonly storeId: string | null;
   /** Coincide por código, `sku` exacto o parte del nombre. */
   readonly q?: {
-    readonly codes: readonly string[];
+    /** Código ya normalizado, o `null` si el texto no es un código. */
+    readonly code: string | null;
     readonly sku: string;
     readonly nameKey: string;
   };
@@ -153,13 +154,13 @@ function columns(storeId: string | null) {
   };
 }
 
-/** Ítems que tienen alguno de estos códigos. */
-function withBarcode(businessId: string, codes: readonly string[]): SQL {
+/** Ítems que tienen este código. */
+function withBarcode(businessId: string, code: string): SQL {
   return inArray(
     catalogItems.id,
     sql`(SELECT ${itemBarcodes.itemId} FROM ${itemBarcodes}
          WHERE ${itemBarcodes.businessId} = ${businessId}
-           AND ${inArray(itemBarcodes.code, [...codes])})`,
+           AND ${itemBarcodes.code} = ${code})`,
   );
 }
 
@@ -201,17 +202,13 @@ export class ItemRepository {
           q === undefined
             ? undefined
             : or(
-                q.codes.length > 0
-                  ? withBarcode(businessId, q.codes)
-                  : undefined,
+                q.code === null ? undefined : withBarcode(businessId, q.code),
                 eq(catalogItems.sku, q.sku),
                 q.nameKey === ''
                   ? undefined
                   : sql`strpos(${catalogItems.nameKey}, ${q.nameKey}) > 0`,
               ),
-          barcode === undefined
-            ? undefined
-            : withBarcode(businessId, [barcode]),
+          barcode === undefined ? undefined : withBarcode(businessId, barcode),
           kind === undefined ? undefined : eq(catalogItems.kind, kind),
           categoryId === undefined
             ? undefined
@@ -241,7 +238,7 @@ export class ItemRepository {
       .where(
         and(
           eq(catalogItems.businessId, businessId),
-          withBarcode(businessId, [code]),
+          withBarcode(businessId, code),
         ),
       );
     return rows[0] ?? null;

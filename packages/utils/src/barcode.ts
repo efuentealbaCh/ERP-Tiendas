@@ -51,10 +51,12 @@ export function expandUpcE(code: string): string | null {
 }
 
 /**
- * Forma en que se guarda y se compara un código: solo dígitos, sin espacios en
- * los bordes. EAN-8 y EAN-13 quedan igual; un UPC-A pasa a EAN-13; un código de
- * 8 dígitos que no es un EAN-8 válido se prueba como UPC-E y se expande. Si es
- * válido de ambas formas, se guarda como EAN-8 (ver `barcodeCandidates`).
+ * Forma en que se guarda, se busca y se compara un código: solo dígitos, sin
+ * espacios en los bordes. EAN-13 queda igual; un UPC-A pasa a EAN-13; un UPC-E
+ * se expande a su UPC-A como EAN-13, y un código de 8 dígitos que no es UPC-E
+ * queda como EAN-8. Un código válido como EAN-8 y como UPC-E se toma como UPC-E:
+ * así sus 8 dígitos y su UPC-A dan la misma forma, y la clave única del negocio
+ * no admite el mismo código dos veces (R11).
  *
  * @returns `null` si no es un código válido (también los códigos internos).
  */
@@ -63,9 +65,9 @@ export function normalizeBarcode(code: string): string | null {
   if (!DIGITS.test(value)) return null;
   switch (value.length) {
     case 8: {
-      if (hasValidCheck(value)) return value;
       const upcA = expandUpcE(value);
-      return upcA ? `0${upcA}` : null;
+      if (upcA) return `0${upcA}`;
+      return hasValidCheck(value) ? value : null;
     }
     case 12:
       return hasValidCheck(value) ? `0${value}` : null;
@@ -79,17 +81,4 @@ export function normalizeBarcode(code: string): string | null {
 /** EAN-8, EAN-13, UPC-A o UPC-E con su dígito verificador. */
 export function isValidBarcode(code: string): boolean {
   return normalizeBarcode(code) !== null;
-}
-
-/**
- * Las formas guardadas que puede tener un código leído, en el orden en que se
- * buscan: primero tal cual y, si además es un UPC-E válido, su expansión. Un
- * código de 8 dígitos puede ser EAN-8 y UPC-E a la vez.
- */
-export function barcodeCandidates(code: string): string[] {
-  const normalized = normalizeBarcode(code);
-  if (!normalized) return [];
-  if (normalized.length !== 8) return [normalized];
-  const upcA = expandUpcE(normalized);
-  return upcA ? [normalized, `0${upcA}`] : [normalized];
 }

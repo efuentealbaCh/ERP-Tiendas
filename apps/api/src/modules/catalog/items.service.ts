@@ -17,13 +17,7 @@ import {
   type UpdateProductRequest,
   type UpdateServiceRequest,
 } from '@app/types';
-import {
-  barcodeCandidates,
-  can,
-  effectivePrice,
-  nameKey,
-  normalizeBarcode,
-} from '@app/utils';
+import { can, effectivePrice, nameKey, normalizeBarcode } from '@app/utils';
 import { Context, Effect, Layer } from 'effect';
 import { cursorPosition } from '../../http/cursor';
 import { apiError } from '../../http/api-error';
@@ -336,7 +330,7 @@ export class ItemsService extends Context.Service<ItemsService>()(
                 q === undefined
                   ? undefined
                   : {
-                      codes: barcodeCandidates(q),
+                      code: normalizeBarcode(q),
                       sku: q.toUpperCase(),
                       nameKey: nameKey(q),
                     },
@@ -545,12 +539,14 @@ export class ItemsService extends Context.Service<ItemsService>()(
         const storeId = actor.storeId!;
         const row = yield* db.runEffect(businessId, (tx) =>
           Effect.gen(function* () {
-            for (const candidate of barcodeCandidates(code)) {
-              const found = yield* dbEffect(() =>
-                items.findByBarcode(tx, businessId, candidate, storeId),
-              );
-              if (found) return found;
-            }
+            const barcode = normalizeBarcode(code);
+            const found =
+              barcode === null
+                ? null
+                : yield* dbEffect(() =>
+                    items.findByBarcode(tx, businessId, barcode, storeId),
+                  );
+            if (found) return found;
             const sku = code.trim().toUpperCase();
             return sku === ''
               ? null

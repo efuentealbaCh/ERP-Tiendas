@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  barcodeCandidates,
-  expandUpcE,
-  isValidBarcode,
-  normalizeBarcode,
-} from './barcode.js';
+import { expandUpcE, isValidBarcode, normalizeBarcode } from './barcode.js';
 
 describe('normalizeBarcode', () => {
   it.each([
@@ -78,28 +73,14 @@ describe('expandUpcE', () => {
   });
 });
 
-describe('barcodeCandidates', () => {
-  it('prueba un código de 8 dígitos tal cual y después como UPC-E', () => {
-    // Válido como EAN-8 y como UPC-E a la vez.
-    expect(barcodeCandidates('01234565')).toEqual([
-      '01234565',
-      '0012345000065',
-    ]);
+describe('códigos de 8 dígitos ambiguos', () => {
+  it('uno válido como EAN-8 y como UPC-E da lo mismo que su UPC-A (R11)', () => {
+    // 01234565 cumple el verificador de EAN-8 y también es un UPC-E.
+    expect(normalizeBarcode('01234565')).toBe('0012345000065');
+    expect(normalizeBarcode('012345000065')).toBe('0012345000065');
   });
 
-  it('un UPC-E que no es EAN-8 válido llega ya expandido', () => {
-    expect(barcodeCandidates('01234505')).toEqual(['0012000003455']);
-  });
-
-  it('un EAN-8 que no es UPC-E se busca solo tal cual', () => {
-    expect(barcodeCandidates('96385074')).toEqual(['96385074']);
-  });
-
-  it('un EAN-13 o UPC-A se busca normalizado', () => {
-    expect(barcodeCandidates('036000291452')).toEqual(['0036000291452']);
-  });
-
-  it('nada para un código inválido', () => {
-    expect(barcodeCandidates('123')).toEqual([]);
+  it('un EAN-8 que no es UPC-E queda con sus 8 dígitos', () => {
+    expect(normalizeBarcode('96385074')).toBe('96385074');
   });
 });
