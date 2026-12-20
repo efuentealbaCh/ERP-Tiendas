@@ -6,7 +6,8 @@ import {
   Wait,
   type StartedTestContainer,
 } from 'testcontainers';
-import { POSTGRES_IMAGE, VALKEY_IMAGE } from './images';
+import type { MediaStorageEnv } from '../../src/infra/storage/media-storage';
+import { GARAGE_IMAGE, POSTGRES_IMAGE, VALKEY_IMAGE } from './images';
 
 /** El mismo script de primer arranque que usa Compose: roles y permisos. */
 const INIT_DIRECTORY = path.resolve(
@@ -115,6 +116,96 @@ export async function startValkey(): Promise<TestValkey> {
         env: { REDISCLI_AUTH: PASSWORDS.valkey },
       });
       return result.output;
+    },
+  };
+}
+
+const GARAGE_CONFIG = path.resolve(
+  import.meta.dirname,
+  '../../../../infra/garage/garage.toml',
+);
+
+export interface TestGarage {
+  readonly container: StartedTestContainer;
+  /** API S3. */
+  readonly s3Url: string;
+  /** Lectura anónima de los buckets con acceso web; el `Host` elige cuál. */
+  readonly webUrl: string;
+  readonly mediaBucket: string;
+  readonly privateBucket: string;
+  /** La llave de la api: solo el bucket público. */
+  readonly mediaKey: { readonly id: string; readonly secret: string };
+  /** Las variables con que la api usa este Garage. */
+  readonly env: MediaStorageEnv;
+}
+
+/** Garage con los buckets y la llave de la api como los deja `garage-init.sh`. */
+export async function startGarage(): Promise<TestGarage> {
+  const container = await new GenericContainer(GARAGE_IMAGE)
+    .withEnvironment({
+      GARAGE_RPC_SECRET: '1f'.repeat(32),
+      GARAGE_ADMIN_TOKEN: '2e'.repeat(32),
+    })
+    .withCopyFilesToContainer([
+      { source: GARAGE_CONFIG, target: '/etc/garage.toml' },
+    ])
+    .withExposedPorts(3900, 3902)
+    // La imagen solo trae el binario: no hay shell con que esperar los puertos.
+    .withHealthCheck({
+      test: ['CMD', '/garage', 'status'],
+      interval: 1_000,
+      timeout: 5_000,
+      retries: 60,
+    })
+    .withWaitStrategy(Wait.forHealthCheck())
+    .start();
+
+  const garage = async (...command: string[]) => {
+    const result = await container.exec(['/garage', ...command], {
+      env: { RUST_LOG: 'warn' },
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(`garage ${command[0]} ${command[1]} failed`);
+    }
+    return result.stdout.trim();
+  };
+  const mediaBucket = 'erp-media';
+  const privateBucket = 'erp-private';
+  const mediaKey = { id: `GK${'a1'.repeat(12)}`, secret: 'b2'.repeat(32) };
+  const { id, secret } = mediaKey;
+
+  const [nodeId] = (await garage('node', 'id', '-q')).split('@');
+  await garage('layout', 'assign', '-z', 'dc1', '-c', '1GB', nodeId!);
+  await garage('layout', 'apply', '--version', '1');
+  await garage('key', 'import', '--yes', '-n', 'erp-api-media', id, secret);
+  await garage('bucket', 'create', privateBucket);
+  await garage('bucket', 'create', mediaBucket);
+  await garage(
+    'bucket',
+    'allow',
+    '--read',
+    '--write',
+    mediaBucket,
+    '--key',
+    id,
+  );
+  await garage('bucket', 'website', '--allow', mediaBucket);
+
+  const urlOf = (port: number) =>
+    `http://${hostOf(container)}:${container.getMappedPort(port)}`;
+  return {
+    container,
+    s3Url: urlOf(3900),
+    webUrl: urlOf(3902),
+    mediaBucket,
+    privateBucket,
+    mediaKey,
+    env: {
+      S3_ENDPOINT: urlOf(3900),
+      S3_REGION: 'garage',
+      S3_MEDIA_BUCKET: mediaBucket,
+      S3_MEDIA_ACCESS_KEY_ID: id,
+      S3_MEDIA_SECRET_ACCESS_KEY: secret,
     },
   };
 }

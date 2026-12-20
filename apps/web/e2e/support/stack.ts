@@ -28,8 +28,8 @@ export const newRunId = () =>
 /** Una clave por cuenta y ejecución: no queda ninguna conocida en el stack. */
 export const newPassword = () => `e2e ${randomBytes(18).toString('base64url')}`;
 
-/** `pnpm platform:create <email>`, dentro de la imagen de la api. */
-export async function createOperator(email: string): Promise<void> {
+/** Un comando de `dist/cli`, dentro de la imagen de la api. */
+async function runCli(script: string, ...args: string[]): Promise<void> {
   await promisify(execFile)(
     'docker',
     [
@@ -39,12 +39,27 @@ export async function createOperator(email: string): Promise<void> {
       'api',
       'bun',
       '--no-env-file',
-      'dist/cli/platform-create.js',
-      email,
+      `dist/cli/${script}`,
+      ...args,
     ],
     { cwd: REPOSITORY, timeout: 60_000 },
   );
 }
+
+/** `pnpm platform:create <email>`. */
+export const createOperator = (email: string) =>
+  runCli('platform-create.js', email);
+
+/**
+ * `pnpm business:create <name> <owner-email> --operator <email>`: el negocio
+ * con la invitación de su dueño, sin pasar por la pantalla del operador.
+ */
+export const createBusiness = (
+  name: string,
+  ownerEmail: string,
+  operatorEmail: string,
+) =>
+  runCli('business-create.js', name, ownerEmail, '--operator', operatorEmail);
 
 interface MailSummary {
   ID: string;

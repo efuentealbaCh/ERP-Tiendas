@@ -13,7 +13,20 @@ const valid = {
   VALKEY_URL: 'redis://:valkey-secret@localhost:6379',
   APP_URL: 'http://localhost:3100',
   BETTER_AUTH_SECRET: 'jwt-secret-of-at-least-32-characters',
+  S3_ENDPOINT: 'http://garage:3900',
+  S3_REGION: 'garage',
+  S3_MEDIA_BUCKET: 'erp-media',
+  S3_MEDIA_ACCESS_KEY_ID: 'GK0123456789abcdef01234567',
+  S3_MEDIA_SECRET_ACCESS_KEY: 'media-secret',
 };
+
+const S3_VARIABLES = [
+  'S3_ENDPOINT',
+  'S3_REGION',
+  'S3_MEDIA_BUCKET',
+  'S3_MEDIA_ACCESS_KEY_ID',
+  'S3_MEDIA_SECRET_ACCESS_KEY',
+];
 
 function errorMessage(run: () => unknown): string {
   try {
@@ -91,8 +104,79 @@ describe('parseApiEnv', () => {
       'DATABASE_URL_PLATFORM',
       'LOG_LEVEL',
       'NODE_ENV',
+      'S3_ENDPOINT',
+      'S3_MEDIA_ACCESS_KEY_ID',
+      'S3_MEDIA_BUCKET',
+      'S3_MEDIA_SECRET_ACCESS_KEY',
+      'S3_REGION',
       'VALKEY_URL',
     ]);
+  });
+
+  it.each(S3_VARIABLES)('does not start without %s, and names it', (name) => {
+    for (const value of [undefined, '']) {
+      const message = errorMessage(() =>
+        parseApiEnv({ ...valid, [name]: value }),
+      );
+      expect(message).toContain(`${name}:`);
+      expect(message).not.toContain('media-secret');
+    }
+  });
+
+  it.each([
+    ['credentials', 'http://user:clave-privada@garage:3900'],
+    ['another protocol', 's3://clave-privada'],
+    ['not a URL', 'clave-privada'],
+  ])('rejects S3_ENDPOINT with %s without printing it', (_case, url) => {
+    const message = errorMessage(() =>
+      parseApiEnv({ ...valid, S3_ENDPOINT: url }),
+    );
+    expect(message).toContain('S3_ENDPOINT');
+    expect(message).not.toContain('clave-privada');
+  });
+
+  it('does not take the key that can also reach the private bucket', () => {
+    const env = parseApiEnv({
+      ...valid,
+      S3_ACCESS_KEY_ID: 'GKshared',
+      S3_SECRET_ACCESS_KEY: 'shared-secret',
+      S3_BUCKET: 'erp-private',
+    });
+    expect(JSON.stringify(env)).not.toMatch(/shared|erp-private/);
+  });
+
+  it('accepts MEDIA_PUBLIC_URL in development, as an origin', () => {
+    const env = parseApiEnv({
+      ...valid,
+      NODE_ENV: 'development',
+      MEDIA_PUBLIC_URL: 'http://erp-media.web.garage.localhost:3902/',
+    });
+    expect(env.MEDIA_PUBLIC_URL).toBe(
+      'http://erp-media.web.garage.localhost:3902',
+    );
+  });
+
+  it.each(['production', 'test'])(
+    'rejects MEDIA_PUBLIC_URL with NODE_ENV=%s',
+    (NODE_ENV) => {
+      const message = errorMessage(() =>
+        parseApiEnv({
+          ...valid,
+          NODE_ENV,
+          MEDIA_PUBLIC_URL: 'http://media.localhost',
+        }),
+      );
+      expect(message).toContain(
+        'MEDIA_PUBLIC_URL: solo se admite con NODE_ENV=development',
+      );
+    },
+  );
+
+  it('treats an empty MEDIA_PUBLIC_URL as missing', () => {
+    expect(
+      parseApiEnv({ ...valid, NODE_ENV: 'production', MEDIA_PUBLIC_URL: '' })
+        .MEDIA_PUBLIC_URL,
+    ).toBeUndefined();
   });
 
   it('names every missing variable', () => {

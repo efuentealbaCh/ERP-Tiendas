@@ -35,6 +35,9 @@ export const API_ERROR_STATUS = {
   STORE_NOT_FOUND: 404,
   MEMBER_NOT_FOUND: 404,
   INVITATION_NOT_FOUND: 404,
+  CATEGORY_NOT_FOUND: 404,
+  /** Ítem ajeno o inexistente; también un código sin producto en la búsqueda. */
+  ITEM_NOT_FOUND: 404,
   FORBIDDEN_ROLE: 403,
   MODULE_DISABLED: 403,
   BUSINESS_SUSPENDED: 403,
@@ -47,13 +50,25 @@ export const API_ERROR_STATUS = {
   WEAK_PASSWORD: 400,
   WEAK_PIN: 400,
   REASON_REQUIRED: 400,
+  /** Bytes que no son JPEG, PNG o WebP, dañados, enormes o que tardan demasiado. */
+  INVALID_IMAGE: 400,
 
   // Conflictos y estados
   INVALID_TRANSITION: 409,
   BUSINESS_CHANGED: 409,
   STORE_CHANGED: 409,
   MEMBER_CHANGED: 409,
+  CATEGORY_CHANGED: 409,
+  ITEM_CHANGED: 409,
   STORE_NAME_TAKEN: 409,
+  CATEGORY_NAME_TAKEN: 409,
+  /** Nombre repetido en la misma categoría y tipo. */
+  PRODUCT_NAME_TAKEN: 409,
+  SERVICE_NAME_TAKEN: 409,
+  SKU_TAKEN: 409,
+  BARCODE_TAKEN: 409,
+  /** Asignar un ítem a una categoría desactivada. */
+  CATEGORY_INACTIVE: 409,
   STORE_INACTIVE: 409,
   LAST_STORE: 409,
   LAST_OWNER: 409,
@@ -90,6 +105,11 @@ export interface WeakPasswordDetails {
   reason: 'too_short' | 'too_long' | 'common' | 'contains_identity';
 }
 
+/** `details` de `INVALID_IMAGE`. */
+export interface InvalidImageDetails {
+  reason: 'format' | 'unreadable' | 'too_many_pixels';
+}
+
 /** `details` de `WEAK_PIN`. */
 export interface WeakPinDetails {
   reason: 'format' | 'trivial';
@@ -118,4 +138,16 @@ export interface InvitationPendingDetails {
 /** `details` de `*_CHANGED`: la revisión vigente, para recargar. */
 export interface RevisionConflictDetails {
   currentRevision: number;
+}
+
+/** `details` de `SKU_TAKEN`: el ítem que ya lo usa (del mismo negocio). */
+export interface SkuTakenDetails {
+  itemId: Uuid;
+}
+
+/** `details` de `BARCODE_TAKEN`: el código, su posición en la lista y su dueño. */
+export interface BarcodeTakenDetails {
+  barcode: string;
+  index: number;
+  itemId: Uuid;
 }

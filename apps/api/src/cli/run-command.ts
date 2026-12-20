@@ -23,6 +23,7 @@ import { PlatformDb } from '../infra/database/tenant-db';
 import { runDomain } from '../infra/effect';
 import { createLogger } from '../infra/logger/logger';
 import { EmailQueue } from '../infra/queue/email-queue';
+import { mediaUrlOf } from '../infra/storage/media-urls';
 import {
   closeValkeyClient,
   createValkeyClient,
@@ -95,7 +96,10 @@ async function execute<Input>(command: Command<Input>): Promise<void> {
             EmailSenderService,
             new EmailQueue(queue, valkey, logger, CLOSE_MS),
           ),
-          Layer.succeed(AppConfigService, { appUrl: env.APP_URL }),
+          Layer.succeed(AppConfigService, {
+            appUrl: env.APP_URL,
+            mediaUrl: mediaUrlOf(env),
+          }),
         ),
       ),
     );

@@ -3,7 +3,15 @@
  * compartidas de `@app/utils` (ya configurado con `jitless: true` para la CSP)
  * y solo agregan confirmaciones y controles propios de la interfaz.
  */
-import { ROLES } from '@app/types';
+import {
+  CATEGORY_NAME_MAX,
+  ITEM_NAME_MAX,
+  MAX_PRICE,
+  PRODUCT_UNITS,
+  ROLES,
+  SERVICE_BUFFER_MAX,
+  SERVICE_DURATION_MAX,
+} from '@app/types';
 import {
   MAX_ADDRESS,
   MAX_BUSINESS_NAME,
@@ -15,9 +23,13 @@ import {
   cleanLine,
   cleanedLineSchema,
   cleanedTextSchema,
+  MAX_MIN_STOCK,
   newPasswordSchema,
   optionalRutFormSchema,
+  parseQuantity,
   pinStrictSchema,
+  skuSchema,
+  visibleNameSchema,
 } from '@app/utils';
 import { z } from 'zod';
 
@@ -181,3 +193,124 @@ export const memberAccessSchema = z.object(access).superRefine(requireStores);
 export const inviteSchema = z
   .object({ email, ...access })
   .superRefine(requireStores);
+
+// --- Catálogo ---
+
+/** Los montos van sin decimales; se aceptan los puntos de miles y el `$`. */
+const AMOUNT_NOISE = /[.\s]|^\$/g;
+const AMOUNT_PROBLEMS = {
+  format: 'Escribe un monto entero en pesos, sin decimales.',
+  max: 'Es demasiado alto.',
+};
+
+function readAmount(
+  value: string,
+): { amount: number | null } | { problem: keyof typeof AMOUNT_PROBLEMS } {
+  const digits = value.trim().replace(AMOUNT_NOISE, '');
+  if (digits === '') return { amount: null };
+  if (!/^\d+$/.test(digits)) return { problem: 'format' };
+  if (Number(digits) > MAX_PRICE) return { problem: 'max' };
+  return { amount: Number(digits) };
+}
+
+/** El monto en pesos de lo digitado; `null` si está vacío o no es válido. */
+export function parseAmount(value: string): number | null {
+  const read = readAmount(value);
+  return 'amount' in read ? read.amount : null;
+}
+
+/** Monto digitado en pesos; vacío es `null`. */
+const optionalAmount = z.string().transform((value, context): number | null => {
+  const read = readAmount(value);
+  if ('problem' in read) {
+    context.addIssue({
+      code: 'custom',
+      message: AMOUNT_PROBLEMS[read.problem],
+    });
+    return z.NEVER;
+  }
+  return read.amount;
+});
+
+/** Minutos enteros digitados; vacío es `null`. */
+const optionalMinutes = (max: number) =>
+  z.string().transform((value, context): number | null => {
+    const digits = value.trim();
+    if (digits === '') return null;
+    if (!/^\d+$/.test(digits)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Escribe los minutos como un número entero.',
+      });
+      return z.NEVER;
+    }
+    if (Number(digits) > max) {
+      context.addIssue({ code: 'custom', message: 'Es demasiado largo.' });
+      return z.NEVER;
+    }
+    return Number(digits);
+  });
+
+const requiredAmount = (required: string) =>
+  optionalAmount.pipe(z.number({ error: required }));
+
+const taxRateField = z.enum(['19', '0'], { error: 'Elige el IVA.' });
+const nameField = visibleNameSchema(ITEM_NAME_MAX);
+
+export const categoryFormSchema = z.object({
+  name: visibleNameSchema(CATEGORY_NAME_MAX),
+});
+
+export const productFormSchema = z
+  .object({
+    name: nameField,
+    categoryId: z.string(),
+    price: requiredAmount('Escribe el precio con IVA.'),
+    taxRate: taxRateField,
+    sku: skuSchema,
+    unit: z.enum(PRODUCT_UNITS, { error: 'Elige la unidad de venta.' }),
+    /** En la unidad de venta, con coma; se pasa a unidad base al enviar. */
+    minStock: z.string(),
+    /** Solo si la persona puede verlo. */
+    cost: optionalAmount,
+    tracksExpiry: z.boolean(),
+    barcodes: z.array(z.string()),
+  })
+  .superRefine(({ minStock, unit }, context) => {
+    const quantity = minStock.trim() === '' ? 0 : parseQuantity(minStock, unit);
+    if (quantity === null || quantity > MAX_MIN_STOCK) {
+      context.addIssue({
+        code: 'custom',
+        path: ['minStock'],
+        message:
+          unit === 'unit'
+            ? 'Escribe un número entero.'
+            : 'Escribe un número con hasta 3 decimales, con coma.',
+      });
+    }
+  });
+
+export const serviceFormSchema = z.object({
+  name: nameField,
+  categoryId: z.string(),
+  /** Vacío: a cotizar. */
+  price: optionalAmount,
+  taxRate: taxRateField,
+  durationMinutes: optionalMinutes(SERVICE_DURATION_MAX).pipe(
+    z
+      .number({ error: 'Escribe cuánto dura.' })
+      .min(1, 'Debe durar al menos un minuto.'),
+  ),
+  bufferBeforeMinutes: optionalMinutes(SERVICE_BUFFER_MAX).transform(
+    (minutes) => minutes ?? 0,
+  ),
+  bufferAfterMinutes: optionalMinutes(SERVICE_BUFFER_MAX).transform(
+    (minutes) => minutes ?? 0,
+  ),
+  requiresDeposit: z.boolean(),
+});
+
+/** Fijar el precio de un local: obligatorio, a diferencia del del servicio. */
+export const storePriceFormSchema = z.object({
+  price: requiredAmount('Escribe el precio con IVA.'),
+});

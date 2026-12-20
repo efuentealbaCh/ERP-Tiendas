@@ -1,17 +1,43 @@
+export { expandUpcE, isValidBarcode, normalizeBarcode } from './barcode.js';
+export { mediaOrigin } from './media.js';
 export { formatClp, roundCashTotal } from './money.js';
-export { isNameTaken, nameKey } from './name.js';
+export { NAME_KEY_UNICODE_VERSION, isNameTaken, nameKey } from './name.js';
 export {
   assignableRoles,
   can,
+  canManageCatalog,
   changeNeedsAccount,
   isAction,
   type Action,
 } from './permissions.js';
 export { formatPhone, normalizePhone } from './phone.js';
 export { checkPin } from './pin.js';
+export { effectivePrice } from './price.js';
+export {
+  formatQuantity,
+  parseQuantity,
+  quantityInputValue,
+} from './quantity.js';
 export { formatRut, normalizeRut } from './rut.js';
 export {
   MAX_ADDRESS,
+  MAX_BARCODE_INPUT,
+  MAX_CATALOG_CURSOR_INPUT,
+  MAX_MIN_STOCK,
+  barcodeListSchema,
+  catalogItemQuerySchema,
+  catalogLookupQuerySchema,
+  createCatalogItemRequestSchema,
+  createCategoryRequestSchema,
+  createProductRequestSchema,
+  createServiceRequestSchema,
+  priceSchema,
+  setStorePriceRequestSchema,
+  skuSchema,
+  updateCategoryRequestSchema,
+  updateProductRequestSchema,
+  updateServiceRequestSchema,
+  visibleNameSchema,
   MAX_BUSINESS_NAME,
   MAX_CURSOR_INPUT,
   MAX_EMAIL_INPUT,
@@ -65,4 +91,10 @@ export {
   updateStoreRequestSchema,
   uuidSchema,
 } from './schemas.js';
-export { cleanLine, cleanText } from './text.js';
+export {
+  splitDocumentTax,
+  splitTax,
+  type DocumentTax,
+  type TaxSplit,
+} from './tax.js';
+export { cleanLine, cleanText, hasVisibleText } from './text.js';

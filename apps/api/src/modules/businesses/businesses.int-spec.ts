@@ -110,6 +110,7 @@ describe('GET /businesses/:businessId', () => {
       name: 'Botillería',
       rut: null,
       status: 'active',
+      logo: null,
       modules: { ...MODULES_OFF, pos: true },
       revision: 1,
     });
@@ -151,6 +152,7 @@ describe('PATCH /businesses/:businessId', () => {
     expect(others).toEqual([]);
     expect(entry).toEqual({
       store_id: null,
+      acting_store_id: null,
       actor_kind: 'member',
       actor_user_id: business.owner.id,
       actor_name: 'Dueña',

@@ -22,6 +22,10 @@ const PERMISSIONS = {
   'members.manage': LEADERS,
   'audit.view': LEADERS,
   'settings.manage': ['owner'],
+  'catalog.view': ALL,
+  'catalog.manage': LEADERS,
+  'catalog.cost.view': ['owner', 'manager', 'stock'],
+  'catalog.store_price.manage': LEADERS,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Action = keyof typeof PERMISSIONS;
@@ -36,6 +40,18 @@ export function can(roles: Role | readonly Role[], action: Action): boolean {
   const owned: readonly Role[] = typeof roles === 'string' ? [roles] : roles;
   const allowed: readonly Role[] = PERMISSIONS[action];
   return owned.some((role) => allowed.includes(role));
+}
+
+/**
+ * Puede cambiar el catálogo de todo el negocio (D3): `catalog.manage` y una
+ * membresía con todos los locales. Con un cajero activo recibe los roles del
+ * cajero y los locales de **su membresía**, no el del dispositivo (D4).
+ */
+export function canManageCatalog(member: {
+  readonly roles: readonly Role[];
+  readonly storeIds: readonly string[];
+}): boolean {
+  return can(member.roles, 'catalog.manage') && member.storeIds.length === 0;
 }
 
 /**

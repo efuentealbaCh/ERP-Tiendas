@@ -9,6 +9,7 @@ import {
   type TestPostgres,
   type TestValkey,
 } from '../test/support/containers';
+import { UNREACHABLE_MEDIA_ENV } from '../test/support/media-env';
 import { waitFor } from '../test/support/wait-for';
 import { createApi, type Api } from './app';
 
@@ -50,6 +51,7 @@ async function startApi(urls: { database?: string; valkey?: string } = {}) {
       VALKEY_URL: urls.valkey ?? valkey.url(),
       APP_URL: 'https://erp.test',
       BETTER_AUTH_SECRET: 'integration-secret-of-at-least-32-characters',
+      ...UNREACHABLE_MEDIA_ENV,
     },
     logger: log.logger,
     timeouts: { healthMs: HEALTH_TIMEOUT_MS },
@@ -119,7 +121,12 @@ describe('api with PostgreSQL and Valkey up', () => {
 
     await Promise.all([api.close(), api.close()]);
 
-    expect(released(log)).toEqual(['http', 'valkey', 'postgres']);
+    expect(released(log)).toEqual([
+      'http',
+      'valkey',
+      'postgres',
+      'media-storage',
+    ]);
     await waitFor('PostgreSQL to drop the connection', async () =>
       (await roles()).length === 0 ? true : undefined,
     );
@@ -171,7 +178,7 @@ describe.each([
       .entries()
       .filter((entry) => entry.resource !== undefined)
       .map((entry) => entry.resource);
-    expect(finished).toEqual(['http', 'valkey', 'postgres']);
+    expect(finished).toEqual(['http', 'valkey', 'postgres', 'media-storage']);
   });
 });
 

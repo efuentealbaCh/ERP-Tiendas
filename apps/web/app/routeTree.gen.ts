@@ -25,6 +25,10 @@ import { Route as AppCuentaRouteImport } from './routes/_app/cuenta'
 import { Route as AppEquipoRouteImport } from './routes/_app/equipo'
 import { Route as AppInicioRouteImport } from './routes/_app/inicio'
 import { Route as AppInventarioRouteImport } from './routes/_app/inventario'
+import { Route as AppCatalogoIndexRouteImport } from './routes/_app/catalogo.index'
+import { Route as AppCatalogoItemIdRouteImport } from './routes/_app/catalogo.$itemId'
+import { Route as AppCatalogoCategoriasRouteImport } from './routes/_app/catalogo.categorias'
+import { Route as AppCatalogoNuevoRouteImport } from './routes/_app/catalogo.nuevo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -105,6 +109,26 @@ const AppInventarioRoute = AppInventarioRouteImport.update({
   path: '/inventario',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCatalogoIndexRoute = AppCatalogoIndexRouteImport.update({
+  id: '/catalogo/',
+  path: '/catalogo/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCatalogoItemIdRoute = AppCatalogoItemIdRouteImport.update({
+  id: '/catalogo/$itemId',
+  path: '/catalogo/$itemId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCatalogoCategoriasRoute = AppCatalogoCategoriasRouteImport.update({
+  id: '/catalogo/categorias',
+  path: '/catalogo/categorias',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCatalogoNuevoRoute = AppCatalogoNuevoRouteImport.update({
+  id: '/catalogo/nuevo',
+  path: '/catalogo/nuevo',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -122,6 +146,10 @@ export interface FileRoutesByFullPath {
   '/equipo': typeof AppEquipoRoute
   '/inicio': typeof AppInicioRoute
   '/inventario': typeof AppInventarioRoute
+  '/catalogo/$itemId': typeof AppCatalogoItemIdRoute
+  '/catalogo/categorias': typeof AppCatalogoCategoriasRoute
+  '/catalogo/nuevo': typeof AppCatalogoNuevoRoute
+  '/catalogo/': typeof AppCatalogoIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -139,6 +167,10 @@ export interface FileRoutesByTo {
   '/equipo': typeof AppEquipoRoute
   '/inicio': typeof AppInicioRoute
   '/inventario': typeof AppInventarioRoute
+  '/catalogo/$itemId': typeof AppCatalogoItemIdRoute
+  '/catalogo/categorias': typeof AppCatalogoCategoriasRoute
+  '/catalogo/nuevo': typeof AppCatalogoNuevoRoute
+  '/catalogo': typeof AppCatalogoIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -158,6 +190,10 @@ export interface FileRoutesById {
   '/_app/equipo': typeof AppEquipoRoute
   '/_app/inicio': typeof AppInicioRoute
   '/_app/inventario': typeof AppInventarioRoute
+  '/_app/catalogo/$itemId': typeof AppCatalogoItemIdRoute
+  '/_app/catalogo/categorias': typeof AppCatalogoCategoriasRoute
+  '/_app/catalogo/nuevo': typeof AppCatalogoNuevoRoute
+  '/_app/catalogo/': typeof AppCatalogoIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -177,6 +213,10 @@ export interface FileRouteTypes {
     | '/equipo'
     | '/inicio'
     | '/inventario'
+    | '/catalogo/$itemId'
+    | '/catalogo/categorias'
+    | '/catalogo/nuevo'
+    | '/catalogo/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -194,6 +234,10 @@ export interface FileRouteTypes {
     | '/equipo'
     | '/inicio'
     | '/inventario'
+    | '/catalogo/$itemId'
+    | '/catalogo/categorias'
+    | '/catalogo/nuevo'
+    | '/catalogo'
   id:
     | '__root__'
     | '/'
@@ -212,6 +256,10 @@ export interface FileRouteTypes {
     | '/_app/equipo'
     | '/_app/inicio'
     | '/_app/inventario'
+    | '/_app/catalogo/$itemId'
+    | '/_app/catalogo/categorias'
+    | '/_app/catalogo/nuevo'
+    | '/_app/catalogo/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -338,6 +386,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInventarioRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/catalogo/': {
+      id: '/_app/catalogo/'
+      path: '/catalogo'
+      fullPath: '/catalogo/'
+      preLoaderRoute: typeof AppCatalogoIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/catalogo/$itemId': {
+      id: '/_app/catalogo/$itemId'
+      path: '/catalogo/$itemId'
+      fullPath: '/catalogo/$itemId'
+      preLoaderRoute: typeof AppCatalogoItemIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/catalogo/categorias': {
+      id: '/_app/catalogo/categorias'
+      path: '/catalogo/categorias'
+      fullPath: '/catalogo/categorias'
+      preLoaderRoute: typeof AppCatalogoCategoriasRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/catalogo/nuevo': {
+      id: '/_app/catalogo/nuevo'
+      path: '/catalogo/nuevo'
+      fullPath: '/catalogo/nuevo'
+      preLoaderRoute: typeof AppCatalogoNuevoRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -351,6 +427,10 @@ interface AppRouteChildren {
   AppEquipoRoute: typeof AppEquipoRoute
   AppInicioRoute: typeof AppInicioRoute
   AppInventarioRoute: typeof AppInventarioRoute
+  AppCatalogoItemIdRoute: typeof AppCatalogoItemIdRoute
+  AppCatalogoCategoriasRoute: typeof AppCatalogoCategoriasRoute
+  AppCatalogoNuevoRoute: typeof AppCatalogoNuevoRoute
+  AppCatalogoIndexRoute: typeof AppCatalogoIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -363,6 +443,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppEquipoRoute: AppEquipoRoute,
   AppInicioRoute: AppInicioRoute,
   AppInventarioRoute: AppInventarioRoute,
+  AppCatalogoItemIdRoute: AppCatalogoItemIdRoute,
+  AppCatalogoCategoriasRoute: AppCatalogoCategoriasRoute,
+  AppCatalogoNuevoRoute: AppCatalogoNuevoRoute,
+  AppCatalogoIndexRoute: AppCatalogoIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

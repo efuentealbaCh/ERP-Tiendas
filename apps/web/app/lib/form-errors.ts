@@ -11,6 +11,12 @@ const FIELD_BY_CODE: Partial<Record<ClientErrorCode, string[]>> = {
   WEAK_PIN: ['pin'],
   INVALID_RUT: ['rut'],
   STORE_NAME_TAKEN: ['name'],
+  CATEGORY_NAME_TAKEN: ['name'],
+  PRODUCT_NAME_TAKEN: ['name'],
+  SERVICE_NAME_TAKEN: ['name'],
+  SKU_TAKEN: ['sku'],
+  CATEGORY_INACTIVE: ['categoryId'],
+  CATEGORY_NOT_FOUND: ['categoryId'],
   INVALID_TIMEZONE: ['timezone'],
   REASON_REQUIRED: ['reason'],
 };

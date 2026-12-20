@@ -391,7 +391,7 @@ describe('privileges of the application roles (design, section 3)', () => {
     businesses: {
       erp_app: {
         select: '*',
-        update: ['name', 'rut', 'revision', 'updated_at'],
+        update: ['name', 'rut', 'logo_key', 'revision', 'updated_at'],
       },
       erp_platform: {
         select: '*',

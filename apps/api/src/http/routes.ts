@@ -5,7 +5,13 @@
  * negocio), límites por persona y por negocio, lectura del cuerpo, límite por
  * correo y, al final, el controlador.
  */
-import { MODULE_KEYS, type ModuleKey, type Role } from '@app/types';
+import {
+  MODULE_KEYS,
+  PHOTO_CONTENT_TYPES,
+  PHOTO_MAX_BYTES,
+  type ModuleKey,
+  type Role,
+} from '@app/types';
 import { isAction, type Action } from '@app/utils';
 import { Effect } from 'effect';
 import express, {
@@ -16,7 +22,11 @@ import express, {
 } from 'express';
 import { runDomain, type ServiceError } from '../infra/effect';
 import { apiError } from './api-error';
-import { assertJsonContent, assertSameOrigin } from './csrf';
+import {
+  assertImageContent,
+  assertJsonContent,
+  assertSameOrigin,
+} from './csrf';
 import { normalizeEmail } from './email';
 import {
   FAIL_CLOSED_LIMITS,
@@ -54,12 +64,16 @@ export interface BusinessRequirement {
  * - `session: 'account'`: acciones de la cuenta; no con un cajero activo.
  * - `platform`: solo el operador de la plataforma.
  * - `business`: de un negocio (ruta bajo `/businesses/:businessId`).
+ *
+ * El cuerpo es JSON, salvo con `body: 'image'`: los bytes de un JPEG, PNG o WebP
+ * de hasta `PHOTO_MAX_BYTES`, que el controlador obtiene con `imageOf`. Solo en
+ * rutas de negocio que reciben un cuerpo, así nadie sin acceso lo envía.
  */
 export type RoutePolicy = { readonly limit?: LimitName } & (
   | { readonly public: true }
   | { readonly session: 'any' | 'account' }
   | { readonly platform: true }
-  | { readonly business: BusinessRequirement }
+  | { readonly business: BusinessRequirement; readonly body?: 'image' }
 );
 
 /** La persona detrás de una sesión vigente, leída de la base en cada solicitud. */
@@ -107,6 +121,11 @@ export interface BusinessContext {
   readonly roles: readonly Role[];
   /** Locales a los que alcanza. Vacío: todos. */
   readonly storeIds: readonly string[];
+  /**
+   * Los locales de la membresía efectiva: con un cajero activo, los de su
+   * membresía, no el del dispositivo. Solo para `canManageCatalog` (D3, D4).
+   */
+  readonly membershipStoreIds: readonly string[];
   readonly businessId: string;
   readonly storeId: string | null;
   /** Hay un cajero activo: `storeIds` trae solo su local. */
@@ -119,6 +138,8 @@ export interface RequestContext {
   readonly session: SessionIdentity | null;
   /** Solo en las rutas con política `business`. */
   readonly business: BusinessContext | null;
+  /** Solo en las rutas con `body: 'image'`. */
+  readonly image: Buffer | null;
 }
 
 export interface Route {
@@ -146,6 +167,20 @@ export function businessOf({ business }: RequestContext): BusinessContext {
   if (!business) throw new Error('This route has no business policy');
   return business;
 }
+
+/**
+ * Los bytes recibidos por una ruta de imagen, sin validar: el formato lo decide
+ * `MediaStorage.encodePhoto`.
+ *
+ * @throws Si la ruta no declara `body: 'image'`: es un error de programación.
+ */
+export function imageOf({ image }: RequestContext): Buffer {
+  if (!image) throw new Error('This route has no image body');
+  return image;
+}
+
+const readsImage = ({ policy }: Route) =>
+  'body' in policy && policy.body === 'image';
 
 /** Lo que necesitan los controles. */
 export interface AccessControl {
@@ -226,7 +261,7 @@ function matchesBusinessPath(path: string, policy: object): boolean {
 function assertSupportedPolicy(route: Route): void {
   const name = `${route.method.toUpperCase()} ${route.path}`;
   const policy = (route.policy ?? {}) as unknown as Record<string, unknown>;
-  const { limit, ...rest } = policy;
+  const { limit, body, ...rest } = policy;
   const [kind, ...others] = Object.keys(rest);
   if (kind === undefined || others.length > 0) {
     throw new Error(`Route ${name} needs exactly one access policy`);
@@ -243,6 +278,14 @@ function assertSupportedPolicy(route: Route): void {
   }
   if (limit !== undefined && !Object.hasOwn(LIMITS, limit as string)) {
     throw new Error(`Route ${name} uses an unknown request limit`);
+  }
+  if (
+    body !== undefined &&
+    (body !== 'image' ||
+      kind !== 'business' ||
+      !['post', 'put', 'patch'].includes(route.method))
+  ) {
+    throw new Error(`Route ${name} has an unsupported body`);
   }
 }
 
@@ -261,6 +304,7 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
   // acceso y de PIN se cierran; las demás siguen atendiendo.
   const failClosed = path.startsWith('/auth/') || FAIL_CLOSED_LIMITS.has(limit);
   const changesState = CHANGES_STATE.has(method);
+  const image = readsImage(route);
 
   const throttle = async (
     response: Response,
@@ -293,7 +337,8 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
     // rechaza aquí y no gasta el cupo de la IP, que comparte todo un local.
     if (changesState) {
       assertSameOrigin(request, access.appOrigin);
-      assertJsonContent(request);
+      if (image) assertImageContent(request);
+      else assertJsonContent(request);
     }
     await throttle(response, 'ip', request.ip ?? 'unknown');
     if (!('public' in policy)) {
@@ -343,6 +388,17 @@ function guardsFor(route: Route, access: AccessControl): RequestHandler[] {
   };
 
   if (!changesState) return [gate];
+  // El cuerpo se lee solo después de los controles anteriores.
+  if (image) {
+    return [
+      gate,
+      express.raw({
+        type: [...PHOTO_CONTENT_TYPES],
+        limit: PHOTO_MAX_BYTES,
+        inflate: false,
+      }),
+    ];
+  }
   const byEmail: RequestHandler = async (request, response, next) => {
     const email = (request.body as { email?: unknown } | undefined)?.email;
     if (typeof email === 'string') {
@@ -376,6 +432,7 @@ export function registerRoutes(
             (response.locals.session as SessionIdentity | undefined) ?? null,
           business:
             (response.locals.business as BusinessContext | undefined) ?? null,
+          image: readsImage(route) ? (request.body as Buffer) : null,
         });
         // No pasa por el `ManagedRuntime`: al apagar, lo que está en curso
         // termina durante el drenaje en vez de interrumpirse.

@@ -5,6 +5,7 @@
  */
 import {
   MODULE_KEYS,
+  type ActingMember,
   type BusinessDto,
   type MembershipSummary,
   type ModuleKey,
@@ -56,6 +57,8 @@ export interface CurrentBusiness extends BusinessData {
   readOnly: boolean;
   /** Hay un cajero activo en el equipo. */
   acting: boolean;
+  /** El cajero activo: los locales de su membresía y el del dispositivo. */
+  cashier: ActingMember | null;
   /** Vuelve a pedir el negocio y sus locales sin ocultar la pantalla. */
   reload: () => Promise<void>;
   selectBusiness: (businessId: string) => void;
@@ -68,7 +71,7 @@ export function BusinessProvider({
   data,
   membership,
   memberships,
-  acting,
+  cashier,
   reload,
   selectBusiness,
   children,
@@ -76,7 +79,7 @@ export function BusinessProvider({
   data: BusinessData;
   membership: MembershipSummary;
   memberships: MembershipSummary[];
-  acting: boolean;
+  cashier: ActingMember | null;
   reload: () => Promise<void>;
   selectBusiness: (businessId: string) => void;
   children: ReactNode;
@@ -94,7 +97,8 @@ export function BusinessProvider({
     store: pickById(active, (store) => store.id, chosenStore),
     enabledModules: MODULE_KEYS.filter((name) => data.business.modules[name]),
     readOnly: data.business.status === 'suspended',
-    acting,
+    acting: cashier !== null,
+    cashier,
     reload,
     selectBusiness,
     selectStore: (storeId) => {

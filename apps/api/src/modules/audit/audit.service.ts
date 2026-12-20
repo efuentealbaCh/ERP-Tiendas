@@ -26,6 +26,8 @@ export interface AuditEntry {
     readonly userId: string | null;
     /** Copia del nombre; para el operador, «Plataforma». */
     readonly name: string;
+    /** El local del dispositivo cuando un miembro actúa con su PIN (D4). */
+    readonly actingStoreId?: string | null;
   };
   readonly authorizedBy?: {
     readonly userId: string;
@@ -89,12 +91,24 @@ function allowedFields(
 const orNull = (fields: Record<string, AuditValue>) =>
   Object.keys(fields).length > 0 ? fields : null;
 
-/** El miembro que hace un cambio, como queda en el registro. */
+/**
+ * El miembro que hace un cambio, como queda en el registro. Con un cajero
+ * activo, ese cajero y el local del dispositivo (D4).
+ */
 export function memberActor(member: {
   readonly userId: string;
   readonly actorName: string;
+  readonly acting?: boolean;
+  readonly session?: { readonly acting: { readonly storeId: string } | null };
 }): AuditEntry['actor'] {
-  return { kind: 'member', userId: member.userId, name: member.actorName };
+  return {
+    kind: 'member',
+    userId: member.userId,
+    name: member.actorName,
+    actingStoreId: member.acting
+      ? (member.session?.acting?.storeId ?? null)
+      : null,
+  };
 }
 
 /** @param repository Donde se insertan las filas. */
@@ -132,6 +146,7 @@ export function makeAuditService(repository: Pick<AuditRepository, 'insert'>) {
         actorKind: entry.actor.kind,
         actorUserId: entry.actor.userId,
         actorName: entry.actor.name,
+        actingStoreId: entry.actor.actingStoreId ?? null,
         authorizedByUserId: entry.authorizedBy?.userId ?? null,
         authorizedByName: entry.authorizedBy?.name ?? null,
         action: entry.action,

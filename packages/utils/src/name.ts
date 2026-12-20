@@ -3,6 +3,13 @@ import { cleanLine } from './text.js';
 const COMBINING_TILDE = '\u0303';
 
 /**
+ * Versión de Unicode con la que se calcularon los `name_key` guardados. Si el
+ * runtime trae otra, una prueba falla: antes de actualizar hay que recalcular
+ * las claves (`names:rekey`, en docs/tasks/later.md).
+ */
+export const NAME_KEY_UNICODE_VERSION = '17.0';
+
+/**
  * Clave para comparar nombres: ignora mayúsculas, tildes, diéresis y demás
  * marcas de las letras latinas, espacios sobrantes y caracteres invisibles. No
  * es para mostrar ni para guardar como nombre.

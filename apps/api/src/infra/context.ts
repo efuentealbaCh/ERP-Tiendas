@@ -30,7 +30,11 @@ export class LoggerService extends Context.Service<LoggerService, Logger>()(
 
 export class AppConfigService extends Context.Service<
   AppConfigService,
-  { readonly appUrl: string }
+  {
+    readonly appUrl: string;
+    /** Origen de fotos y logos, sin barra final (`mediaUrlOf`). */
+    readonly mediaUrl: string;
+  }
 >()('@app/api/AppConfig') {}
 
 /** Un solo hasher por proceso: calcula su hash señuelo al crearse. */

@@ -13,6 +13,11 @@ describe('toFormErrors', () => {
     ['WEAK_PIN', 'pin'],
     ['INVALID_RUT', 'rut'],
     ['STORE_NAME_TAKEN', 'name'],
+    ['CATEGORY_NAME_TAKEN', 'name'],
+    ['PRODUCT_NAME_TAKEN', 'name'],
+    ['SERVICE_NAME_TAKEN', 'name'],
+    ['SKU_TAKEN', 'sku'],
+    ['CATEGORY_INACTIVE', 'categoryId'],
     ['INVALID_TIMEZONE', 'timezone'],
     ['REASON_REQUIRED', 'reason'],
   ] as const)('pone %s en el campo %s', (code, field) => {
