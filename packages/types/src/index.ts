@@ -44,3 +44,4 @@ export * from './platform.js';
 export * from './audit.js';
 export * from './catalog.js';
 export * from './email-jobs.js';
+export * from './dev.js';

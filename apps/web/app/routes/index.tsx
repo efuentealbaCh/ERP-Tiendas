@@ -34,7 +34,9 @@ function HomePage() {
         </p>
         <div>
           <Button asChild size="lg">
-            <Link to="/ingresar">Ingresar</Link>
+            <Link to={import.meta.env.DEV ? '/inicio' : '/ingresar'}>
+              Ingresar
+            </Link>
           </Button>
         </div>
       </header>

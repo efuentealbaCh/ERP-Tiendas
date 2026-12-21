@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { api, ApiError } from './api';
 import { authClient, toBetterAuthApiError } from './auth-client';
+import { ensureDevSession } from './dev-session';
 
 export type AuthState =
   /** Nadie ha preguntado todavía: las páginas públicas no consultan la sesión. */
@@ -54,6 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     replace({ status: 'loading' });
     const mine = generation.current;
     try {
+      // En desarrollo se entra solo, sin pasar por `/ingresar`.
+      if (import.meta.env.DEV) await ensureDevSession();
       const me = await api.request<MeResponse>('/auth/me');
       if (mine === generation.current) setState({ status: 'ready', me });
     } catch (error) {

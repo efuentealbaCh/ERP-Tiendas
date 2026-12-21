@@ -5,6 +5,7 @@ import {
   Outlet,
   Scripts,
 } from '@tanstack/react-router';
+import { DevAccountSwitcher } from '@/components/dev/dev-account-switcher';
 import { AuthProvider } from '@/lib/auth';
 import appCss from '@/styles/globals.css?url';
 
@@ -29,6 +30,7 @@ function RootDocument() {
       <body>
         <AuthProvider>
           <Outlet />
+          {import.meta.env.DEV && <DevAccountSwitcher />}
         </AuthProvider>
         <Scripts />
       </body>

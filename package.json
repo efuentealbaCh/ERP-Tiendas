@@ -19,6 +19,8 @@
     "smoke": "sh infra/scripts/smoke.sh",
     "backup": "sh infra/scripts/backup.sh",
     "restore": "sh infra/scripts/restore.sh",
+    "dev:setup": "bun run infra:up && bun run infra:init && bun run db:migrate && bun run dev:seed",
+    "dev:seed": "bun run build:packages && bun --no-env-file apps/api/scripts/dev-seed.ts",
     "db:migrate": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api db:migrate",
     "platform:create": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api platform:create",
     "business:create": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api business:create",

@@ -37,7 +37,8 @@ El proyecto partió desde cero sobre el stack objetivo. La [fase 0](docs/tasks/p
 
 ```bash
 bun install
-bun run dev   # web en http://localhost:3100; el ingreso requiere la infraestructura (ver CONTRIBUTING.md)
+bun run dev:setup   # infraestructura, migraciones y cuentas de prueba (con el .env creado)
+bun run dev         # web en http://localhost:3100; entra sola, con un selector de rol (ver CONTRIBUTING.md)
 ```
 
 - Un `.env` creado antes de T1.7 necesita además `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM` (ver [Preparar el equipo](CONTRIBUTING.md#preparar-el-equipo)).

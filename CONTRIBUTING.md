@@ -27,9 +27,13 @@ bun run env:init   # crea .env con secretos aleatorios; no sobrescribe uno exist
 bun run infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
 bun run infra:init # Garage: layout, clave y buckets (se puede repetir)
 bun run db:migrate # aplica las migraciones como erp_owner (se puede repetir)
+bun run dev:seed   # negocio de prueba y una cuenta por rol (se puede repetir)
+# `bun run dev:setup` hace infra:up, infra:init, db:migrate y dev:seed de una vez
 bun run dev        # web (:3100), api (:3000) y workers (salud en :3001/health)
 bun run infra:down # detiene los contenedores y conserva los datos
 ```
+
+Tras `dev:seed`, la web en desarrollo entra sola como dueño y un selector abajo a la derecha cambia de rol. Nada de esto va en el build de producción. Para ver el login, cierra sesión.
 
 > **Si tu `.env` es anterior a T1.7** (correos), le faltan `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM`: sin ellas los workers no arrancan y Compose se detiene con `set SMTP_HOST in .env` (o la variable que falte), también en `infra:up`. `env:init` no sobrescribe un `.env`: copia esas líneas de [.env.example](.env.example) (con `SMTP_SECURE`, `SMTP_USER` y `SMTP_PASS`). Los valores de ejemplo apuntan a Mailpit; en el VPS van los de tu proveedor SMTP.
 
