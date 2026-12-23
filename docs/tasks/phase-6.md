@@ -66,7 +66,7 @@
 - [ ] **T6.8 Recordatorios.** Trabajos programados con id determinista `reminder-<appointmentId>-<kind>`, sobre las colas `schedule` y `notif` o `email`, que **vuelven a comprobar el estado y la hora** antes de enviar. Reprogramar o cancelar no deja envíos erróneos.
   - Listo cuando: repetir el trabajo no envía de más y una cita cancelada o movida no recuerda la hora antigua.
 - [ ] **T6.9 Pantallas.** `/agenda` por día y recurso, recursos y horarios, ficha de cita, trabajos, señas y cobro.
-  - Listo cuando: `/agenda` no usa `lib/demo`.
+  - Listo cuando: las citas se crean y cambian desde `/agenda` (hoy solo se consultan).
 - [ ] **T6.10 Cierre.** `dev:seed` con el salón de uñas completo, Playwright (agendar, tomar seña, completar y cobrar), humo, revisión y auditoría.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 

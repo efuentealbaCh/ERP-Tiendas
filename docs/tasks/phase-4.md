@@ -78,7 +78,7 @@ La caja usa equipos compartidos: deberían estar resueltos los [hallazgos abiert
 - [ ] **T4.9 Documentos.** Comprobante interno de 58 y 80 mm (`lib/print.ts`) con «Comprobante interno, no válido como boleta». Cola `pdf` y procesador (`pdfkit` o `@react-pdf/renderer`, sin navegador), con copia inmutable en el trabajo, bucket privado y enlaces firmados. Es el primer uso del bucket privado.
   - Listo cuando: nadie de otro negocio obtiene un enlace, repetir el trabajo es seguro y el contenido no aparece en los logs.
 - [ ] **T4.10 Pantallas.** `/caja`: apertura, venta pensada para teclado y lector (el foco vuelve al buscador; atajos), táctil a 1024×768 y en teléfono, pagos, descuentos con PIN, **cambio de cajero** (la api existe desde T1.10), abonos, devoluciones y arqueo. `clientSaleId` generado en el navegador y reutilizado al reintentar. Fiado en la ficha del cliente.
-  - Listo cuando: `/caja` no usa `lib/demo` (`/inicio` ya está conectado) y la venta se completa solo con teclado.
+  - Listo cuando: `/caja` guarda la venta (hoy solo la suma) y se completa solo con teclado.
 - [ ] **T4.11 Demostración y lista de compras.** Ampliar `dev:seed`, que ya crea ventas, compras, stock y fiado, con turnos, pagos y movimientos: almacén (inventario y caja) y salón de uñas (se completa con la agenda en T6.10); nunca corre en producción. La lista de compras de T3.4 pasa a usar la venta diaria promedio.
   - Listo cuando: ejecutarlo dos veces no duplica datos.
 - [ ] **T4.12 Cierre.** Playwright de punta a punta (abrir, vender, fiar, abonar, devolver, cerrar), humo, revisión de código y **auditoría de seguridad con foco en dinero, idempotencia y permisos**.

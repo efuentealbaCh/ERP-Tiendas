@@ -343,7 +343,7 @@ The API connects as `erp_app` (`DATABASE_URL`), with a separate small pool as `e
 - Forms: react-hook-form + Zod schemas in `lib/validation.ts` reusing shared constants and rules from `@app/utils`.
 - No global state library; React context for auth and the current business/store, small hooks (`hooks/`) for data.
 - Tests: **vitest** for pure logic in `lib/`; **Playwright** (`bun run test:web`) for user flows against the local prod stack.
-- The Phase 1 screens (sign-in, invitation, password recovery, platform, team, account, settings, audit), the catalog and home use the api. POS, inventory, agenda and customers are still a **UI template with demo data** (`app/lib/demo/`); `apps/web/AGENTS.md` says how to build on it. Each phase connects its screens and removes the demo data it replaces.
+- Every screen reads from the api; there is no demo data in the code. Inventory, agenda and customers are **read-only**, and the POS adds up a sale but does **not save it**, until the phase of each one adds its writes. `apps/web/AGENTS.md` has the shared pieces and the design rules.
 
 ---
 

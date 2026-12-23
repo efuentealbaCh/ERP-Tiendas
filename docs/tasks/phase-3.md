@@ -56,7 +56,7 @@
 - [ ] **T3.5 Notificaciones.** Cola `notif` y su procesador en los workers; push con VAPID (**requiere decisión**).
   - Listo cuando: repetir el trabajo no duplica efectos y una suscripción caducada se elimina.
 - [ ] **T3.6 Pantallas.** `/inventario`: stock por local, historial de movimientos, conteo, ajuste, merma, alertas y lista de compras, actualizadas en vivo.
-  - Listo cuando: `/inventario` no usa `lib/demo`.
+  - Listo cuando: todo lo anterior se hace desde `/inventario` (hoy solo consulta existencias).
 - [ ] **T3.7 Cierre.** Playwright, humo (incluye la conexión por `/socket.io` con Caddy), revisión y auditoría, con foco en el gateway.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 

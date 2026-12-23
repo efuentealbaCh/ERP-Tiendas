@@ -39,7 +39,7 @@ El negocio de prueba trae dos locales, catálogo, proveedores, clientes con fiad
 
 > **Si tu `.env` es anterior a T1.7** (correos), le faltan `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM`: sin ellas los workers no arrancan y Compose se detiene con `set SMTP_HOST in .env` (o la variable que falte), también en `infra:up`. `env:init` no sobrescribe un `.env`: copia esas líneas de [.env.example](.env.example) (con `SMTP_SECURE`, `SMTP_USER` y `SMTP_PASS`). Los valores de ejemplo apuntan a Mailpit; en el VPS van los de tu proveedor SMTP.
 
-Las pantallas de acceso, inicio, catálogo, plataforma, equipo, cuenta, ajustes y auditoría usan la api, así que necesitan la infraestructura. Caja, inventario, agenda y clientes todavía muestran datos de ejemplo, también tras el ingreso. Sin `.env`, la api y los workers registran qué les falta.
+Todas las pantallas usan la api, así que necesitan la infraestructura. Sin `.env`, la api y los workers registran qué les falta.
 
 - `GET /api/health` responde 200 si PostgreSQL y Valkey contestan y 503 si no; el motivo queda en el log. En desarrollo la web reenvía `/api` a la api, así que también sirve http://localhost:3100/api/health. Para otra dirección, define `API_INTERNAL_URL` en la terminal (la web no la lee desde `.env`).
 - La api y el paso de migraciones leen del `.env` **solo sus variables**: la api nunca recibe `DATABASE_URL_MIGRATIONS` ni las claves de otros roles. Una variable ya definida en la terminal tiene prioridad. Si cambias `.env`, reinicia `pnpm dev`.

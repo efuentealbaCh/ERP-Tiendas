@@ -53,7 +53,7 @@
 - [ ] **T7.2 Página pública.** `/agenda/:storeSlug`, renderizada en el servidor, en teléfono, con CSP.
   - Listo cuando: Playwright reserva y cancela sin sesión.
 - [ ] **T7.3 Historial de clientes.** `/clientes`: ficha con ventas, citas, trabajos, señas y cuenta corriente, según permisos y locales.
-  - Listo cuando: `/clientes` no usa `lib/demo` y con esto **no queda ninguna pantalla con datos de ejemplo**: se borra `lib/demo`.
+  - Listo cuando: la ficha de `/clientes` reúne todo ese historial.
 - [ ] **T7.4 Datos personales.** Exportar los datos de un cliente y eliminarlo: con saldo o seña retenida, 409 `CUSTOMER_HAS_BALANCE`; si no, se **anonimizan** los datos personales y se conservan los libros. Revisar las copias en ventas, citas, trabajos de colas, PDF y logs. Auditado sin datos personales.
   - Listo cuando: tras borrar, una búsqueda en la base no encuentra el nombre, teléfono, correo ni RUT del cliente.
 - [ ] **T7.5 Reportes de caja y ventas.** Cierres por turno y día; ventas por día, producto, categoría, método y cajero; margen con el costo copiado; descuentos por cajero y autorizador. Las ventas anuladas se cuentan pero **nunca se suman**. Fechas del local, reales y no futuras (400 `INVALID_DATE`, `FUTURE_DATE`).
