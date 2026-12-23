@@ -6,6 +6,8 @@
 
 **Depende de:** la fase 2. Reglas: «Inventory» y «Real-time — Socket.IO» en [CLAUDE.md](../../CLAUDE.md). Criterios comunes: [README.md](README.md).
 
+**Ya existe:** una versión mínima y de solo lectura de `stock_levels` para el inicio (ver «Modelo de datos» en [PRODUCT.md](../PRODUCT.md)). Esta fase la completa con una migración nueva, sin volver a crearla.
+
 ## Decisiones pendientes (se cierran en T3.0)
 
 | Tema | Pregunta |

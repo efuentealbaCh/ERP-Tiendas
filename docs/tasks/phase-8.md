@@ -56,5 +56,5 @@
   - Listo cuando: completar y reabrir varias veces deja el stock exacto.
 - [ ] **T8.5 Pantallas.** Clases, inscripciones, planes, membresías y recetas.
   - Listo cuando: los flujos se hacen desde la web.
-- [ ] **T8.6 Cierre.** `seed:demo` con un gimnasio, Playwright, humo, revisión y auditoría.
+- [ ] **T8.6 Cierre.** `dev:seed` con un gimnasio, Playwright, humo, revisión y auditoría.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.

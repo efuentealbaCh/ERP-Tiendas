@@ -6,6 +6,8 @@
 
 **Depende de:** las fases 2 (servicios) y 4 (clientes y caja). Reglas: «Agenda» en [CLAUDE.md](../../CLAUDE.md). Criterios comunes: [README.md](README.md).
 
+**Ya existe:** una versión mínima y de solo lectura de `appointments` para el inicio (ver «Modelo de datos» en [PRODUCT.md](../PRODUCT.md)). Esta fase la completa con una migración nueva, sin volver a crearla.
+
 ## Decisiones pendientes (se cierran en T6.0)
 
 | Tema | Pregunta |
@@ -65,7 +67,7 @@
   - Listo cuando: repetir el trabajo no envía de más y una cita cancelada o movida no recuerda la hora antigua.
 - [ ] **T6.9 Pantallas.** `/agenda` por día y recurso, recursos y horarios, ficha de cita, trabajos, señas y cobro.
   - Listo cuando: `/agenda` no usa `lib/demo`.
-- [ ] **T6.10 Cierre.** `seed:demo` con el salón de uñas completo, Playwright (agendar, tomar seña, completar y cobrar), humo, revisión y auditoría.
+- [ ] **T6.10 Cierre.** `dev:seed` con el salón de uñas completo, Playwright (agendar, tomar seña, completar y cobrar), humo, revisión y auditoría.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 
 ## Fuera de esta fase
