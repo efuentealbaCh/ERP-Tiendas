@@ -12,7 +12,7 @@ export {
 } from './permissions.js';
 export { formatPhone, normalizePhone } from './phone.js';
 export { checkPin } from './pin.js';
-export { effectivePrice } from './price.js';
+export { effectivePrice, lineAmount } from './price.js';
 export {
   formatQuantity,
   parseQuantity,
