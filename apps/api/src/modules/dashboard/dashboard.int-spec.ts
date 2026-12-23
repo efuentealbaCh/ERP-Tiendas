@@ -121,6 +121,14 @@ describe('DashboardRepository', () => {
     });
   });
 
+  it('compares today with the same weekday, up to this same time', async () => {
+    expect(await repository.salesToday(api.unguardedTx(), moment())).toEqual({
+      total: 1000,
+      previousTotal: 7,
+      count: 1,
+    });
+  });
+
   it('gives each day of the store its amounts, empty days included', async () => {
     const buckets = await repository.buckets(api.unguardedTx(), moment(), 7, 1);
 

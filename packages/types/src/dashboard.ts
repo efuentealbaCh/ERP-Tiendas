@@ -16,8 +16,11 @@ export type TradeDays = (typeof TRADE_DAYS)[number];
 
 /** `GET …/dashboard`. Una cifra es `null` si el rol o los módulos no la alcanzan. */
 export interface DashboardDto {
-  /** Las anuladas se excluyen. `total` con IVA. */
-  salesToday: { count: number; total: number } | null;
+  /**
+   * Las anuladas se excluyen. Con IVA. `previousTotal` es el mismo día de la
+   * semana pasada hasta esta hora.
+   */
+  salesToday: (TradeTotal & { count: number }) | null;
   /** Productos activos con stock registrado en el local, en el mínimo o por debajo. */
   lowStock: number | null;
   /** Sin contar las canceladas ni las inasistencias. */

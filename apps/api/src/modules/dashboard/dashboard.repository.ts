@@ -48,10 +48,31 @@ const SALES_TOTALS = totalsOf('sales', 'sold_at', COMPLETED);
 // Un borrador tiene `confirmed_at` nulo: las comparaciones ya lo excluyen.
 const PURCHASE_TOTALS = totalsOf('stock_receipts', 'confirmed_at', 'true');
 
+// Con 7 días, `previous_ends` es esta hora de hace una semana.
+const SALES_TODAY = `
+  WITH ${PERIOD}, days AS (
+    SELECT (today::timestamp AT TIME ZONE timezone) AS today_starts,
+      ((today - 7)::timestamp AT TIME ZONE timezone) AS week_ago_starts,
+      previous_ends AS week_ago_ends
+    FROM period
+  )
+  SELECT
+    coalesce(sum(d.total) FILTER (WHERE d.sold_at >= p.today_starts), 0) AS total,
+    count(*) FILTER (WHERE d.sold_at >= p.today_starts) AS count,
+    coalesce(sum(d.total) FILTER (WHERE d.sold_at <= p.week_ago_ends), 0) AS previous
+  FROM days p
+  LEFT JOIN sales d ON d.business_id = $1 AND d.store_id = $2 AND ${COMPLETED}
+    AND d.sold_at >= p.week_ago_starts AND d.sold_at <= $3`;
+
 export class DashboardRepository {
   /** Los totales del período de `days` días que termina ahora. */
   async salesTotals(tx: Tx, at: StoreMoment, days: number) {
     return this.totals(tx, SALES_TOTALS, at, days);
+  }
+
+  /** Hoy y el mismo día de la semana pasada, hasta esta misma hora. */
+  async salesToday(tx: Tx, at: StoreMoment) {
+    return this.totals(tx, SALES_TODAY, at, 7);
   }
 
   async purchaseTotals(tx: Tx, at: StoreMoment, days: number) {

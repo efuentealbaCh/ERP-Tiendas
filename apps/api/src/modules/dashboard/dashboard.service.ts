@@ -32,12 +32,11 @@ export class DashboardService extends Context.Service<DashboardService>()(
         return yield* db.runEffect(businessId, (tx) =>
           dbEffect(async (): Promise<DashboardDto> => {
             const modules = await moduleStates.states(tx, businessId);
-            const sales =
-              modules.pos && can(roles, 'pos.sell')
-                ? await dashboard.salesTotals(tx, at, 1)
-                : null;
             return {
-              salesToday: sales && { count: sales.count, total: sales.total },
+              salesToday:
+                modules.pos && can(roles, 'pos.sell')
+                  ? await dashboard.salesToday(tx, at)
+                  : null,
               lowStock:
                 modules.inventory && can(roles, 'inventory.view')
                   ? await dashboard.lowStock(tx, businessId, storeId)
