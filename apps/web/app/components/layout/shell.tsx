@@ -22,7 +22,8 @@ import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { useResource } from '@/hooks/use-resource';
 import { useStoredFlag } from '@/hooks/use-stored-flag';
 import { api } from '@/lib/api';
-import { businessPath, type CurrentBusiness } from '@/lib/business';
+import { type CurrentBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { visibleGroups } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { AccountMenu } from './account-menu';
@@ -134,7 +135,7 @@ function PhoneTabs({ sections }: { sections: Section[] }) {
   const tabs = all ? sections : sections.slice(0, TABS - 1);
   const rest = all ? [] : sections.slice(TABS - 1);
   const inRest = rest.some(({ to }) => to && path.startsWith(to));
-  const restCount = rest.some((section) => section.count);
+  const pending = rest.some(({ count = 0 }) => count > 0);
   const tab =
     'relative grid min-w-0 flex-1 justify-items-center gap-0.5 rounded-lg px-0.5 py-1.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:font-medium aria-[current=page]:text-primary';
   return (
@@ -160,7 +161,7 @@ function PhoneTabs({ sections }: { sections: Section[] }) {
           >
             <Ellipsis aria-hidden className="size-5" />
             Más
-            {restCount && (
+            {pending && (
               <span className="absolute top-1 left-1/2 ml-2 size-2 rounded-full bg-chart-purchases" />
             )}
           </button>
@@ -190,6 +191,102 @@ function PhoneTabs({ sections }: { sections: Section[] }) {
         </Modal>
       )}
     </>
+  );
+}
+
+/** El menú lateral. Plegado deja solo los íconos, con su nombre al apuntar. */
+function Sidebar({
+  collapsed,
+  groups,
+  place,
+  account,
+  onSearch,
+  onCollapse,
+}: {
+  collapsed: boolean;
+  groups: Section[][];
+  place: ReactNode;
+  account: ReactNode;
+  /** `null` sin negocio: no hay qué buscar. */
+  onSearch: (() => void) | null;
+  onCollapse: (collapsed: boolean) => void;
+}) {
+  const toggleLabel = collapsed ? 'Abrir el menú' : 'Plegar el menú';
+  return (
+    <aside
+      className={cn(
+        'sticky top-0 hidden h-dvh flex-col gap-3 p-3 *:shrink-0 lg:flex',
+        collapsed && 'items-center',
+      )}
+    >
+      {place}
+      {onSearch && (
+        <Tooltip label="Buscar" disabled={!collapsed}>
+          <button
+            type="button"
+            aria-label="Buscar en todo"
+            aria-keyshortcuts="Control+K"
+            onClick={onSearch}
+            onPointerEnter={() => void loadCommandMenu()}
+            className={cn(
+              'focus-ring flex h-9 items-center gap-2.5 rounded-lg bg-foreground/5 px-2.5 text-sm text-muted-foreground hover:bg-foreground/8 hover:text-foreground',
+              collapsed && 'w-11 justify-center px-0',
+            )}
+          >
+            <Search aria-hidden className="size-4.5 shrink-0" />
+            {!collapsed && (
+              <>
+                Buscar
+                <kbd className="ml-auto font-sans text-xs">Ctrl K</kbd>
+              </>
+            )}
+          </button>
+        </Tooltip>
+      )}
+      {groups.length > 0 && (
+        <nav
+          aria-label="Secciones"
+          className="-m-1 grid min-h-0 shrink! content-start gap-5 overflow-y-auto p-1 [@media(max-height:36rem)]:gap-2"
+        >
+          {groups.map((group) => (
+            <div key={group[0]!.to} className="grid gap-0.5">
+              {group.map((section) => (
+                <SidebarLink
+                  key={section.to}
+                  section={section}
+                  compact={collapsed}
+                />
+              ))}
+            </div>
+          ))}
+        </nav>
+      )}
+      <div
+        className={cn(
+          'mt-auto flex items-center gap-1',
+          collapsed && 'flex-col-reverse',
+        )}
+      >
+        <div className="min-w-0 flex-1">{account}</div>
+        <Tooltip label={toggleLabel} side={collapsed ? 'right' : 'top'}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={toggleLabel}
+            aria-keyshortcuts="Control+B"
+            className="text-muted-foreground hover:bg-foreground/5"
+            onClick={() => onCollapse(!collapsed)}
+          >
+            {collapsed ? (
+              <PanelLeftOpen aria-hidden />
+            ) : (
+              <PanelLeftClose aria-hidden />
+            )}
+          </Button>
+        </Tooltip>
+      </div>
+    </aside>
   );
 }
 
@@ -264,85 +361,14 @@ export function Shell({
         >
           Saltar al contenido
         </a>
-        <aside
-          className={cn(
-            'sticky top-0 hidden h-dvh flex-col gap-3 p-3 *:shrink-0 lg:flex',
-            collapsed && 'items-center',
-          )}
-        >
-          {place(collapsed)}
-          {search && (
-            <Tooltip label="Buscar" disabled={!collapsed}>
-              <button
-                type="button"
-                aria-label="Buscar en todo"
-                aria-keyshortcuts="Control+K"
-                onClick={search}
-                onPointerEnter={() => void loadCommandMenu()}
-                className={cn(
-                  'focus-ring flex h-9 items-center gap-2.5 rounded-lg bg-foreground/5 px-2.5 text-sm text-muted-foreground hover:bg-foreground/8 hover:text-foreground',
-                  collapsed && 'w-11 justify-center px-0',
-                )}
-              >
-                <Search aria-hidden className="size-4.5 shrink-0" />
-                {!collapsed && (
-                  <>
-                    Buscar
-                    <kbd className="ml-auto font-sans text-xs">Ctrl K</kbd>
-                  </>
-                )}
-              </button>
-            </Tooltip>
-          )}
-          {groups.length > 0 && (
-            <nav
-              aria-label="Secciones"
-              className="-m-1 grid min-h-0 shrink! content-start gap-5 overflow-y-auto p-1 [@media(max-height:36rem)]:gap-2"
-            >
-              {groups.map((group) => (
-                <div key={group[0]!.to} className="grid gap-0.5">
-                  {group.map((section) => (
-                    <SidebarLink
-                      key={section.to}
-                      section={section}
-                      compact={collapsed}
-                    />
-                  ))}
-                </div>
-              ))}
-            </nav>
-          )}
-          <div
-            className={cn(
-              'mt-auto flex items-center gap-1',
-              collapsed && 'flex-col-reverse',
-            )}
-          >
-            <div className="min-w-0 flex-1">
-              <AccountMenu {...account} compact={collapsed} />
-            </div>
-            <Tooltip
-              label={collapsed ? 'Abrir el menú' : 'Plegar el menú'}
-              side={collapsed ? 'right' : 'top'}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={collapsed ? 'Abrir el menú' : 'Plegar el menú'}
-                aria-keyshortcuts="Control+B"
-                className="text-muted-foreground hover:bg-foreground/5"
-                onClick={() => setCollapsed(!collapsed)}
-              >
-                {collapsed ? (
-                  <PanelLeftOpen aria-hidden />
-                ) : (
-                  <PanelLeftClose aria-hidden />
-                )}
-              </Button>
-            </Tooltip>
-          </div>
-        </aside>
+        <Sidebar
+          collapsed={collapsed}
+          groups={groups}
+          place={place(collapsed)}
+          account={<AccountMenu {...account} compact={collapsed} />}
+          onSearch={search}
+          onCollapse={setCollapsed}
+        />
 
         <div className={PANEL}>
           <div className="flex items-center gap-1 px-2.5 pt-2 lg:hidden">
@@ -383,11 +409,12 @@ export function Shell({
   );
 }
 
+/** Largos parecidos a los del menú, para que no salte al llegar. */
+const SKELETON_LINKS = ['w-12', 'w-10', 'w-14', 'w-17', 'w-20', 'w-16'];
+
 /** El marco vacío mientras se abre la sesión o el negocio. */
 export function ShellSkeleton({ label }: { label: string }) {
-  const collapsed =
-    typeof window !== 'undefined' &&
-    window.localStorage.getItem(COLLAPSED_KEY) === '1';
+  const [collapsed] = useStoredFlag(COLLAPSED_KEY);
   return (
     <div className={FRAME} data-collapsed={collapsed || undefined}>
       <p role="status" className="sr-only">
@@ -400,12 +427,12 @@ export function ShellSkeleton({ label }: { label: string }) {
         </div>
         <Skeleton className="h-9 bg-foreground/5" />
         <div className="grid gap-4 px-2.5 pt-3">
-          {[24, 16, 20, 24, 28, 20].map((width, index) => (
+          {SKELETON_LINKS.map((width) => (
             <Skeleton
-              key={index}
+              key={width}
               className={cn(
                 'h-4 bg-foreground/6',
-                collapsed || width === 28 ? 'w-full' : 'w-3/5',
+                collapsed ? 'w-full' : width,
               )}
             />
           ))}

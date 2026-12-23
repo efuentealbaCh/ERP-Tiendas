@@ -27,3 +27,13 @@ export const BUSINESS_STATUS_LABELS: Record<BusinessStatus, string> = {
 
 export const describeRoles = (roles: readonly Role[]) =>
   roles.map((role) => ROLE_LABELS[role]).join(', ');
+
+/** Las zonas horarias de Chile. Un local con otra la conserva. */
+export const TIMEZONES: Record<string, string> = {
+  'America/Santiago': 'Chile continental (Santiago)',
+  'America/Punta_Arenas': 'Magallanes (Punta Arenas)',
+  'Pacific/Easter': 'Isla de Pascua (Rapa Nui)',
+};
+
+export const timezoneLabel = (timezone: string) =>
+  TIMEZONES[timezone] ?? timezone;

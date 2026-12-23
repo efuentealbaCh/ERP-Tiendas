@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import {
   addDays,
   dayOf,

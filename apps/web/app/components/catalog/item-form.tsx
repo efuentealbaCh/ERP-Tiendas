@@ -28,7 +28,8 @@ import { Button } from '@/components/ui/button';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import {
   barcodeProblems,
   PER_UNIT_LABELS,

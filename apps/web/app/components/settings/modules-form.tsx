@@ -7,7 +7,8 @@ import { useState } from 'react';
 import { Notice } from '@/components/shared/notice';
 import { useAction } from '@/hooks/use-action';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
+import { useBusiness, useChangeLock } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { MODULE_LABELS } from '@/lib/labels';
 import { toast } from '@/lib/toast';
 

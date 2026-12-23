@@ -1,7 +1,7 @@
 import type { MeResponse } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { AuthLayout } from '@/components/layout/auth-layout';
@@ -41,6 +41,10 @@ function LoginPage() {
     defaultValues: { email: '', password: '' },
   });
 
+  const enter = useEffectEvent((me: MeResponse) => {
+    signIn(me);
+    router.history.replace(safeNext(next, DEFAULT_NEXT));
+  });
   // En desarrollo, quien llega redirigido entra solo. Al cerrar sesión no hay
   // `next`, y ahí sí se ve el formulario.
   useEffect(() => {
@@ -49,16 +53,13 @@ function LoginPage() {
     void ensureDevSession()
       .then(() => api.request<MeResponse>('/auth/me'))
       .then((me) => {
-        if (left) return;
-        signIn(me);
-        router.history.replace(safeNext(next, DEFAULT_NEXT));
+        if (!left) enter(me);
       })
       // Sin el seed no hay cuenta con la que entrar: queda el formulario.
       .catch(() => undefined);
     return () => {
       left = true;
     };
-    // Solo al llegar: `signIn` cambia con cada estado de la sesión.
   }, [next]);
 
   const submit = handleSubmit(async (values) => {

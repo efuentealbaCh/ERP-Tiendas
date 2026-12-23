@@ -32,7 +32,8 @@ import { Button } from '@/components/ui/button';
 import { usePaged } from '@/hooks/use-paged';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { formatCount } from '@/lib/trade';
 import { cn } from '@/lib/utils';
 
@@ -281,6 +282,20 @@ function Quantity({ row }: { row: StockRowDto }) {
   );
 }
 
+/** Cuánto falta o sobra frente al mínimo, en una frase. */
+function describeLevel({ quantity, minStock, unit }: StockRowDto): string {
+  if (quantity === null) {
+    return 'Este local nunca registró stock de este producto.';
+  }
+  const missing = minStock - quantity;
+  if (missing > 0) {
+    return `Faltan ${formatQuantity(missing, unit)} para llegar al mínimo.`;
+  }
+  if (minStock === 0) return 'No tiene un mínimo definido.';
+  if (missing === 0) return 'Está justo en su mínimo.';
+  return `Le quedan ${formatQuantity(-missing, unit)} sobre el mínimo.`;
+}
+
 function StockDetail({
   row,
   category,
@@ -291,7 +306,6 @@ function StockDetail({
   onClose: () => void;
 }) {
   const { quantity, minStock, unit, cost } = row;
-  const missing = quantity === null ? 0 : minStock - quantity;
   return (
     <Modal
       place="side"
@@ -325,15 +339,7 @@ function StockDetail({
         </p>
         <StockLevel row={row} wide />
         <p className="text-sm text-pretty text-muted-foreground">
-          {quantity === null
-            ? 'Este local nunca registró stock de este producto.'
-            : missing > 0
-              ? `Faltan ${formatQuantity(missing, unit)} para llegar al mínimo.`
-              : minStock === 0
-                ? 'No tiene un mínimo definido.'
-                : missing === 0
-                  ? 'Está justo en su mínimo.'
-                  : `Le quedan ${formatQuantity(-missing, unit)} sobre el mínimo.`}
+          {describeLevel(row)}
         </p>
       </div>
       <Facts

@@ -22,7 +22,8 @@ import { useAction } from '@/hooks/use-action';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { PER_UNIT_LABELS, UNIT_LABELS } from '@/lib/catalog';
 
 export const Route = createFileRoute('/_app/catalogo/$itemId')({

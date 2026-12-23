@@ -14,9 +14,7 @@ import { cn } from '@/lib/utils';
 /** Búsqueda y filtros de un listado, en una fila que se acomoda. */
 export function Toolbar({ children }: { children: ReactNode }) {
   return (
-    <div role="search" className="flex flex-wrap items-center gap-2">
-      {children}
-    </div>
+    <search className="flex flex-wrap items-center gap-2">{children}</search>
   );
 }
 

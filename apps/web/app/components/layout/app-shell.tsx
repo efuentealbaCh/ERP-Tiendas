@@ -7,8 +7,41 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Notice } from '@/components/shared/notice';
 import { Button } from '@/components/ui/button';
 import { useBusiness } from '@/lib/business';
-import { accessTo, sectionOf } from '@/lib/navigation';
+import { accessTo, sectionOf, type Access } from '@/lib/navigation';
 import { Shell } from './shell';
+
+/** Por qué no se ve una sección, y a dónde ir en vez. */
+function NoAccess({ access }: { access: Exclude<Access, 'allowed'> }) {
+  const { icon, title, description } = NO_ACCESS[access];
+  return (
+    <>
+      <h1 className="sr-only">{title}</h1>
+      <EmptyState
+        icon={icon}
+        title={title}
+        description={description}
+        action={
+          <Button asChild variant="secondary">
+            <Link to="/inicio">Ir al inicio</Link>
+          </Button>
+        }
+      />
+    </>
+  );
+}
+
+const NO_ACCESS = {
+  module_disabled: {
+    icon: ToggleLeft,
+    title: 'Módulo desactivado',
+    description: 'El negocio no tiene activado este módulo.',
+  },
+  forbidden: {
+    icon: ShieldAlert,
+    title: 'Sin acceso',
+    description: 'Tu rol no permite ver esta sección.',
+  },
+};
 
 /** Las secciones del negocio, con sus estados de acceso. */
 export function AppShell({
@@ -46,26 +79,7 @@ export function AppShell({
   } else if (unconfigured && pathname !== '/ajustes') {
     content = <Navigate to="/ajustes" replace />;
   } else if (access !== 'allowed') {
-    const off = access === 'module_disabled';
-    content = (
-      <>
-        <h1 className="sr-only">{off ? 'Módulo desactivado' : 'Sin acceso'}</h1>
-        <EmptyState
-          icon={off ? ToggleLeft : ShieldAlert}
-          title={off ? 'Módulo desactivado' : 'Sin acceso'}
-          description={
-            off
-              ? 'El negocio no tiene activado este módulo.'
-              : 'Tu rol no permite ver esta sección.'
-          }
-          action={
-            <Button asChild variant="secondary">
-              <Link to="/inicio">Ir al inicio</Link>
-            </Button>
-          }
-        />
-      </>
-    );
+    content = <NoAccess access={access} />;
   }
 
   return (

@@ -9,9 +9,7 @@ import { SearchField } from '@/components/shared/filters';
 import { Modal } from '@/components/shared/modal';
 import { usePaged } from '@/hooks/use-paged';
 import { api } from '@/lib/api';
-
-export const availableCredit = ({ creditLimit, balance }: CustomerRowDto) =>
-  Math.max(0, (creditLimit ?? 0) - balance);
+import { availableCredit } from '@/lib/cart';
 
 /** Elige a quién se le fía, entre quienes tienen fiado habilitado. */
 export function CreditCustomerDialog({

@@ -15,11 +15,8 @@ import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
 import { authClient, toBetterAuthApiError } from '@/lib/auth-client';
-import {
-  businessPath,
-  useOptionalBusiness,
-  type CurrentBusiness,
-} from '@/lib/business';
+import { useOptionalBusiness, type CurrentBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { errorMessage } from '@/lib/form-errors';
 import { toast } from '@/lib/toast';
 import { changePasswordSchema, pinFormSchema } from '@/lib/validation';

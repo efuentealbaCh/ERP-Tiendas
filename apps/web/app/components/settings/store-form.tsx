@@ -8,17 +8,8 @@ import { Notice } from '@/components/shared/notice';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
+import { TIMEZONES, timezoneLabel } from '@/lib/labels';
 import { storeSchema } from '@/lib/validation';
-
-/** Las zonas horarias de Chile. Un local con otra la conserva. */
-const TIMEZONES: Record<string, string> = {
-  'America/Santiago': 'Chile continental (Santiago)',
-  'America/Punta_Arenas': 'Magallanes (Punta Arenas)',
-  'Pacific/Easter': 'Isla de Pascua (Rapa Nui)',
-};
-
-export const timezoneLabel = (timezone: string) =>
-  TIMEZONES[timezone] ?? timezone;
 
 /** Crea un local, o edita `store`. */
 export function StoreForm({

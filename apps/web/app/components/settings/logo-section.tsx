@@ -2,7 +2,8 @@ import type { BusinessDto } from '@app/types';
 import { useState } from 'react';
 import { ImageUpload } from '@/components/shared/image-upload';
 import { Section } from '@/components/shared/section';
-import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
+import { useBusiness, useChangeLock } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { cn } from '@/lib/utils';
 
 const FRAME = 'size-28 rounded-xl bg-muted';

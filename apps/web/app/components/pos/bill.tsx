@@ -1,4 +1,4 @@
-import type { CustomerRowDto, PaymentMethod } from '@app/types';
+import type { PaymentMethod } from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
 import { Minus, Plus, ShoppingCart } from 'lucide-react';
 import { useId } from 'react';
@@ -7,14 +7,15 @@ import { Notice } from '@/components/shared/notice';
 import { PriceTag } from '@/components/shared/price-tag';
 import { Button } from '@/components/ui/button';
 import {
+  availableCredit,
   cartTotals,
   cashSuggestions,
   lineTotal,
   type CartLine,
+  type Sale,
 } from '@/lib/cart';
 import { PER_UNIT_LABELS } from '@/lib/catalog';
 import { cn } from '@/lib/utils';
-import { availableCredit } from './credit-customer';
 
 const METHODS = [
   { value: 'cash', label: 'Efectivo' },
@@ -23,21 +24,6 @@ const METHODS = [
   { value: 'transfer', label: 'Transferencia' },
   { value: 'on_account', label: 'Fiado' },
 ] as const satisfies readonly { value: PaymentMethod; label: string }[];
-
-export interface Sale {
-  lines: CartLine[];
-  method: PaymentMethod;
-  /** Con cuánto paga en efectivo; `null` si no se ha escrito. */
-  received: number | null;
-  customer: CustomerRowDto | null;
-}
-
-export const EMPTY_SALE: Sale = {
-  lines: [],
-  method: 'cash',
-  received: null,
-  customer: null,
-};
 
 /** La cuenta en curso: sus líneas, el total y con qué se paga. */
 export function Bill({
@@ -74,8 +60,6 @@ export function Bill({
       </div>
     );
   }
-  const change = received === null ? null : received - total;
-  const short = customer ? total - availableCredit(customer) : 0;
   const detail = [
     discount > 0 && `Descuento ${formatClp(discount)}`,
     rounding !== 0 && `Redondeo ${formatClp(rounding)}`,
@@ -122,67 +106,18 @@ export function Bill({
         </div>
       </fieldset>
       {method === 'cash' && (
-        <div className="grid gap-2">
-          <FormField
-            label="Paga con"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder={formatClp(total)}
-            className="text-lg tabular-nums md:text-lg"
-            value={received === null ? '' : formatClp(received)}
-            onChange={(event) => {
-              const digits = event.target.value.replace(/\D/g, '').slice(0, 9);
-              onChange({ received: digits ? Number(digits) : null });
-            }}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {cashSuggestions(total).map((amount, index) => (
-              <Button
-                key={amount}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="flex-auto tabular-nums"
-                onClick={() => onChange({ received: amount })}
-              >
-                {index === 0 ? 'Justo' : formatClp(amount)}
-              </Button>
-            ))}
-          </div>
-          {change !== null && (
-            <p
-              role="status"
-              className={cn(
-                'flex items-baseline justify-between pt-1 font-semibold tabular-nums',
-                change < 0 && 'text-destructive',
-              )}
-            >
-              {change < 0 ? 'Falta' : 'Vuelto'}
-              <span className="text-2xl tracking-tight">
-                {formatClp(Math.abs(change))}
-              </span>
-            </p>
-          )}
-        </div>
+        <CashPayment
+          total={total}
+          received={received}
+          onReceived={(amount) => onChange({ received: amount })}
+        />
       )}
       {method === 'on_account' && (
-        <div className="grid gap-2">
-          <Button type="button" variant="outline" onClick={onChooseCustomer}>
-            <span className="truncate">
-              {customer ? customer.name : 'Elegir cliente'}
-            </span>
-          </Button>
-          {customer &&
-            (short > 0 ? (
-              <Notice tone="warning">
-                Le faltan {formatClp(short)} de fiado disponible.
-              </Notice>
-            ) : (
-              <p className="text-sm text-muted-foreground tabular-nums">
-                Le quedan {formatClp(-short)} de fiado después de esta compra.
-              </p>
-            ))}
-        </div>
+        <CreditPayment
+          total={total}
+          customer={customer}
+          onChoose={onChooseCustomer}
+        />
       )}
       <div className="grid gap-2">
         <Button type="button" size="lg" onClick={onClear}>
@@ -192,6 +127,95 @@ export function Bill({
           Las ventas todavía no se guardan: esta caja suma y calcula el vuelto.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Con cuánto paga y qué vuelto le toca. */
+function CashPayment({
+  total,
+  received,
+  onReceived,
+}: {
+  total: number;
+  received: number | null;
+  onReceived: (amount: number | null) => void;
+}) {
+  const change = received === null ? null : received - total;
+  return (
+    <div className="grid gap-2">
+      <FormField
+        label="Paga con"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder={formatClp(total)}
+        className="text-lg tabular-nums md:text-lg"
+        value={received === null ? '' : formatClp(received)}
+        onChange={(event) => {
+          const digits = event.target.value.replace(/\D/g, '').slice(0, 9);
+          onReceived(digits ? Number(digits) : null);
+        }}
+      />
+      <div className="flex flex-wrap gap-1.5">
+        {cashSuggestions(total).map((amount) => (
+          <Button
+            key={amount}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="flex-auto tabular-nums"
+            onClick={() => onReceived(amount)}
+          >
+            {amount === total ? 'Justo' : formatClp(amount)}
+          </Button>
+        ))}
+      </div>
+      {change !== null && (
+        <p
+          role="status"
+          className={cn(
+            'flex items-baseline justify-between pt-1 font-semibold tabular-nums',
+            change < 0 && 'text-destructive',
+          )}
+        >
+          {change < 0 ? 'Falta' : 'Vuelto'}
+          <span className="text-2xl tracking-tight">
+            {formatClp(Math.abs(change))}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A quién se le fía y si le alcanza. */
+function CreditPayment({
+  total,
+  customer,
+  onChoose,
+}: {
+  total: number;
+  customer: Sale['customer'];
+  onChoose: () => void;
+}) {
+  const left = customer ? availableCredit(customer) - total : 0;
+  return (
+    <div className="grid gap-2">
+      <Button type="button" variant="outline" onClick={onChoose}>
+        <span className="truncate">
+          {customer ? customer.name : 'Elegir cliente'}
+        </span>
+      </Button>
+      {customer &&
+        (left < 0 ? (
+          <Notice tone="warning">
+            Le faltan {formatClp(-left)} de fiado disponible.
+          </Notice>
+        ) : (
+          <p className="text-sm text-muted-foreground tabular-nums">
+            Le quedan {formatClp(left)} de fiado después de esta compra.
+          </p>
+        ))}
     </div>
   );
 }

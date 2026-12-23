@@ -23,7 +23,8 @@ import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { cn } from '@/lib/utils';
 import { categoryFormSchema } from '@/lib/validation';
 

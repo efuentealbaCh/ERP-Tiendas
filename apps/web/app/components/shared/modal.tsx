@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { useDialog } from '@/hooks/use-dialog';
 import { cn } from '@/lib/utils';
 
 const PLACES = {
@@ -39,38 +40,18 @@ export function Modal({
   className?: string;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useDialog(onClose, { dismiss: place === 'side' });
   const titleId = useId();
   const descriptionId = useId();
 
-  // De diseño, para cerrar antes de que React quite el elemento: así el
-  // navegador devuelve el foco.
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    // Desde un menú, el foco vuelve a su botón: la opción elegida desaparece.
-    const menu = document.activeElement?.closest('[role=menu]');
-    const opener = menu?.getAttribute('aria-labelledby');
-    if (opener) document.getElementById(opener)?.focus();
-    dialog?.showModal();
-    dialog?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    return () => dialog?.close();
-  }, []);
-
   return (
-    // El teclado ya lo cierra con Escape: el clic afuera es un atajo del puntero.
     <dialog
       ref={ref}
+      tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (place === 'side' && event.target === event.currentTarget) onClose();
-      }}
       className={cn(
-        'overflow-hidden bg-card text-card-foreground shadow-popover transition duration-200 ease-out backdrop:bg-foreground/40 backdrop:transition-opacity backdrop:duration-200 open:flex starting:opacity-0 starting:backdrop:opacity-0',
+        'overflow-hidden outline-none bg-card text-card-foreground shadow-popover transition duration-200 ease-out backdrop:bg-foreground/40 backdrop:transition-opacity backdrop:duration-200 open:flex starting:opacity-0 starting:backdrop:opacity-0',
         PLACES[place],
         className,
       )}

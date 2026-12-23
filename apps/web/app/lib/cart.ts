@@ -5,6 +5,7 @@
 import type {
   CatalogItemRowDto,
   CatalogLookupResponse,
+  CustomerRowDto,
   ItemKind,
   MediaImageDto,
   PaymentMethod,
@@ -122,3 +123,26 @@ export function cashSuggestions(total: number): number[] {
   );
   return [...new Set([total, ...next])].sort((a, b) => a - b).slice(0, 4);
 }
+
+/** La venta que se está armando. */
+export interface Sale {
+  lines: CartLine[];
+  method: PaymentMethod;
+  /** Con cuánto paga en efectivo; `null` si no se ha escrito. */
+  received: number | null;
+  customer: CustomerRowDto | null;
+}
+
+export const EMPTY_SALE: Sale = {
+  lines: [],
+  method: 'cash',
+  received: null,
+  customer: null,
+};
+
+/** Cuánto más se le puede fiar. */
+export const availableCredit = ({
+  creditLimit,
+  balance,
+}: Pick<CustomerRowDto, 'creditLimit' | 'balance'>) =>
+  Math.max(0, (creditLimit ?? 0) - balance);

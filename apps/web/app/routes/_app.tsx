@@ -84,17 +84,19 @@ function SessionArea({ me }: { me: MeResponse }) {
     );
   }
 
+  const handleSelectBusiness = (businessId: string) => {
+    writeSelection(browserStorage(), BUSINESS_KEY, businessId);
+    setChosen(businessId);
+    void navigate({ to: '/inicio' });
+  };
+
   return (
     <BusinessArea
       // Al cambiar de persona o de negocio no sobrevive nada en memoria.
       key={`${me.user.id}:${membership.businessId}`}
       me={me}
       membership={membership}
-      selectBusiness={(businessId) => {
-        writeSelection(browserStorage(), BUSINESS_KEY, businessId);
-        setChosen(businessId);
-        void navigate({ to: '/inicio' });
-      }}
+      selectBusiness={handleSelectBusiness}
     />
   );
 }

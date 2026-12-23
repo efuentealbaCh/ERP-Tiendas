@@ -13,7 +13,8 @@ import { useAction } from '@/hooks/use-action';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { storePriceFormSchema } from '@/lib/validation';
 
 /**

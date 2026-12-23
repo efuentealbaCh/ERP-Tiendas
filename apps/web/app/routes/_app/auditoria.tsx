@@ -26,7 +26,8 @@ import {
   type AuditContext,
   type ChangeLine,
 } from '@/lib/audit';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import {
   addDays,
   dayOf,
@@ -124,7 +125,7 @@ function AuditPage() {
     ? 'otro'
     : (preset?.value ?? (search.desde || search.hasta ? 'otro' : ''));
 
-  function choosePeriod(value: string) {
+  const choosePeriod = (value: string) => {
     setCustom(value === 'otro');
     const days = PERIODS.find((each) => each.value === value)?.days;
     void navigate({
@@ -135,7 +136,7 @@ function AuditPage() {
       }),
       replace: true,
     });
-  }
+  };
 
   const setFilter = (name: keyof Search, value: string) =>
     void navigate({

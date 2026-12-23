@@ -2,19 +2,14 @@ import type { CatalogItemRowDto, CustomerRowDto, Page, Uuid } from '@app/types';
 import { can, formatClp, formatPhone, nameKey } from '@app/utils';
 import { useNavigate } from '@tanstack/react-router';
 import { Search, type LucideIcon } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ItemImage } from '@/components/catalog/item-image';
 import { Avatar } from '@/components/shared/avatar';
+import { useDialog } from '@/hooks/use-dialog';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { visibleGroups } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { NAV_ICONS } from './nav-icons';
@@ -47,21 +42,18 @@ function SectionIcon({ icon: Icon }: { icon: LucideIcon }) {
   );
 }
 
+const matches = (label: string, text: string) =>
+  nameKey(label).includes(nameKey(text));
+
 /** Buscador de toda la aplicación: secciones, productos y clientes. */
 export default function CommandMenu({ onClose }: { onClose: () => void }) {
   const { membership, enabledModules, store } = useBusiness();
   const navigate = useNavigate();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useDialog(onClose, { dismiss: true });
   const listId = useId();
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const { businessId, roles } = membership;
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
 
   const q = useSettled(text.trim());
   const itemsPath = businessPath(
@@ -87,10 +79,9 @@ export default function CommandMenu({ onClose }: { onClose: () => void }) {
     onClose();
     open();
   };
-  const key = nameKey(text);
   const sections: Option[] = visibleGroups(roles, enabledModules)
     .flat()
-    .filter((item) => nameKey(item.label).includes(key))
+    .filter((item) => matches(item.label, text))
     .map((item) => ({
       id: item.to,
       label: item.label,
@@ -148,13 +139,6 @@ export default function CommandMenu({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialog}
       aria-label="Buscar en todo"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
       className="mx-auto mt-[12dvh] mb-auto max-h-[min(32rem,76dvh)] w-[calc(100%-1.5rem)] max-w-xl overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-popover backdrop:bg-foreground/40 open:flex open:flex-col"
     >
       <div className="relative shrink-0 p-2">
@@ -164,6 +148,7 @@ export default function CommandMenu({ onClose }: { onClose: () => void }) {
         />
         <input
           role="combobox"
+          data-autofocus
           type="text"
           aria-label="Buscar en todo"
           aria-expanded
