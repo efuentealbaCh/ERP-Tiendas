@@ -1,7 +1,8 @@
-import type { DashboardDto } from '@app/types';
+import type { DashboardDto, IsoDate } from '@app/types';
 import { can, formatClp } from '@app/utils';
 import { createFileRoute } from '@tanstack/react-router';
 import { LayoutDashboard } from 'lucide-react';
+import { Change } from '@/components/dashboard/change';
 import { TodayLists } from '@/components/dashboard/today-lists';
 import { TradePanel } from '@/components/dashboard/trade-panel';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -12,14 +13,22 @@ import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
-import { formatLongDay, todayIn } from '@/lib/dates';
+import { formatLongDay, formatLongWeekday, todayIn } from '@/lib/dates';
 import { accessTo, sectionOf, type NavItem } from '@/lib/navigation';
 import { formatCount } from '@/lib/trade';
 
 export const Route = createFileRoute('/_app/inicio')({ component: Dashboard });
 
 /** Las cifras de hoy que la api entrega para el rol y los módulos. */
-function TodayFigures({ path, alone }: { path: string; alone: boolean }) {
+function TodayFigures({
+  path,
+  today,
+  alone,
+}: {
+  path: string;
+  today: IsoDate;
+  alone: boolean;
+}) {
   const { membership, enabledModules } = useBusiness();
   const figures = useResource(path, () => api.request<DashboardDto>(path), {
     cache: true,
@@ -54,7 +63,19 @@ function TodayFigures({ path, alone }: { path: string; alone: boolean }) {
               <Stat
                 label="Ventas de hoy"
                 value={formatClp(salesToday.total)}
-                hint={`${formatCount(salesToday.count)} ${salesToday.count === 1 ? 'venta' : 'ventas'}`}
+                hint={
+                  <>
+                    <span>
+                      {`${formatCount(salesToday.count)} ${salesToday.count === 1 ? 'venta' : 'ventas'}`}
+                    </span>
+                    {salesToday.previousTotal > 0 && (
+                      <Change
+                        amount={salesToday}
+                        previous={`el ${formatLongWeekday(today)} pasado a esta hora`}
+                      />
+                    )}
+                  </>
+                }
                 to={link('/caja')}
                 search={{ ver: 'ventas' }}
               />
@@ -112,6 +133,7 @@ function Dashboard() {
     `/stores/${encodeURIComponent(store.id)}`,
   );
   const path = `${storePath}/dashboard`;
+  const today = todayIn(store.timezone);
   const titles = [
     enabledModules.includes('pos') && 'Ventas',
     enabledModules.includes('inventory') && 'Compras',
@@ -120,11 +142,8 @@ function Dashboard() {
 
   return (
     <>
-      <PageHeader
-        title="Inicio"
-        description={formatLongDay(todayIn(store.timezone))}
-      />
-      <TodayFigures path={path} alone={!showTrade} />
+      <PageHeader title="Inicio" description={formatLongDay(today)} />
+      <TodayFigures path={path} today={today} alone={!showTrade} />
       {showTrade && (
         <TradePanel
           key={store.id}

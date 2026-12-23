@@ -5,7 +5,6 @@ import {
   type TradeTotal,
 } from '@app/types';
 import { formatClp } from '@app/utils';
-import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ErrorState } from '@/components/shared/feedback';
@@ -22,14 +21,17 @@ import {
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import {
-  describeChange,
   describeSold,
   formatBucket,
   formatCount,
+  PREVIOUS_LABELS,
+  SERIES,
   TRADE_PERIOD_LABELS,
+  type SeriesKey,
 } from '@/lib/trade';
 import { cn } from '@/lib/utils';
-import { SERIES, TradeChart, type SeriesKey } from './trade-chart';
+import { Change } from './change';
+import { TradeChart } from './trade-chart';
 
 /** Total de una serie. Con su color, también es la leyenda del gráfico. */
 function SeriesTotal({
@@ -43,8 +45,6 @@ function SeriesTotal({
   days: TradeDays;
   detail?: string;
 }) {
-  const { trend, text } = describeChange(amount, days);
-  const Arrow = { up: ArrowUp, down: ArrowDown, same: null }[trend];
   return (
     <div className="grid content-start gap-1">
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -56,9 +56,8 @@ function SeriesTotal({
       <span className="text-3xl font-semibold tracking-tight tabular-nums">
         {formatClp(amount.total)}
       </span>
-      <span className="flex items-start gap-1 text-sm text-muted-foreground">
-        {Arrow && <Arrow aria-hidden className="mt-0.5 size-4 shrink-0" />}
-        {text}
+      <span className="text-sm text-muted-foreground">
+        <Change amount={amount} previous={PREVIOUS_LABELS[days]} />
       </span>
       {detail && (
         <span className="text-sm text-muted-foreground">{detail}</span>

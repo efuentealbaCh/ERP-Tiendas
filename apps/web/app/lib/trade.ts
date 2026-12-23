@@ -8,10 +8,30 @@ export const TRADE_PERIOD_LABELS: Record<TradeDays, string> = {
   91: '13 semanas',
 };
 
-const PREVIOUS_LABELS: Record<TradeDays, string> = {
+/** Con qué se compara cada período. */
+export const PREVIOUS_LABELS: Record<TradeDays, string> = {
   7: 'los 7 días anteriores',
   28: 'las 4 semanas anteriores',
   91: 'las 13 semanas anteriores',
+};
+
+export type SeriesKey = 'sales' | 'purchases';
+
+/** El color de cada serie es siempre el mismo, en la leyenda y en las barras. */
+export const SERIES: Record<
+  SeriesKey,
+  { label: string; fill: string; stroke: string }
+> = {
+  sales: {
+    label: 'Ventas',
+    fill: 'fill-chart-sales',
+    stroke: 'stroke-chart-sales',
+  },
+  purchases: {
+    label: 'Compras',
+    fill: 'fill-chart-purchases',
+    stroke: 'stroke-chart-purchases',
+  },
 };
 
 const integer = new Intl.NumberFormat('es-CL');
@@ -50,12 +70,11 @@ export function formatCompactClp(amount: number): string {
   return formatClp(amount);
 }
 
-/** Cambio frente al período anterior, para leerlo como una frase. */
+/** Cambio frente a `previous`, para leerlo como una frase. */
 export function describeChange(
   { total, previousTotal }: { total: number; previousTotal: number },
-  days: TradeDays,
+  previous: string,
 ): { trend: 'up' | 'down' | 'same'; text: string } {
-  const previous = PREVIOUS_LABELS[days];
   if (previousTotal === 0) {
     return { trend: 'same', text: `Sin datos de ${previous}` };
   }

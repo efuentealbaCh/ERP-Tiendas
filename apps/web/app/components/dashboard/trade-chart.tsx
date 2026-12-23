@@ -7,25 +7,9 @@ import {
   formatBucket,
   formatCompactClp,
   formatShortDay,
+  SERIES,
+  type SeriesKey,
 } from '@/lib/trade';
-
-export type SeriesKey = 'sales' | 'purchases';
-
-export const SERIES: Record<
-  SeriesKey,
-  { label: string; fill: string; stroke: string }
-> = {
-  sales: {
-    label: 'Ventas',
-    fill: 'fill-chart-sales',
-    stroke: 'stroke-chart-sales',
-  },
-  purchases: {
-    label: 'Compras',
-    fill: 'fill-chart-purchases',
-    stroke: 'stroke-chart-purchases',
-  },
-};
 
 const HEIGHT = 240;
 const TOP = 8;

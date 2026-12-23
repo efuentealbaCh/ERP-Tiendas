@@ -14,7 +14,9 @@ describe('describeChange', () => {
     [100, 100, 'same', 'Igual que los 7 días anteriores'],
     [100, 0, 'same', 'Sin datos de los 7 días anteriores'],
   ])('%i frente a %i', (total, previousTotal, trend, text) => {
-    expect(describeChange({ total, previousTotal }, 7)).toEqual({
+    expect(
+      describeChange({ total, previousTotal }, 'los 7 días anteriores'),
+    ).toEqual({
       trend,
       text,
     });

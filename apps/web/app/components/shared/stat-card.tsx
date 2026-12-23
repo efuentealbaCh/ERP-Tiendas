@@ -32,7 +32,7 @@ export function Stat({
 }: {
   label: string;
   value: string;
-  hint?: string;
+  hint?: ReactNode;
   tone?: 'warning';
   to?: LinkComponentProps['to'];
   /** Los filtros con que se abre esa pantalla. */
@@ -49,7 +49,11 @@ export function Stat({
       >
         {value}
       </span>
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      {hint && (
+        <span className="grid max-w-44 gap-0.5 text-xs text-balance sm:max-w-52 text-muted-foreground">
+          {hint}
+        </span>
+      )}
     </>
   );
   const block = 'grid min-w-0 content-start gap-0.5';

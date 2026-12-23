@@ -43,7 +43,7 @@ pnpm build && pnpm --filter @app/web start
 - Ante `UNAUTHENTICATED` renueva con el candado `erp-refresh` (Web Locks, entre pestañas). No renueva en `login`, `logout`, `refresh`, invitaciones ni recuperación; sí en `/auth/me` y `/auth/password`. Una solicitud que rote el token usa `sessionLock: true`.
 - Solo un 401 de la renovación cierra la sesión: con un 429, un 5xx o sin red la persona sigue dentro.
 - Una pantalla con sesión va bajo `_app/` o envuelta en `RequireSession`. `next` pasa siempre por `safeNext()`.
-- Negocio, local, roles y módulos: `useBusiness()`. Rutas: `businessPath()`. En `localStorage` solo van ids (`lib/selection.ts`). `/cuenta` usa `useOptionalBusiness()` porque el operador no tiene negocio.
+- Negocio, local, roles y módulos: `useBusiness()`. Rutas: `businessPath()` (`lib/business-path.ts`). En `localStorage` solo van ids (`lib/selection.ts`). `/cuenta` usa `useOptionalBusiness()` porque el operador no tiene negocio.
 - Con un cajero activo los roles ya son los del cajero. La pantalla para cambiarlo llega con `/caja` (fase 4).
 - Con `readOnly` (negocio suspendido) los botones que escriben van deshabilitados.
 
@@ -63,9 +63,10 @@ pnpm build && pnpm --filter @app/web start
 | `ResourceView`, `PagedView`, `ListSkeleton`, `ErrorState`, `EmptyState` | Carga, error con reintento, vacío y contenido (`useResource`, `usePaged`) |
 | `toast()` | Resultado de una acción que ya terminó |
 | `Notice` | Estado que sigue vigente en la pantalla |
-| `Modal`, `FormActions` | Ventanas (`<dialog>` del navegador) y sus botones |
+| `Modal`, `FormActions` | Ventanas (`<dialog>` del navegador) y sus botones. El foco parte en el campo con `data-autofocus` o en la ventana, y al cerrar vuelve a quien la abrió (`hooks/use-dialog.ts`) |
 | `FormField`, `SelectField`, `TextareaField`, `Checkbox`, `FieldGroup` | Campos |
 | `SubmitButton` | Envío: deshabilitado hasta hidratar y mientras envía |
+| `Change` | Un monto comparado con el mismo tramo anterior |
 | `Stats`, `Stat`, `StatusBadge`, `Facts`, `PriceTag` | Cifras, estados con texto, pares de dato y valor, y el precio |
 
 `useResource` con `cache: true` y `usePaged` guardan la última respuesta en memoria (`lib/cache.ts`): al volver a una pantalla se ve de inmediato mientras se actualiza. Nunca lo actives en lo que llena un formulario: editar sobre una revisión vieja termina en conflicto. Un menú desplegable de Radix no se usa dentro de `Modal`: su portal queda detrás del `<dialog>`; ahí va `SelectField`.
@@ -78,6 +79,7 @@ Quien usa esto atiende gente de pie, con un lector en la mano o desde el teléfo
 - El verde (`--primary`) es la acción principal y la selección. El amarillo del fleje (`--tag`) es solo para el precio, con `PriceTag`. Los `--swatch-*` son fondos de ítems sin foto y no significan nada.
 - Un estado habitual no lleva insignia: se marca la excepción («Inactivo», «Bajo el mínimo»).
 - Una acción principal por pantalla; las demás van en el menú de la fila o de la cabecera.
+- En la caja, el foco vuelve siempre al buscador (`closeToSearch()` al cerrar una ventana): si queda en un botón, el Enter del lector lo aprieta.
 - Cada dato aparece una vez y con el mismo texto en toda la aplicación. El local se elige solo en la barra lateral.
 - Mientras carga se muestra un esqueleto del mismo alto que el contenido, para que nada salte. No hay animaciones continuas y las transiciones duran entre 100 y 300 ms.
 

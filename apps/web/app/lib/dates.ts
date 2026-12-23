@@ -52,6 +52,9 @@ export const formatLongDay = (day: IsoDate) => {
 const weekday = dayFormat({ weekday: 'short' });
 export const formatWeekday = (day: IsoDate) => weekday(day).replace('.', '');
 
+/** `miércoles`. */
+export const formatLongWeekday = dayFormat({ weekday: 'long' });
+
 const month = dayFormat({ month: 'long', year: 'numeric' });
 export const formatMonth = (day: IsoDate) => {
   const text = month(day);
