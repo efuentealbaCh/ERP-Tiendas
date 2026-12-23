@@ -69,6 +69,17 @@ async function createWorld(): Promise<World> {
   if (item.status !== 201) {
     throw new Error(`The product failed with ${item.status}`);
   }
+  // Todavía no hay rutas que los creen.
+  await api.sql(
+    `INSERT INTO business_modules (business_id, module, enabled)
+     SELECT $1, m, true FROM unnest(ARRAY['inventory', 'pos', 'agenda']) m`,
+    [id],
+  );
+  const [customer] = await api.sql<{ id: string }>(
+    `INSERT INTO customers (business_id, name, name_key)
+     VALUES ($1, 'Rosa', 'rosa') RETURNING id`,
+    [id],
+  );
   return {
     business,
     ids: {
@@ -77,6 +88,7 @@ async function createWorld(): Promise<World> {
       invitationId: invited.body.invitation.id as string,
       categoryId: category.body.id as string,
       itemId: item.body.id as string,
+      customerId: customer!.id,
     },
   };
 }

@@ -89,6 +89,10 @@ export {
   updateBusinessRequestSchema,
   updateMemberRequestSchema,
   tradeQuerySchema,
+  appointmentsQuerySchema,
+  customersQuerySchema,
+  salesQuerySchema,
+  stockQuerySchema,
   updateStoreRequestSchema,
   uuidSchema,
 } from './schemas.js';

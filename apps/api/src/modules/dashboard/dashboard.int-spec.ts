@@ -68,7 +68,7 @@ beforeAll(async () => {
     [business.id],
   );
   customer = await insert(
-    "INSERT INTO customers (business_id, name) VALUES ($1, 'Rosa')",
+    "INSERT INTO customers (business_id, name, name_key) VALUES ($1, 'Rosa', 'rosa')",
     [business.id],
   );
 });

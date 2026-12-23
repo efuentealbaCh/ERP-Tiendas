@@ -7,7 +7,7 @@ import { and, desc, eq, sql, type SQLWrapper } from 'drizzle-orm';
 import { pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { businesses } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
-import type { AuditPosition } from '../audit/audit-cursor';
+import type { InstantPosition } from '../../http/instant-cursor';
 
 export interface PlatformBusiness {
   readonly id: string;
@@ -23,7 +23,7 @@ export interface PlatformBusinessSearch {
   readonly status?: BusinessStatus;
   readonly q?: string;
   /** Solo los anteriores a este. */
-  readonly after: AuditPosition | null;
+  readonly after: InstantPosition | null;
   readonly limit: number;
 }
 

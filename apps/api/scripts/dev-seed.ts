@@ -159,6 +159,27 @@ const catalog = `
   JOIN catalog_items i ON i.business_id = c.business_id AND i.category_id = c.id
     AND i.kind = s.kind AND i.name_key = s.name_key;`;
 
+/** EAN-13 con el prefijo de Chile y un número por producto. */
+function barcode(index: number): string {
+  const digits = `7809${String(index + 1).padStart(8, '0')}`;
+  const sum = [...digits].reduce(
+    (total, digit, at) => total + Number(digit) * (at % 2 === 0 ? 1 : 3),
+    0,
+  );
+  return `${digits}${(10 - (sum % 10)) % 10}`;
+}
+const barcodes = `
+  INSERT INTO item_barcodes (business_id, code, item_id)
+  SELECT ${business}, v.code, i.id
+  FROM (VALUES ${rows(
+    // Lo que se vende por peso no trae código.
+    PRODUCTS.flatMap((item, index) =>
+      item.unit === 'unit' ? [[index, barcode(index)]] : [],
+    ),
+  )}) v (n, code)
+  JOIN seed_items i USING (n)
+  ON CONFLICT DO NOTHING;`;
+
 const GROUPS = {
   sale: 5,
   receipt: 6,
@@ -166,6 +187,7 @@ const GROUPS = {
   supplier: 8,
   movement: 9,
   appointment: 10,
+  audit: 11,
 } as const;
 const data = buildDevData(new Date());
 const storeId = (index: number) => id(2, index + 1);
@@ -181,17 +203,18 @@ const activity = `
   DELETE FROM customer_account_movements WHERE ${seeded('id')};
   DELETE FROM appointments WHERE ${seeded('id')};
 
-  INSERT INTO customers (id, business_id, name, phone, credit_limit)
-  SELECT v.id::uuid, ${business}, v.name, v.phone, v.credit_limit
+  INSERT INTO customers (id, business_id, name, name_key, phone, credit_limit)
+  SELECT v.id::uuid, ${business}, v.name, v.name_key, v.phone, v.credit_limit
   FROM (VALUES ${rows(
     CUSTOMERS.map(({ name, phone, creditLimit }, index) => [
       id(GROUPS.customer, index),
       name,
+      nameKey(name),
       phone,
       creditLimit,
     ]),
-  )}) v (id, name, phone, credit_limit)
-  ON CONFLICT (id) DO NOTHING;
+  )}) v (id, name, name_key, phone, credit_limit)
+  ON CONFLICT (id) DO UPDATE SET name_key = EXCLUDED.name_key;
 
   INSERT INTO suppliers (id, business_id, name, name_key, rut)
   SELECT v.id::uuid, ${business}, v.name, v.name_key, v.rut
@@ -305,6 +328,127 @@ const activity = `
   )}) v (id, n, customer, at, status)
   JOIN seed_items i USING (n);`;
 
+const userOf = (key: string) => {
+  const account = DEV_ACCOUNTS.find((item) => item.key === key)!;
+  return { email: account.email, name: `${account.label} de prueba` };
+};
+interface AuditSeed {
+  readonly daysAgo: number;
+  readonly by: string;
+  readonly action: string;
+  readonly entity: string;
+  readonly before?: object;
+  readonly after?: object;
+  /** El cambio es de la casa matriz. */
+  readonly inStore?: boolean;
+}
+/** De la más antigua a la más reciente. */
+const AUDIT: readonly AuditSeed[] = [
+  {
+    daysAgo: 60,
+    by: 'owner',
+    action: 'business.updated',
+    entity: 'business',
+    before: { rut: null },
+    after: { rut: '76543210-3' },
+  },
+  ...MODULE_KEYS.map((module) => ({
+    daysAgo: 59,
+    by: 'owner',
+    action: 'module.enabled',
+    entity: 'business_module',
+    before: { enabled: false },
+    after: { module, enabled: true },
+  })),
+  {
+    daysAgo: 38,
+    by: 'owner',
+    action: 'store.created',
+    entity: 'store',
+    after: { name: STORES[1].name, timezone: TIMEZONE, active: true },
+  },
+  {
+    daysAgo: 30,
+    by: 'manager',
+    action: 'category.created',
+    entity: 'category',
+    after: { name: 'Confites', active: true },
+  },
+  {
+    daysAgo: 21,
+    by: 'manager',
+    action: 'catalog_item.price_changed',
+    entity: 'catalog_item',
+    before: { name: 'Marraqueta', price: 2190 },
+    after: { name: 'Marraqueta', price: 2290 },
+  },
+  {
+    daysAgo: 12,
+    by: 'owner',
+    action: 'invitation.created',
+    entity: 'invitation',
+    after: { roles: ['cashier'], storeIds: [storeId(0)], status: 'pending' },
+  },
+  {
+    daysAgo: 6,
+    by: 'manager',
+    action: 'catalog_item.price_changed',
+    entity: 'catalog_item',
+    before: { name: 'Palta hass', price: 5490, cost: 3300 },
+    after: { name: 'Palta hass', price: 5990, cost: 3650 },
+  },
+  {
+    daysAgo: 4,
+    by: 'manager',
+    action: 'store_price.set',
+    entity: 'store_price',
+    after: { price: 2590 },
+    inStore: true,
+  },
+  {
+    daysAgo: 2,
+    by: 'manager',
+    action: 'store.updated',
+    entity: 'store',
+    before: { address: null },
+    after: { address: 'Av. Irarrázaval 1234, Ñuñoa' },
+    inStore: true,
+  },
+  {
+    daysAgo: 1,
+    by: 'cashier',
+    action: 'member_pin.locked',
+    entity: 'member_pin',
+    after: { storeId: storeId(0), locked: true },
+    inStore: true,
+  },
+];
+// El registro no admite cambios: las entradas quedan con la fecha del primer uso.
+const audit = `
+  INSERT INTO audit_log (id, business_id, store_id, at, actor_kind, actor_user_id,
+    actor_name, action, entity, before, after)
+  SELECT v.id::uuid, ${business}, v.store::uuid, now() - make_interval(days => v.days, mins => v.minutes),
+    'member', u.id, v.name, v.action, v.entity, v.before::jsonb, v.after::jsonb
+  FROM (VALUES ${rows(
+    AUDIT.map((entry, index) => {
+      const user = userOf(entry.by);
+      return [
+        id(GROUPS.audit, index),
+        entry.inStore ? storeId(0) : null,
+        entry.daysAgo,
+        (AUDIT.length - index) * 17,
+        user.name,
+        user.email,
+        entry.action,
+        entry.entity,
+        entry.before ? JSON.stringify(entry.before) : null,
+        entry.after ? JSON.stringify(entry.after) : null,
+      ];
+    }),
+  )}) v (id, store, days, minutes, name, email, action, entity, before, after)
+  JOIN users u ON u.email = v.email
+  ON CONFLICT (id) DO NOTHING;`;
+
 const sql = `
   BEGIN;
   INSERT INTO businesses (id, name) VALUES (${business}, 'Negocio de prueba')
@@ -326,7 +470,9 @@ const sql = `
   ).join('\n')}
   ${accounts.join('')}
   ${catalog}
+  ${barcodes}
   ${activity}
+  ${audit}
   COMMIT;
 `;
 

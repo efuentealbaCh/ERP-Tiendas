@@ -4,8 +4,10 @@
  * `jitless: true` evita `new Function`, que la CSP estricta de la web bloquea.
  */
 import {
+  AGENDA_DAYS_MAX,
   CATALOG_QUERY_MAX,
   CATEGORY_NAME_MAX,
+  CUSTOMER_FILTERS,
   ITEM_KINDS,
   ITEM_NAME_MAX,
   MAX_BARCODES_PER_ITEM,
@@ -14,10 +16,15 @@ import {
   SERVICE_BUFFER_MAX,
   SERVICE_DURATION_MAX,
   SKU_MAX,
+  STOCK_STATUSES,
   TAX_RATES,
   TRADE_DAYS,
   type TradeDays,
   type TradeQuery,
+  type AppointmentsQuery,
+  type CustomersQuery,
+  type SalesQuery,
+  type StockQuery,
   type CatalogItemQuery,
   type CatalogLookupQuery,
   type CreateCategoryRequest,
@@ -637,6 +644,57 @@ export const catalogItemQuerySchema: z.ZodType<CatalogItemQuery> =
       .enum(['true', 'false', 'all'], { error: INVALID_OPTION })
       .optional(),
   });
+
+// --- Activity ---
+
+/** El cursor lleva un `sort_key`: el mismo largo que en el catálogo. */
+const sortKeyCursorSchema = z
+  .string({ error: CURSOR_MSG })
+  .max(MAX_CATALOG_CURSOR_INPUT, CURSOR_MSG)
+  .optional();
+const searchSchema = z
+  .string({ error: TEXT })
+  .transform((value) => cleanLine(value))
+  .pipe(z.string().max(MAX_SEARCH, TOO_LONG))
+  .optional();
+
+export const stockQuerySchema: z.ZodType<StockQuery> = z.strictObject({
+  cursor: sortKeyCursorSchema,
+  limit: pageLimitSchema.optional(),
+  q: searchSchema,
+  categoryId: z.union([z.literal('none'), uuidSchema]).optional(),
+  status: z.enum(STOCK_STATUSES, { error: INVALID_OPTION }).optional(),
+});
+
+export const salesQuerySchema: z.ZodType<SalesQuery> = z.strictObject({
+  cursor: z
+    .string({ error: CURSOR_MSG })
+    .max(MAX_CURSOR_INPUT, CURSOR_MSG)
+    .optional(),
+  limit: pageLimitSchema.optional(),
+  date: calendarDaySchema.optional(),
+});
+
+const AGENDA_DAYS = `Pide entre 1 y ${AGENDA_DAYS_MAX} días.`;
+
+export const appointmentsQuerySchema: z.ZodType<AppointmentsQuery> =
+  z.strictObject({
+    from: calendarDaySchema,
+    days: z.preprocess(
+      (value) => (typeof value === 'string' ? Number(value) : value),
+      z
+        .int({ error: AGENDA_DAYS })
+        .min(1, AGENDA_DAYS)
+        .max(AGENDA_DAYS_MAX, AGENDA_DAYS),
+    ),
+  });
+
+export const customersQuerySchema: z.ZodType<CustomersQuery> = z.strictObject({
+  cursor: sortKeyCursorSchema,
+  limit: pageLimitSchema.optional(),
+  q: searchSchema,
+  filter: z.enum(CUSTOMER_FILTERS, { error: INVALID_OPTION }).optional(),
+});
 
 export const setStorePriceRequestSchema: z.ZodType<SetStorePriceRequest> =
   z.strictObject({ price: priceSchema });

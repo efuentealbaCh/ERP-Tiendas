@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 /**
- * Tablas del inicio (migraciones 0020 a 0023): la api solo las lee y cada
+ * Tablas del inicio (migraciones 0020 a 0024): la api solo las lee y cada
  * negocio ve solo lo suyo, contra PostgreSQL real.
  */
 import { captureLogger } from '../../../test/support/capture-logger';
@@ -59,6 +59,7 @@ const createTenant = (name: string) =>
     const customer_id = await insert('customers', {
       business_id,
       name: 'Rosa',
+      name_key: 'rosa',
     });
     await insert('customer_account_movements', {
       business_id,

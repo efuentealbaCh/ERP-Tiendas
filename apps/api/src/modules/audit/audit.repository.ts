@@ -19,7 +19,7 @@ import {
 } from 'drizzle-orm';
 import { auditLog } from '../../infra/database/schema';
 import type { Tx } from '../../infra/database/tenant-db';
-import type { AuditPosition } from './audit-cursor';
+import type { InstantPosition } from '../../http/instant-cursor';
 
 /** Una fila lista para guardar: `before` y `after` ya vienen filtrados. */
 export interface AuditRow {
@@ -50,7 +50,7 @@ export type AuditVisibility = 'business' | 'any_store' | readonly string[];
 export interface AuditSearch extends Omit<AuditQuery, 'cursor' | 'limit'> {
   readonly visible: AuditVisibility;
   /** Solo entradas anteriores a esta. */
-  readonly after: AuditPosition | null;
+  readonly after: InstantPosition | null;
   readonly limit: number;
 }
 
@@ -128,7 +128,7 @@ export class AuditRepository {
     tx: Tx,
     businessId: string,
     search: AuditSearch,
-  ): Promise<{ entry: AuditEntryDto; position: AuditPosition }[]> {
+  ): Promise<{ entry: AuditEntryDto; position: InstantPosition }[]> {
     const { visible, storeId, entity, entityId, action, from, to, after } =
       search;
     const rows = await tx.db
