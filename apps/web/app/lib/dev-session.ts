@@ -24,11 +24,24 @@ async function signInAs(email: string): Promise<void> {
   if (result.error) throw toBetterAuthApiError(result.error);
 }
 
-/** Entra con la cuenta elegida si no hay sesión. Si falla, queda el login normal. */
-export async function ensureDevSession(): Promise<void> {
+async function enter(): Promise<void> {
   const session = await authClient.getSession();
   if (session.data || session.error) return;
   await signInAs(devAccount().email).catch(() => undefined);
+}
+
+let entering: Promise<void> | null = null;
+
+/**
+ * Entra con la cuenta elegida si no hay sesión. Si falla, queda el login normal.
+ * Las llamadas simultáneas comparten el ingreso: React monta dos veces en
+ * desarrollo y la api limita los intentos por correo.
+ */
+export function ensureDevSession(): Promise<void> {
+  entering ??= enter().finally(() => {
+    entering = null;
+  });
+  return entering;
 }
 
 /** Cambia de cuenta y recarga, para no arrastrar nada de la anterior. */
