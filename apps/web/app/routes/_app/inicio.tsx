@@ -44,7 +44,16 @@ function TodayFigures({
   return (
     <ResourceView
       resource={figures}
-      loading={<StatsSkeleton label="Cargando las cifras" count={4} hint />}
+      loading={
+        <StatsSkeleton
+          label="Cargando las cifras"
+          count={4}
+          hint
+          change={
+            enabledModules.includes('pos') && can(membership.roles, 'pos.sell')
+          }
+        />
+      }
     >
       {(data) => {
         const { salesToday, lowStock, appointmentsToday, creditOwed } = data;

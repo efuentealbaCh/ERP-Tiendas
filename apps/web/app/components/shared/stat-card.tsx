@@ -76,11 +76,14 @@ export function StatsSkeleton({
   label,
   count,
   hint = false,
+  change = false,
 }: {
   label: string;
   count: number;
   /** Con la línea que va bajo la cifra. */
   hint?: boolean;
+  /** Con una comparación (`Change`) bajo la primera cifra. */
+  change?: boolean;
 }) {
   return (
     <div
@@ -89,10 +92,13 @@ export function StatsSkeleton({
       className="grid grid-cols-[minmax(calc(50%-0.5rem),max-content)_1fr] gap-x-4 gap-y-5 sm:flex sm:gap-x-12"
     >
       {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="grid">
+        <div key={index} className="grid content-start">
           <Skeleton className="my-0.75 h-3.5 w-24" />
           <Skeleton className="my-0.5 h-7 w-28" />
           {hint && <Skeleton className="my-0.5 h-3 w-20" />}
+          {change && index === 0 && (
+            <Skeleton className="mt-1 mb-0.5 h-11 w-36 sm:h-7 sm:w-48" />
+          )}
         </div>
       ))}
     </div>
