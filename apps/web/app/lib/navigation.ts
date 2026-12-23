@@ -23,7 +23,7 @@ export interface NavItem {
 
 /** Para agregar una sección: una entrada aquí y su ruta en `routes/_app/`. */
 export const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/inicio', label: 'Inicio', action: 'dashboard.view', demo: true },
+  { to: '/inicio', label: 'Inicio', action: 'dashboard.view' },
   { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos', demo: true },
   { to: '/catalogo', label: 'Catálogo', action: 'catalog.view' },
   {

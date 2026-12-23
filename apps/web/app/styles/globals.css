@@ -32,6 +32,10 @@
   --warning-surface: #fef3c7;
   --danger-surface: #fee2e2;
 
+  /* Series de gráficos: se distinguen también con daltonismo. */
+  --chart-sales: #0d9488;
+  --chart-purchases: #eb6834;
+
   --border: #dde1e7;
   --input: #c3c9d2;
 
@@ -71,6 +75,8 @@
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-danger-surface: var(--danger-surface);
+  --color-chart-sales: var(--chart-sales);
+  --color-chart-purchases: var(--chart-purchases);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
