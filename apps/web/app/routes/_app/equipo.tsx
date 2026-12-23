@@ -8,14 +8,27 @@ import type {
 } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import {
+  KeyRound,
+  MailX,
+  Pencil,
+  Send,
+  UserPlus,
+  UserRoundCheck,
+  UserRoundX,
+} from 'lucide-react';
+import { useState } from 'react';
 import { useForm, type Control } from 'react-hook-form';
-import { DataTable } from '@/components/shared/data-table';
-import { ResourceView } from '@/components/shared/feedback';
+import { Avatar } from '@/components/shared/avatar';
+import { ConfirmDialog } from '@/components/shared/confirm-dialog';
+import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
+import { ListSkeleton, ResourceView } from '@/components/shared/feedback';
+import { FormActions } from '@/components/shared/form-actions';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
+import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import {
@@ -23,6 +36,7 @@ import {
   type AccessValues,
 } from '@/components/team/access-fields';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useAction } from '@/hooks/use-action';
 import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
@@ -38,14 +52,11 @@ import {
   describeStores,
   type TeamActor,
 } from '@/lib/team';
+import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { inviteSchema, memberAccessSchema } from '@/lib/validation';
 
 export const Route = createFileRoute('/_app/equipo')({ component: TeamGate });
-
-interface Message {
-  tone: 'success' | 'warning' | 'error';
-  text: string;
-}
 
 type Dialog =
   | { kind: 'invite' }
@@ -54,16 +65,15 @@ type Dialog =
   | { kind: 'pin'; member: MemberDto; storeId: string }
   | { kind: 'revoke'; invitation: InvitationDto };
 
-function sentMessage({
-  invitation,
-  delivery,
-}: InvitationSentResponse): Message {
-  return delivery === 'queued'
-    ? { tone: 'success', text: `Enviamos la invitación a ${invitation.email}.` }
-    : {
-        tone: 'warning',
-        text: `La invitación de ${invitation.email} quedó guardada, pero no pudimos enviar el correo. Usa «Reenviar».`,
-      };
+function announceSent({ invitation, delivery }: InvitationSentResponse) {
+  if (delivery === 'queued') {
+    toast(`Enviamos la invitación a ${invitation.email}.`);
+  } else {
+    toast(
+      `La invitación de ${invitation.email} quedó guardada, pero no pudimos enviar el correo. Usa «Reenviar».`,
+      'warning',
+    );
+  }
 }
 
 /** Con un cajero activo el equipo no se lee: exige la cuenta (D5). */
@@ -74,7 +84,7 @@ function TeamGate() {
     <>
       <PageHeader
         title="Equipo"
-        description="Invita a tus empleados y define sus roles y locales."
+        description="Quién entra a este negocio, con qué rol y en qué locales."
       />
       <Notice tone="warning" static>
         <strong>Hay un cajero activo.</strong> El equipo, con sus correos e
@@ -93,13 +103,16 @@ function TeamPage() {
   const { businessId } = membership;
   const path = (suffix: string) => businessPath(businessId, suffix);
 
-  const members = useResource(`members|${businessId}`, () =>
-    api.request<MemberDto[]>(path('/members')),
+  const members = useResource(
+    `members|${businessId}`,
+    () => api.request<MemberDto[]>(path('/members')),
+    { cache: true },
   );
-  const invitations = useResource(`invitations|${businessId}`, () =>
-    api.request<InvitationDto[]>(path('/invitations')),
+  const invitations = useResource(
+    `invitations|${businessId}`,
+    () => api.request<InvitationDto[]>(path('/invitations')),
+    { cache: true },
   );
-  const [message, setMessage] = useState<Message | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const resend = useAction();
 
@@ -108,31 +121,58 @@ function TeamPage() {
     void invitations.reload();
   };
   const close = () => setDialog(null);
-  const done = (next: Message) => {
+  const done = (text?: string) => {
     close();
-    setMessage(next);
+    if (text) toast(text);
     reloadAll();
   };
   /** Otra persona se adelantó: se vuelve a cargar y se explica. */
   const stale = (text: string) => {
-    done({ tone: 'error', text });
+    close();
+    toast(text, 'error');
+    reloadAll();
     void refresh();
+  };
+  const confirm = async (change: () => Promise<unknown>, text: string) => {
+    try {
+      await change();
+    } catch (error) {
+      if (!isStale(error)) throw error;
+      stale(error.message);
+      return;
+    }
+    done(text);
   };
 
   const storeName = (id: string) =>
     stores.find((store) => store.id === id)?.name ?? 'Otro local';
 
+  const sendAgain = (invitation: InvitationDto) =>
+    void resend.run(async () => {
+      try {
+        announceSent(
+          await api.request<InvitationSentResponse>(
+            path(`/invitations/${invitation.id}/resend`),
+            { method: 'POST' },
+          ),
+        );
+      } finally {
+        void invitations.reload();
+      }
+    });
+
   return (
     <>
       <PageHeader
         title="Equipo"
-        description="Invita a tus empleados y define sus roles y locales."
+        description="Quién entra a este negocio, con qué rol y en qué locales."
         actions={
           <Button
             type="button"
             disabled={locked}
             onClick={() => setDialog({ kind: 'invite' })}
           >
+            <UserPlus aria-hidden />
             Invitar persona
           </Button>
         }
@@ -144,227 +184,239 @@ function TeamPage() {
           cierra sesión e ingresa con tu cuenta.
         </Notice>
       )}
-      {message && <Notice tone={message.tone}>{message.text}</Notice>}
-      {resend.error && <Notice tone="error">{resend.error}</Notice>}
 
-      <section aria-labelledby="members-title" className="grid gap-3">
-        <h2 id="members-title" className="text-lg font-semibold">
-          Personas
-        </h2>
-        <ResourceView resource={members}>
-          {(rows) => (
-            <DataTable
-              caption="Miembros del equipo"
-              emptyMessage="Todavía no hay personas en el equipo."
-              rows={rows.map((member) => ({
-                ...member,
-                id: member.membershipId,
-              }))}
-              columns={[
-                {
-                  header: 'Persona',
-                  cell: (row) => (
-                    <div className="grid">
-                      <span className="font-medium">
-                        {row.name}
-                        {row.isSelf && ' (tú)'}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {row.email}
-                      </span>
-                    </div>
-                  ),
-                },
-                { header: 'Roles', cell: (row) => describeRoles(row.roles) },
-                {
-                  header: 'Locales',
-                  cell: (row) => describeStores(row.storeIds, stores),
-                },
-                {
-                  header: 'Estado',
-                  cell: (row) =>
-                    row.active ? (
-                      <StatusBadge tone="success">Activo</StatusBadge>
-                    ) : (
-                      <StatusBadge>Desactivado</StatusBadge>
-                    ),
-                },
-                {
-                  header: 'PIN de caja',
-                  cell: (row) =>
-                    row.pins.length === 0 ? (
-                      <span className="text-muted-foreground">Sin PIN</span>
-                    ) : (
-                      <ul className="grid gap-1">
-                        {row.pins.map((pin) => (
-                          <li key={pin.storeId} className="flex gap-2">
-                            <span className="self-center">
-                              {storeName(pin.storeId)}
-                            </span>
-                            {pin.locked && (
-                              <StatusBadge tone="danger">Bloqueado</StatusBadge>
-                            )}
-                            {canResetPin(actor, row) && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="outline"
-                                disabled={locked}
-                                aria-label={`Restablecer el PIN de ${row.name} en ${storeName(pin.storeId)}`}
-                                onClick={() =>
-                                  setDialog({
-                                    kind: 'pin',
-                                    member: row,
-                                    storeId: pin.storeId,
-                                  })
-                                }
-                              >
-                                Restablecer
-                              </Button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    ),
-                },
-                {
-                  header: 'Acciones',
-                  cell: (row) =>
-                    canEditMember(actor, row) ? (
-                      <div className="flex gap-2">
-                        <Button
+      <ResourceView
+        resource={members}
+        loading={<ListSkeleton label="Cargando el equipo…" rows={6} media />}
+      >
+        {(rows) => (
+          <DataTable
+            caption="Miembros del equipo"
+            rows={rows}
+            rowKey={(row) => row.membershipId}
+            columns={[
+              {
+                header: 'Persona',
+                cell: (row) => (
+                  <div className="flex items-center gap-3">
+                    <Avatar
+                      name={row.name}
+                      className={cn(!row.active && 'opacity-50')}
+                    />
+                    <div className="grid min-w-0 justify-items-start gap-0.5">
+                      {canEditMember(actor, row) && !locked ? (
+                        <button
                           type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={locked}
+                          data-row-action
                           aria-label={`Editar a ${row.name}`}
+                          className={cn(ROW_ACTION, 'wrap-anywhere')}
                           onClick={() =>
                             setDialog({ kind: 'edit', member: row })
                           }
                         >
-                          Editar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={locked}
-                          aria-label={`${row.active ? 'Desactivar' : 'Reactivar'} a ${row.name}`}
-                          onClick={() =>
-                            setDialog({ kind: 'status', member: row })
+                          {row.name}
+                        </button>
+                      ) : (
+                        <span className="font-medium wrap-anywhere">
+                          {row.name}
+                          {row.isSelf && (
+                            <span className="font-normal text-muted-foreground">
+                              {' '}
+                              (tú)
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <span className="text-xs break-all text-muted-foreground">
+                        {row.email}
+                      </span>
+                      <span className="text-xs text-muted-foreground @xl:hidden">
+                        {describeRoles(row.roles)}
+                      </span>
+                      {!row.active && <StatusBadge>Desactivado</StatusBadge>}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                header: 'Rol',
+                from: 'md',
+                cell: (row) => describeRoles(row.roles),
+              },
+              {
+                header: 'Locales',
+                from: 'lg',
+                cell: (row) => describeStores(row.storeIds, stores),
+              },
+              {
+                header: 'PIN de caja',
+                from: 'lg',
+                cell: (row) =>
+                  row.pins.length === 0 ? (
+                    <span className="text-muted-foreground">Sin PIN</span>
+                  ) : (
+                    <ul className="grid gap-1">
+                      {row.pins.map((pin) => (
+                        <li
+                          key={pin.storeId}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                        >
+                          {storeName(pin.storeId)}
+                          {pin.locked && (
+                            <StatusBadge tone="danger">Bloqueado</StatusBadge>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ),
+              },
+              {
+                header: 'Acciones',
+                hideHeader: true,
+                className: 'w-12 text-right',
+                cell: (row) => {
+                  const editable = canEditMember(actor, row);
+                  const pins = canResetPin(actor, row) ? row.pins : [];
+                  if (!editable && pins.length === 0) return null;
+                  return (
+                    <RowMenu
+                      label={`Acciones de ${row.name}`}
+                      disabled={locked}
+                    >
+                      {editable && (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            setDialog({ kind: 'edit', member: row })
                           }
                         >
-                          {row.active ? 'Desactivar' : 'Reactivar'}
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        Solo lectura
-                      </span>
-                    ),
-                },
-              ]}
-            />
-          )}
-        </ResourceView>
-      </section>
-
-      <section aria-labelledby="invitations-title" className="grid gap-3">
-        <h2 id="invitations-title" className="text-lg font-semibold">
-          Invitaciones abiertas
-        </h2>
-        <ResourceView resource={invitations}>
-          {(rows) => (
-            <DataTable
-              caption="Invitaciones abiertas"
-              emptyMessage="No hay invitaciones pendientes."
-              rows={rows}
-              columns={[
-                {
-                  header: 'Correo',
-                  cell: (row) => (
-                    <div className="grid">
-                      <span>{row.email}</span>
-                      <span className="text-xs text-muted-foreground">
-                        Invitó {row.invitedByName}
-                      </span>
-                    </div>
-                  ),
-                },
-                { header: 'Roles', cell: (row) => describeRoles(row.roles) },
-                {
-                  header: 'Locales',
-                  cell: (row) => describeStores(row.storeIds, stores),
-                },
-                {
-                  header: 'Estado',
-                  cell: (row) => (
-                    <div className="grid justify-items-start gap-1">
-                      <StatusBadge
-                        tone={row.status === 'expired' ? 'danger' : 'warning'}
-                      >
-                        {row.status === 'expired' ? 'Vencida' : 'Pendiente'}
-                      </StatusBadge>
-                      <span className="text-xs text-muted-foreground">
-                        {row.status === 'expired' ? 'Venció' : 'Vence'}{' '}
-                        {formatDateTime(row.expiresAt)}
-                      </span>
-                    </div>
-                  ),
-                },
-                {
-                  header: 'Acciones',
-                  cell: (row) =>
-                    canManageInvitation(actor, row) ? (
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={locked || resend.pending}
-                          aria-label={`Reenviar la invitación de ${row.email}`}
-                          onClick={() =>
-                            void resend.run(async () => {
-                              setMessage(null);
-                              try {
-                                const sent =
-                                  await api.request<InvitationSentResponse>(
-                                    path(`/invitations/${row.id}/resend`),
-                                    { method: 'POST' },
-                                  );
-                                setMessage(sentMessage(sent));
-                              } finally {
-                                void invitations.reload();
-                              }
+                          <Pencil aria-hidden />
+                          Editar roles y locales
+                        </DropdownMenuItem>
+                      )}
+                      {pins.map((pin) => (
+                        <DropdownMenuItem
+                          key={pin.storeId}
+                          onSelect={() =>
+                            setDialog({
+                              kind: 'pin',
+                              member: row,
+                              storeId: pin.storeId,
                             })
                           }
                         >
-                          Reenviar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={locked}
-                          aria-label={`Revocar la invitación de ${row.email}`}
-                          onClick={() =>
-                            setDialog({ kind: 'revoke', invitation: row })
+                          <KeyRound aria-hidden />
+                          Restablecer PIN de {storeName(pin.storeId)}
+                        </DropdownMenuItem>
+                      ))}
+                      {editable && (
+                        <DropdownMenuItem
+                          destructive={row.active}
+                          onSelect={() =>
+                            setDialog({ kind: 'status', member: row })
                           }
                         >
-                          Revocar
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        Solo lectura
-                      </span>
-                    ),
+                          {row.active ? (
+                            <UserRoundX aria-hidden />
+                          ) : (
+                            <UserRoundCheck aria-hidden />
+                          )}
+                          {row.active ? 'Desactivar' : 'Reactivar'}
+                        </DropdownMenuItem>
+                      )}
+                    </RowMenu>
+                  );
                 },
-              ]}
-            />
-          )}
-        </ResourceView>
-      </section>
+              },
+            ]}
+          />
+        )}
+      </ResourceView>
+
+      {resend.error && <Notice tone="error">{resend.error}</Notice>}
+      <ResourceView resource={invitations} loading={null}>
+        {(rows) =>
+          rows.length > 0 && (
+            <section
+              aria-labelledby="invitations-title"
+              className="grid grid-cols-[minmax(0,1fr)] gap-2 pt-3"
+            >
+              <h2 id="invitations-title" className="font-semibold">
+                Invitaciones sin aceptar
+              </h2>
+              <DataTable
+                caption="Invitaciones sin aceptar"
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={[
+                  {
+                    header: 'Correo',
+                    cell: (row) => (
+                      <div className="grid min-w-0 justify-items-start gap-0.5">
+                        <span className="font-medium break-all">
+                          {row.email}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Invitó {row.invitedByName}
+                        </span>
+                        <span className="text-xs text-muted-foreground @xl:hidden">
+                          {describeRoles(row.roles)}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Rol',
+                    from: 'md',
+                    cell: (row) => describeRoles(row.roles),
+                  },
+                  {
+                    header: 'Locales',
+                    from: 'lg',
+                    cell: (row) => describeStores(row.storeIds, stores),
+                  },
+                  {
+                    header: 'Vencimiento',
+                    cell: (row) =>
+                      row.status === 'expired' ? (
+                        <StatusBadge tone="danger">Vencida</StatusBadge>
+                      ) : (
+                        <span className="tabular-nums">
+                          {formatDateTime(row.expiresAt)}
+                        </span>
+                      ),
+                  },
+                  {
+                    header: 'Acciones',
+                    hideHeader: true,
+                    className: 'w-12 text-right',
+                    cell: (row) =>
+                      canManageInvitation(actor, row) && (
+                        <RowMenu
+                          label={`Acciones de la invitación de ${row.email}`}
+                          disabled={locked || resend.pending}
+                        >
+                          <DropdownMenuItem onSelect={() => sendAgain(row)}>
+                            <Send aria-hidden />
+                            Reenviar
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            destructive
+                            onSelect={() =>
+                              setDialog({ kind: 'revoke', invitation: row })
+                            }
+                          >
+                            <MailX aria-hidden />
+                            Revocar
+                          </DropdownMenuItem>
+                        </RowMenu>
+                      ),
+                  },
+                ]}
+              />
+            </section>
+          )
+        }
+      </ResourceView>
 
       {dialog?.kind === 'invite' && (
         <InviteDialog
@@ -372,7 +424,10 @@ function TeamPage() {
           actor={actor}
           stores={assignableStores(actor, stores)}
           onClose={close}
-          onSent={(sent) => done(sentMessage(sent))}
+          onSent={(sent) => {
+            announceSent(sent);
+            done();
+          }}
           onPending={() => void invitations.reload()}
         />
       )}
@@ -384,16 +439,13 @@ function TeamPage() {
           stores={assignableStores(actor, stores, dialog.member.storeIds)}
           onClose={close}
           onSaved={() =>
-            done({
-              tone: 'success',
-              text: `Guardamos los cambios de ${dialog.member.name}.`,
-            })
+            done(`Guardamos los cambios de ${dialog.member.name}.`)
           }
           onStale={stale}
         />
       )}
       {dialog?.kind === 'status' && (
-        <Confirm
+        <ConfirmDialog
           title={`${dialog.member.active ? 'Desactivar' : 'Reactivar'} a ${dialog.member.name}`}
           description={
             dialog.member.active
@@ -403,60 +455,61 @@ function TeamPage() {
           confirmLabel={dialog.member.active ? 'Desactivar' : 'Reactivar'}
           destructive={dialog.member.active}
           onClose={close}
-          onStale={stale}
-          onConfirm={async () => {
+          onConfirm={() => {
+            const { member } = dialog;
             const body: UpdateMemberRequest = {
-              active: !dialog.member.active,
-              revision: dialog.member.revision,
+              active: !member.active,
+              revision: member.revision,
             };
-            await api.request(path(`/members/${dialog.member.membershipId}`), {
-              method: 'PATCH',
-              body,
-            });
-            done({
-              tone: 'success',
-              text: `${dialog.member.name} quedó ${dialog.member.active ? 'sin acceso' : 'con acceso'}.`,
-            });
+            return confirm(
+              () =>
+                api.request(path(`/members/${member.membershipId}`), {
+                  method: 'PATCH',
+                  body,
+                }),
+              `${member.name} quedó ${member.active ? 'sin acceso' : 'con acceso'}.`,
+            );
           }}
         />
       )}
       {dialog?.kind === 'pin' && (
-        <Confirm
+        <ConfirmDialog
           title={`Restablecer el PIN de ${dialog.member.name}`}
           description={`Se borra su PIN de ${storeName(dialog.storeId)}. Tendrá que crear uno nuevo en «Mi cuenta».`}
           confirmLabel="Restablecer PIN"
           destructive
           onClose={close}
-          onStale={stale}
-          onConfirm={async () => {
-            await api.request(
-              path(
-                `/stores/${dialog.storeId}/members/${dialog.member.membershipId}/pin`,
-              ),
-              { method: 'DELETE' },
-            );
-            done({
-              tone: 'success',
-              text: `Restablecimos el PIN de ${dialog.member.name}.`,
-            });
-          }}
+          onConfirm={() =>
+            confirm(
+              () =>
+                api.request(
+                  path(
+                    `/stores/${dialog.storeId}/members/${dialog.member.membershipId}/pin`,
+                  ),
+                  { method: 'DELETE' },
+                ),
+              `Restablecimos el PIN de ${dialog.member.name}.`,
+            )
+          }
         />
       )}
       {dialog?.kind === 'revoke' && (
-        <Confirm
+        <ConfirmDialog
           title="Revocar la invitación"
           description={`El enlace enviado a ${dialog.invitation.email} dejará de servir.`}
           confirmLabel="Revocar"
           destructive
           onClose={close}
-          onStale={stale}
-          onConfirm={async () => {
-            await api.request(
-              path(`/invitations/${dialog.invitation.id}/revoke`),
-              { method: 'POST' },
-            );
-            done({ tone: 'success', text: 'Revocamos la invitación.' });
-          }}
+          onConfirm={() =>
+            confirm(
+              () =>
+                api.request(
+                  path(`/invitations/${dialog.invitation.id}/revoke`),
+                  { method: 'POST' },
+                ),
+              'Revocamos la invitación.',
+            )
+          }
         />
       )}
     </>
@@ -485,53 +538,6 @@ const STALE_CODES = new Set([
 ]);
 const isStale = (error: unknown): error is ApiError =>
   error instanceof ApiError && STALE_CODES.has(error.code);
-
-function Confirm({
-  title,
-  description,
-  confirmLabel,
-  destructive,
-  onClose,
-  onConfirm,
-  onStale,
-}: {
-  title: string;
-  description: string;
-  confirmLabel: ReactNode;
-  destructive?: boolean;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-  onStale: (message: string) => void;
-}) {
-  const { pending, error, run } = useAction();
-  return (
-    <Modal title={title} description={description} onClose={onClose}>
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button
-          type="button"
-          variant={destructive ? 'destructive' : 'default'}
-          disabled={pending}
-          onClick={() =>
-            void run(async () => {
-              try {
-                await onConfirm();
-              } catch (caught) {
-                if (!isStale(caught)) throw caught;
-                onStale(caught.message);
-              }
-            })
-          }
-        >
-          {pending ? 'Enviando…' : confirmLabel}
-        </Button>
-      </div>
-    </Modal>
-  );
-}
 
 type InviteValues = AccessValues & { email: string };
 
@@ -602,6 +608,7 @@ function InviteDialog({
           label="Correo"
           type="email"
           autoComplete="off"
+          data-autofocus
           error={errors.email?.message}
           {...register('email')}
         />
@@ -632,7 +639,9 @@ function InviteDialog({
             Reenviar la invitación pendiente
           </Button>
         )}
-        <SubmitButton pending={isSubmitting}>Enviar invitación</SubmitButton>
+        <FormActions onClose={onClose}>
+          <SubmitButton pending={isSubmitting}>Enviar invitación</SubmitButton>
+        </FormActions>
       </form>
     </Modal>
   );
@@ -691,8 +700,9 @@ function EditDialog({
 
   return (
     <Modal
-      title={`Editar a ${member.name}`}
+      title={member.name}
       description={member.email}
+      media={<Avatar name={member.name} />}
       onClose={onClose}
     >
       <form noValidate method="post" className="grid gap-4" onSubmit={submit}>
@@ -703,9 +713,11 @@ function EditDialog({
           stores={stores}
         />
         {failure && <Notice tone="error">{failure}</Notice>}
-        <SubmitButton pending={isSubmitting} pendingLabel="Guardando…">
-          Guardar cambios
-        </SubmitButton>
+        <FormActions onClose={onClose}>
+          <SubmitButton pending={isSubmitting} pendingLabel="Guardando…">
+            Guardar cambios
+          </SubmitButton>
+        </FormActions>
       </form>
     </Modal>
   );

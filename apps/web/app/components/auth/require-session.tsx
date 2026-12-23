@@ -1,7 +1,8 @@
 import type { MeResponse } from '@app/types';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ErrorState, Loading } from '@/components/shared/feedback';
+import { ShellSkeleton } from '@/components/layout/shell';
+import { ErrorState } from '@/components/shared/feedback';
 import { useAuth } from '@/lib/auth';
 import { safeNext } from '@/lib/safe-next';
 
@@ -19,7 +20,7 @@ function ToLogin({ keepDestination }: { keepDestination: boolean }) {
     });
   }, [navigate, destination, keepDestination]);
 
-  return <Loading label="Abriendo el ingreso…" className="min-h-screen" />;
+  return <ShellSkeleton label="Abriendo el ingreso…" />;
 }
 
 /**
@@ -47,12 +48,12 @@ export function RequireSession({
       return <ToLogin keepDestination={false} />;
     case 'error':
       return (
-        <main className="mx-auto grid min-h-screen max-w-md content-center p-4">
+        <main className="mx-auto grid min-h-dvh max-w-md content-center p-4">
           <h1 className="sr-only">No se pudo abrir la aplicación</h1>
           <ErrorState error={state.error} onRetry={() => void load()} />
         </main>
       );
     default:
-      return <Loading label="Cargando tu sesión…" className="min-h-screen" />;
+      return <ShellSkeleton label="Cargando tu sesión…" />;
   }
 }

@@ -5,7 +5,6 @@ import {
   Outlet,
   Scripts,
 } from '@tanstack/react-router';
-import { DevAccountSwitcher } from '@/components/dev/dev-account-switcher';
 import { AuthProvider } from '@/lib/auth';
 import appCss from '@/styles/globals.css?url';
 
@@ -13,10 +12,17 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      {
+        name: 'viewport',
+        content: 'width=device-width, initial-scale=1, viewport-fit=cover',
+      },
+      { name: 'theme-color', content: '#f0f4f2' },
       { title: 'ERP-Tiendas' },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [
+      { rel: 'stylesheet', href: appCss },
+      { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+    ],
   }),
   component: RootDocument,
 });
@@ -30,7 +36,6 @@ function RootDocument() {
       <body>
         <AuthProvider>
           <Outlet />
-          {import.meta.env.DEV && <DevAccountSwitcher />}
         </AuthProvider>
         <Scripts />
       </body>

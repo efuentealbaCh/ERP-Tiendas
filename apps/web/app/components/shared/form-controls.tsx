@@ -1,9 +1,8 @@
+import { ChevronDown } from 'lucide-react';
 import { useId, type ComponentProps, type ReactNode } from 'react';
+import { CONTROL } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-
-const CONTROL =
-  'w-full min-w-0 rounded-md border border-input bg-card px-3 text-base text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm';
 
 export function FieldError({ id, error }: { id: string; error?: string }) {
   if (!error) return null;
@@ -25,13 +24,19 @@ export function SelectField({
   return (
     <div className="grid content-start gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <select
-        id={id}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
-        className={cn(CONTROL, 'h-9', className)}
-        {...props}
-      />
+      <div className="relative">
+        <select
+          id={id}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          className={cn(CONTROL, 'h-10 appearance-none pr-9', className)}
+          {...props}
+        />
+        <ChevronDown
+          aria-hidden
+          className="pointer-events-none absolute top-3 right-3 size-4 text-muted-foreground"
+        />
+      </div>
       <FieldError id={errorId} error={error} />
     </div>
   );
@@ -62,12 +67,23 @@ export function TextareaField({
 
 export function Checkbox({
   label,
+  hint,
   ...props
-}: Omit<ComponentProps<'input'>, 'type'> & { label: ReactNode }) {
+}: Omit<ComponentProps<'input'>, 'type'> & {
+  label: ReactNode;
+  hint?: ReactNode;
+}) {
   return (
-    <label className="flex min-h-9 items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4 accent-primary" {...props} />
-      {label}
+    <label className="flex min-h-10 items-start gap-2.5 py-2.5 text-sm has-disabled:text-muted-foreground">
+      <input
+        type="checkbox"
+        className="focus-ring mt-0.5 size-4 shrink-0 rounded-sm accent-primary"
+        {...props}
+      />
+      <span className="grid gap-0.5">
+        <span>{label}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </span>
     </label>
   );
 }
@@ -85,7 +101,7 @@ export function FieldGroup({
   const errorId = `${useId()}-error`;
   return (
     <fieldset
-      className="grid gap-1"
+      className="grid content-start"
       aria-describedby={error ? errorId : undefined}
     >
       <legend className="mb-1 text-sm font-medium">{legend}</legend>

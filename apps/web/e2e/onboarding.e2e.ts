@@ -95,9 +95,11 @@ test('the operator creates a business, the owner invites a cashier and the cashi
   });
 
   await test.step('the operator creates the business', async () => {
-    await field(operatorPage, 'Nombre del negocio').fill(business);
-    await field(operatorPage, 'Correo del dueño').fill(owner.email);
-    await button(operatorPage, 'Crear e invitar').click();
+    await button(operatorPage, 'Crear negocio').click();
+    const dialog = operatorPage.getByRole('dialog');
+    await field(dialog, 'Nombre del negocio').fill(business);
+    await field(dialog, 'Correo del dueño').fill(owner.email);
+    await button(dialog, 'Crear e invitar').click();
     await expect(
       operatorPage.getByText(`Enviamos la invitación a ${owner.email}`),
     ).toBeVisible();
@@ -147,7 +149,7 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await button(ownerPage, 'Invitar persona').click();
     const dialog = ownerPage.getByRole('dialog');
     await field(dialog, 'Correo').fill(cashier.email);
-    await dialog.getByRole('checkbox', { name: 'Cajero' }).check();
+    await dialog.getByRole('checkbox', { name: /^Cajero/ }).check();
     await dialog
       .getByRole('checkbox', { name: /^Todos los locales/ })
       .uncheck();
@@ -172,7 +174,8 @@ test('the operator creates a business, the owner invites a cashier and the cashi
   });
 
   await test.step('the cashier signs out and signs in with the new password', async () => {
-    await button(cashierPage, 'Cerrar sesión').click();
+    await button(cashierPage, 'Cuenta de Carlos Cajero').click();
+    await cashierPage.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
     await expect(cashierPage).toHaveURL('/ingresar');
     await signIn(cashierPage, cashier.email, cashier.password);
     await expect(cashierPage).toHaveURL('/inicio');
@@ -215,7 +218,7 @@ test('the operator creates a business, the owner invites a cashier and the cashi
   await test.step('with a PIN the owner can only consult the settings; the team needs the account', async () => {
     const pin = '8642';
     await ownerPage.goto('/cuenta');
-    await field(ownerPage, 'PIN nuevo (4 a 6 dígitos)').fill(pin);
+    await field(ownerPage, 'PIN nuevo').fill(pin);
     await field(ownerPage, 'Repite el PIN').fill(pin);
     await field(ownerPage, 'Tu clave de la cuenta').fill(owner.password);
     await button(ownerPage, 'Guardar PIN').click();
@@ -280,7 +283,8 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await expect(ownerPage.getByText('Hay un cajero activo.')).toBeVisible();
     await expect(button(ownerPage, 'Guardar datos')).toBeDisabled();
     await expect(button(ownerPage, 'Agregar local')).toBeDisabled();
-    await expect(button(ownerPage, `Editar el local ${store}`)).toBeDisabled();
+    await expect(button(ownerPage, `Acciones de ${store}`)).toBeDisabled();
+    await expect(button(ownerPage, `Editar el local ${store}`)).toHaveCount(0);
     await expect(
       ownerPage.getByRole('checkbox', { name: /^Caja/ }),
     ).toBeDisabled();

@@ -162,3 +162,12 @@ export function readCodeEntry(
   }
   return { ok: true, code };
 }
+
+/** Qué color de muestra le toca a una categoría: siempre el mismo. */
+export function swatchOf(categoryId: string | null, count: number): number {
+  let sum = 0;
+  for (const char of categoryId ?? '') {
+    sum = (sum * 31 + char.charCodeAt(0)) % 9973;
+  }
+  return sum % count;
+}

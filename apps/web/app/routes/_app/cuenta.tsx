@@ -8,8 +8,8 @@ import { SelectField } from '@/components/shared/form-controls';
 import { FormField } from '@/components/shared/form-field';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
+import { Section } from '@/components/shared/section';
 import { SubmitButton } from '@/components/shared/submit-button';
-import { Card, CardContent } from '@/components/ui/card';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
@@ -21,6 +21,7 @@ import {
   type CurrentBusiness,
 } from '@/lib/business';
 import { errorMessage } from '@/lib/form-errors';
+import { toast } from '@/lib/toast';
 import { changePasswordSchema, pinFormSchema } from '@/lib/validation';
 
 export const Route = createFileRoute('/_app/cuenta')({
@@ -38,8 +39,8 @@ function AccountPage() {
     <>
       <PageHeader title="Mi cuenta" description={me.user.email} />
       {me.acting ? (
-        <Notice tone="warning">
-          Hay un cajero activo en este equipo. Para cambiar la clave o el PIN,
+        <Notice tone="warning" static>
+          <strong>Hay un cajero activo.</strong> Para cambiar la clave o el PIN,
           cierra sesión e ingresa con tu cuenta.
         </Notice>
       ) : (
@@ -60,7 +61,6 @@ const EMPTY_PASSWORDS = {
 
 function ChangePassword({ email }: { email: string }) {
   const [failure, setFailure] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
   const {
     register,
     handleSubmit,
@@ -74,7 +74,6 @@ function ChangePassword({ email }: { email: string }) {
 
   const submit = handleSubmit(async ({ currentPassword, newPassword }) => {
     setFailure(null);
-    setDone(false);
     try {
       const result = await authClient.changePassword({
         currentPassword,
@@ -83,7 +82,7 @@ function ChangePassword({ email }: { email: string }) {
       });
       if (result.error) throw toBetterAuthApiError(result.error);
       reset(EMPTY_PASSWORDS);
-      setDone(true);
+      toast('Tu clave quedó cambiada.');
     } catch (error) {
       setFailure(
         applyFormErrors(setError, error, ['currentPassword', 'newPassword']),
@@ -92,56 +91,55 @@ function ChangePassword({ email }: { email: string }) {
   });
 
   return (
-    <Card className="max-w-xl">
-      <CardContent className="grid gap-4">
-        <div className="grid gap-1">
-          <h2 className="text-lg font-semibold">Cambiar la clave</h2>
-          <p className="text-sm text-muted-foreground">
-            Al cambiarla se cierran tus sesiones en otros equipos. Usa al menos{' '}
-            {PASSWORD_MIN_LENGTH} caracteres; una frase funciona bien.
-          </p>
-        </div>
-        <form noValidate method="post" className="grid gap-4" onSubmit={submit}>
-          <input
-            type="email"
-            autoComplete="username"
-            value={email}
-            readOnly
-            hidden
-          />
-          <FormField
-            label="Clave actual"
-            type="password"
-            autoComplete="current-password"
-            error={errors.currentPassword?.message}
-            {...register('currentPassword')}
-          />
-          <FormField
-            label="Clave nueva"
-            type="password"
-            autoComplete="new-password"
-            error={errors.newPassword?.message}
-            {...register('newPassword')}
-          />
-          <FormField
-            label="Repite la clave nueva"
-            type="password"
-            autoComplete="new-password"
-            error={errors.confirmation?.message}
-            {...register('confirmation')}
-          />
-          {failure && <Notice tone="error">{failure}</Notice>}
-          {done && <Notice tone="success">Tu clave quedó cambiada.</Notice>}
-          <SubmitButton
-            pending={isSubmitting}
-            pendingLabel="Guardando…"
-            className="justify-self-start"
-          >
-            Cambiar la clave
-          </SubmitButton>
-        </form>
-      </CardContent>
-    </Card>
+    <Section
+      title="Cambiar la clave"
+      description="Al cambiarla se cierran tus sesiones en otros equipos."
+    >
+      <form
+        noValidate
+        method="post"
+        className="grid max-w-md gap-4"
+        onSubmit={submit}
+      >
+        <input
+          type="email"
+          autoComplete="username"
+          value={email}
+          readOnly
+          hidden
+        />
+        <FormField
+          label="Clave actual"
+          type="password"
+          autoComplete="current-password"
+          error={errors.currentPassword?.message}
+          {...register('currentPassword')}
+        />
+        <FormField
+          label="Clave nueva"
+          type="password"
+          autoComplete="new-password"
+          hint={`Al menos ${PASSWORD_MIN_LENGTH} caracteres; una frase funciona bien.`}
+          error={errors.newPassword?.message}
+          {...register('newPassword')}
+        />
+        <FormField
+          label="Repite la clave nueva"
+          type="password"
+          autoComplete="new-password"
+          error={errors.confirmation?.message}
+          {...register('confirmation')}
+        />
+        {failure && <Notice tone="error">{failure}</Notice>}
+        <SubmitButton
+          pending={isSubmitting}
+          pendingLabel="Guardando…"
+          className="justify-self-start"
+        >
+          Cambiar la clave
+        </SubmitButton>
+      </form>
+    </Section>
   );
 }
 
@@ -151,16 +149,11 @@ function StorePin({ business }: { business: CurrentBusiness }) {
   const selected = stores.find((store) => store.id === storeId) ?? stores[0];
 
   return (
-    <Card className="max-w-xl">
-      <CardContent className="grid gap-4">
-        <div className="grid gap-1">
-          <h2 className="text-lg font-semibold">Mi PIN de caja</h2>
-          <p className="text-sm text-muted-foreground">
-            En {business.membership.businessName}. Sirve para turnarse en el
-            equipo de la caja; es distinto en cada local y no reemplaza tu
-            clave.
-          </p>
-        </div>
+    <Section
+      title="Mi PIN de caja"
+      description="Sirve para turnarse en el equipo de la caja. Es distinto en cada local y no reemplaza tu clave."
+    >
+      <div className="grid max-w-md grid-cols-[minmax(0,1fr)] gap-4">
         {!selected ? (
           <p className="text-sm text-muted-foreground">
             No tienes locales activos.
@@ -168,7 +161,7 @@ function StorePin({ business }: { business: CurrentBusiness }) {
         ) : (
           <>
             <SelectField
-              label="Local del PIN"
+              label={`Local de ${business.membership.businessName}`}
               value={selected.id}
               onChange={(event) => setStoreId(event.target.value)}
             >
@@ -190,8 +183,8 @@ function StorePin({ business }: { business: CurrentBusiness }) {
             />
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }
 
@@ -214,7 +207,6 @@ function PinForm({
   );
   const own = cashiers.data?.find((item) => item.membershipId === membershipId);
   const [failure, setFailure] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
   const {
     register,
     handleSubmit,
@@ -228,14 +220,13 @@ function PinForm({
 
   const submit = handleSubmit(async ({ pin, currentPassword }) => {
     setFailure(null);
-    setDone(false);
     try {
       await api.request(`${path}/pin`, {
         method: 'PUT',
         body: { pin, currentPassword },
       });
       reset(EMPTY_PIN);
-      setDone(true);
+      toast(`Guardamos tu PIN de ${storeName}.`);
       await cashiers.reload();
     } catch (error) {
       setFailure(applyFormErrors(setError, error, ['pin', 'currentPassword']));
@@ -270,7 +261,8 @@ function PinForm({
       )}
       <form noValidate method="post" className="grid gap-4" onSubmit={submit}>
         <FormField
-          label="PIN nuevo (4 a 6 dígitos)"
+          label="PIN nuevo"
+          hint="De 4 a 6 dígitos, sin repetir uno solo ni ponerlos en orden."
           error={errors.pin?.message}
           {...pinProps}
           {...register('pin')}
@@ -290,9 +282,6 @@ function PinForm({
           {...register('currentPassword')}
         />
         {failure && <Notice tone="error">{failure}</Notice>}
-        {done && (
-          <Notice tone="success">Guardamos tu PIN de {storeName}.</Notice>
-        )}
         <SubmitButton
           pending={isSubmitting}
           pendingLabel="Guardando…"

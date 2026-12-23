@@ -5,11 +5,11 @@ import { BackLink } from '@/components/shared/back-link';
 import { ResourceView } from '@/components/shared/feedback';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
-import { Section } from '@/components/shared/section';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { businessPath, useBusiness } from '@/lib/business';
+import { toast } from '@/lib/toast';
 
 interface NewItemSearch {
   tipo: 'producto' | 'servicio';
@@ -33,18 +33,16 @@ function NewItemPage() {
   );
 
   return (
-    <div className="grid w-full max-w-2xl grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <BackLink to="/catalogo">Catálogo</BackLink>
-        <PageHeader
-          title={tipo === 'servicio' ? 'Nuevo servicio' : 'Nuevo producto'}
-          description={
-            tipo === 'servicio'
-              ? 'La foto se agrega después de crearlo.'
-              : 'La foto y los precios por local se agregan después de crearlo.'
-          }
-        />
-      </div>
+    <div className="grid w-full max-w-5xl grid-cols-[minmax(0,1fr)] gap-7">
+      <BackLink to="/catalogo">Catálogo</BackLink>
+      <PageHeader
+        title={tipo === 'servicio' ? 'Nuevo servicio' : 'Nuevo producto'}
+        description={
+          tipo === 'servicio'
+            ? 'La foto se agrega después de crearlo.'
+            : 'La foto y los precios por local se agregan después de crearlo.'
+        }
+      />
       {!canManage ? (
         <Notice static tone="warning">
           Crear productos y servicios le corresponde a quien administra todos
@@ -55,19 +53,18 @@ function NewItemPage() {
           {(data) => {
             const Form = tipo === 'servicio' ? ServiceForm : ProductForm;
             return (
-              <Section title="Datos">
-                <Form
-                  key={tipo}
-                  categories={data}
-                  onSaved={(saved) =>
-                    void navigate({
-                      to: '/catalogo/$itemId',
-                      params: { itemId: saved.id },
-                      replace: true,
-                    })
-                  }
-                />
-              </Section>
+              <Form
+                key={tipo}
+                categories={data}
+                onSaved={(saved) => {
+                  toast(`Creamos «${saved.name}».`);
+                  void navigate({
+                    to: '/catalogo/$itemId',
+                    params: { itemId: saved.id },
+                    replace: true,
+                  });
+                }}
+              />
             );
           }}
         </ResourceView>

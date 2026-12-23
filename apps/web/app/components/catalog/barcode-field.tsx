@@ -97,20 +97,20 @@ export function BarcodeField({
               onClick={() => setScanning(true)}
             >
               <Camera aria-hidden />
-              Escanear con la cámara
+              Usar la cámara
             </Button>
           )}
         </div>
         <FieldError id={errorId} error={error ?? undefined} />
       </div>
       {codes.length > 0 && (
-        <ul aria-label="Códigos del producto" className="grid gap-1">
+        <ul aria-label="Códigos del producto" className="flex flex-wrap gap-2">
           {codes.map((code, index) => {
             const problem = problems.find((entry) => entry.index === index);
             return (
               <li key={code} className="grid gap-1">
-                <span className="flex items-center gap-1 justify-self-start rounded-md bg-muted py-0.5 pr-0.5 pl-3">
-                  <span className="font-mono text-sm tabular-nums">{code}</span>
+                <span className="flex items-center gap-1 justify-self-start rounded-lg bg-secondary pl-3">
+                  <span className="text-sm tabular-nums">{code}</span>
                   <Button
                     type="button"
                     variant="ghost"

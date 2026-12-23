@@ -22,6 +22,7 @@ import { BarcodeField } from '@/components/catalog/barcode-field';
 import { Checkbox, SelectField } from '@/components/shared/form-controls';
 import { FormField } from '@/components/shared/form-field';
 import { Notice } from '@/components/shared/notice';
+import { PriceTag } from '@/components/shared/price-tag';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
@@ -30,6 +31,7 @@ import { applyFormErrors } from '@/lib/apply-form-errors';
 import { businessPath, useBusiness } from '@/lib/business';
 import {
   barcodeProblems,
+  PER_UNIT_LABELS,
   readCodeEntry,
   takenBy,
   UNIT_LABELS,
@@ -43,6 +45,7 @@ import {
   toUpdateProduct,
   toUpdateService,
 } from '@/lib/catalog-form';
+import { toast } from '@/lib/toast';
 import {
   parseAmount,
   productFormSchema,
@@ -56,11 +59,12 @@ interface FormProps<Item> {
   onSaved: (saved: CatalogItemDto) => void;
   /** Trae la versión guardada y descarta lo escrito (tras un conflicto). */
   onReload?: () => Promise<void>;
+  /** Va junto al fleje, por ejemplo la foto. */
+  aside?: ReactNode;
 }
 
 /** Cómo terminó el último envío, fuera de los errores de cada campo. */
 type Outcome =
-  | { kind: 'saved' }
   | { kind: 'conflict' }
   | { kind: 'failed'; message: string; itemId?: string }
   | null;
@@ -71,9 +75,6 @@ function outcomeOf(error: unknown, message: string | null): Outcome {
   }
   return message === null ? null : { kind: 'failed', message };
 }
-
-const GRID = 'grid items-start gap-4 sm:grid-cols-2';
-const WIDE = 'sm:col-span-2';
 
 /**
  * Avisa antes de enviar que el nombre ya se usa en esa categoría. Es solo una
@@ -169,15 +170,76 @@ function TaxSelect(props: React.ComponentProps<'select'> & { error?: string }) {
   );
 }
 
-/** Neto e IVA del precio que se está escribiendo, de referencia. */
-function TaxHint({ price, taxRate }: { price: string; taxRate: string }) {
+/** Neto e IVA del precio que se está escribiendo, y lo que deja sobre el costo. */
+function PriceHint({
+  price,
+  taxRate,
+  cost = '',
+}: {
+  price: string;
+  taxRate: string;
+  cost?: string;
+}) {
   const amount = parseAmount(price);
-  if (amount === null || taxRate !== '19') return null;
+  if (amount === null) return null;
   const { net, tax } = splitTax(amount, Number(taxRate) as TaxRate);
+  const paid = parseAmount(cost);
   return (
-    <p className="text-xs text-muted-foreground">
-      Neto {formatClp(net)} · IVA {formatClp(tax)}
+    <p className="text-xs text-muted-foreground tabular-nums">
+      {tax > 0 && `Neto ${formatClp(net)} e IVA ${formatClp(tax)}. `}
+      {paid !== null && net > 0 && (
+        <span className={paid > net ? 'text-destructive' : undefined}>
+          {paid > net
+            ? 'Se vende bajo el costo.'
+            : `Deja un margen de ${Math.round(((net - paid) / net) * 100)} %.`}
+        </span>
+      )}
     </p>
+  );
+}
+
+/** El fleje tal como quedaría en la góndola con lo que se está escribiendo. */
+function LiveTag({
+  name,
+  price,
+  empty,
+  detail,
+}: {
+  name: string;
+  price: string;
+  empty: string;
+  detail?: string;
+}) {
+  const amount = parseAmount(price);
+  return (
+    <PriceTag
+      name={cleanLine(name) || 'Nombre'}
+      price={amount === null ? empty : formatClp(amount)}
+      detail={detail}
+    />
+  );
+}
+
+/** Campos a la izquierda; fleje y foto al lado, o arriba en el teléfono. */
+function FormLayout({
+  tag,
+  aside,
+  children,
+}: {
+  tag: ReactNode;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-12">
+      <div className="grid content-start gap-6 lg:sticky lg:top-6 lg:order-last lg:self-start">
+        {tag}
+        {aside}
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-9">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -237,10 +299,7 @@ function FormFooter({
           )}
         </Notice>
       )}
-      {outcome?.kind === 'saved' && (
-        <Notice tone="success">Guardamos los cambios.</Notice>
-      )}
-      <div className="flex flex-wrap gap-2">
+      <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 -my-3 flex flex-wrap gap-2 bg-card py-3 lg:bottom-0">
         <SubmitButton
           pending={pending}
           pendingLabel="Guardando…"
@@ -249,7 +308,7 @@ function FormFooter({
           {editing ? 'Guardar cambios' : `Crear ${noun}`}
         </SubmitButton>
         {!editing && (
-          <Button asChild variant="outline">
+          <Button asChild variant="ghost">
             <Link to="/catalogo">Cancelar</Link>
           </Button>
         )}
@@ -258,14 +317,19 @@ function FormFooter({
   );
 }
 
-function Fields({ children }: { children: ReactNode }) {
+function Fields({ title, children }: { title: string; children: ReactNode }) {
   const { locked } = useCatalogAccess();
   return (
-    <fieldset disabled={locked} className={`${GRID} min-w-0`}>
-      {children}
+    <fieldset disabled={locked} className="grid min-w-0 gap-4">
+      <legend className="mb-4 font-semibold">{title}</legend>
+      <div className="grid items-start gap-x-4 gap-y-5 sm:grid-cols-2">
+        {children}
+      </div>
     </fieldset>
   );
 }
+
+const WIDE = 'sm:col-span-2';
 
 const PRICE_LABELS: Record<ProductUnit, string> = {
   unit: 'Precio con IVA',
@@ -274,9 +338,9 @@ const PRICE_LABELS: Record<ProductUnit, string> = {
 };
 
 const MIN_STOCK_LABELS: Record<ProductUnit, string> = {
-  unit: 'Stock mínimo, en unidades (opcional)',
-  kg: 'Stock mínimo, en kilos (opcional)',
-  l: 'Stock mínimo, en litros (opcional)',
+  unit: 'Stock mínimo, en unidades ',
+  kg: 'Stock mínimo, en kilos',
+  l: 'Stock mínimo, en litros',
 };
 
 export function ProductForm({
@@ -284,6 +348,7 @@ export function ProductForm({
   categories,
   onSaved,
   onReload,
+  aside,
 }: FormProps<ProductDto>) {
   const { membership } = useBusiness();
   const { canViewCost } = useCatalogAccess();
@@ -303,9 +368,17 @@ export function ProductForm({
     resolver: zodResolver(productFormSchema),
     defaultValues: productDefaults(item),
   });
-  const [name, categoryId, price, taxRate, unit, barcodes] = useWatch({
+  const [name, categoryId, price, taxRate, unit, barcodes, cost] = useWatch({
     control,
-    name: ['name', 'categoryId', 'price', 'taxRate', 'unit', 'barcodes'],
+    name: [
+      'name',
+      'categoryId',
+      'price',
+      'taxRate',
+      'unit',
+      'barcodes',
+      'cost',
+    ],
   });
   const nameWarning = useNameWarning('product', name, categoryId, item?.id);
 
@@ -335,7 +408,7 @@ export function ProductForm({
       );
       if (item && saved.kind === 'product') {
         reset(productDefaults(saved));
-        setOutcome({ kind: 'saved' });
+        toast('Guardamos los cambios.');
       }
       onSaved(saved);
     } catch (error) {
@@ -361,97 +434,123 @@ export function ProductForm({
   });
 
   return (
-    <form noValidate method="post" className="grid gap-6" onSubmit={submit}>
-      <Fields>
-        <div className={`grid gap-1.5 ${WIDE}`}>
+    <form noValidate method="post" onSubmit={submit}>
+      <FormLayout
+        aside={aside}
+        tag={
+          <LiveTag
+            name={name}
+            price={price}
+            empty="$"
+            detail={
+              unit === 'unit'
+                ? undefined
+                : `Precio${PER_UNIT_LABELS[unit]}, IVA incluido`
+            }
+          />
+        }
+      >
+        <Fields title="Qué es">
+          <div className={`grid gap-1.5 ${WIDE}`}>
+            <FormField
+              label="Nombre"
+              autoComplete="off"
+              error={errors.name?.message}
+              {...register('name')}
+            />
+            <Warning>{nameWarning}</Warning>
+          </div>
+          <CategorySelect
+            categories={categories}
+            current={item?.categoryId}
+            error={errors.categoryId?.message}
+            {...register('categoryId')}
+          />
+          <SelectField
+            label="Se vende por"
+            error={errors.unit?.message}
+            {...register('unit')}
+          >
+            {Object.entries(UNIT_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+        </Fields>
+        <Fields title="Precio">
+          <div className="grid gap-1.5">
+            <FormField
+              label={PRICE_LABELS[unit]}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="1.990"
+              error={errors.price?.message}
+              {...register('price')}
+            />
+            <PriceHint
+              price={price}
+              taxRate={taxRate}
+              cost={canViewCost ? cost : ''}
+            />
+          </div>
+          <TaxSelect error={errors.taxRate?.message} {...register('taxRate')} />
+          {canViewCost && (
+            <FormField
+              label="Costo neto (opcional)"
+              inputMode="numeric"
+              autoComplete="off"
+              hint="Lo que pagas al proveedor, sin IVA."
+              error={errors.cost?.message}
+              {...register('cost')}
+            />
+          )}
+        </Fields>
+        <Fields title="Stock y códigos">
           <FormField
-            label="Nombre"
+            label={MIN_STOCK_LABELS[unit]}
+            inputMode="decimal"
             autoComplete="off"
-            error={errors.name?.message}
-            {...register('name')}
+            hint="Al llegar a esta cantidad, avisa que falta."
+            error={errors.minStock?.message}
+            {...register('minStock')}
           />
-          <Warning>{nameWarning}</Warning>
-        </div>
-        <CategorySelect
-          categories={categories}
-          current={item?.categoryId}
-          error={errors.categoryId?.message}
-          {...register('categoryId')}
-        />
-        <SelectField
-          label="Se vende por"
-          error={errors.unit?.message}
-          {...register('unit')}
-        >
-          {Object.entries(UNIT_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
-        <div className="grid gap-1.5">
           <FormField
-            label={PRICE_LABELS[unit]}
-            inputMode="numeric"
+            label="SKU o código interno (opcional)"
             autoComplete="off"
-            placeholder="1.990"
-            error={errors.price?.message}
-            {...register('price')}
+            autoCapitalize="characters"
+            error={errors.sku?.message}
+            {...register('sku')}
           />
-          <TaxHint price={price} taxRate={taxRate} />
-        </div>
-        <TaxSelect error={errors.taxRate?.message} {...register('taxRate')} />
-        {canViewCost && (
-          <FormField
-            label="Costo neto (opcional)"
-            inputMode="numeric"
-            autoComplete="off"
-            error={errors.cost?.message}
-            {...register('cost')}
-          />
-        )}
-        <FormField
-          label={MIN_STOCK_LABELS[unit]}
-          inputMode="decimal"
-          autoComplete="off"
-          error={errors.minStock?.message}
-          {...register('minStock')}
+          <div className={WIDE}>
+            <BarcodeField
+              codes={barcodes}
+              onChange={(codes) => {
+                setValue('barcodes', codes, { shouldDirty: true });
+                setProblems([]);
+              }}
+              draft={draft}
+              onDraftChange={setDraft}
+              error={codeError}
+              onError={setCodeError}
+              problems={problems}
+            />
+          </div>
+          <div className={WIDE}>
+            <Checkbox
+              label="Tiene fecha de vencimiento"
+              {...register('tracksExpiry')}
+            />
+          </div>
+        </Fields>
+        <FormFooter
+          outcome={outcome}
+          pending={isSubmitting}
+          editing={item !== undefined}
+          noun="producto"
+          onReload={onReload}
         />
-        <FormField
-          label="SKU o código interno (opcional)"
-          autoComplete="off"
-          autoCapitalize="characters"
-          error={errors.sku?.message}
-          {...register('sku')}
-        />
-        <div className={WIDE}>
-          <Checkbox
-            label="Tiene fecha de vencimiento"
-            {...register('tracksExpiry')}
-          />
-        </div>
-        <div className={WIDE}>
-          <BarcodeField
-            codes={barcodes}
-            onChange={(codes) => {
-              setValue('barcodes', codes, { shouldDirty: true });
-              setProblems([]);
-            }}
-            draft={draft}
-            onDraftChange={setDraft}
-            error={codeError}
-            onError={setCodeError}
-            problems={problems}
-          />
-        </div>
-      </Fields>
-      <FormFooter
-        outcome={outcome}
-        pending={isSubmitting}
-        editing={item !== undefined}
-        noun="producto"
-        onReload={onReload}
-      />
+      </FormLayout>
     </form>
   );
 }
@@ -461,6 +560,7 @@ export function ServiceForm({
   categories,
   onSaved,
   onReload,
+  aside,
 }: FormProps<ServiceDto>) {
   const { membership } = useBusiness();
   const [outcome, setOutcome] = useState<Outcome>(null);
@@ -493,7 +593,7 @@ export function ServiceForm({
       );
       if (item && saved.kind === 'service') {
         reset(serviceDefaults(saved));
-        setOutcome({ kind: 'saved' });
+        toast('Guardamos los cambios.');
       }
       onSaved(saved);
     } catch (error) {
@@ -515,77 +615,90 @@ export function ServiceForm({
   });
 
   return (
-    <form noValidate method="post" className="grid gap-6" onSubmit={submit}>
-      <Fields>
-        <div className={`grid gap-1.5 ${WIDE}`}>
-          <FormField
-            label="Nombre"
-            autoComplete="off"
-            error={errors.name?.message}
-            {...register('name')}
+    <form noValidate method="post" onSubmit={submit}>
+      <FormLayout
+        aside={aside}
+        tag={<LiveTag name={name} price={price} empty="A cotizar" />}
+      >
+        <Fields title="Qué es">
+          <div className={`grid gap-1.5 ${WIDE}`}>
+            <FormField
+              label="Nombre"
+              autoComplete="off"
+              error={errors.name?.message}
+              {...register('name')}
+            />
+            <Warning>{nameWarning}</Warning>
+          </div>
+          <CategorySelect
+            categories={categories}
+            current={item?.categoryId}
+            error={errors.categoryId?.message}
+            {...register('categoryId')}
           />
-          <Warning>{nameWarning}</Warning>
-        </div>
-        <CategorySelect
-          categories={categories}
-          current={item?.categoryId}
-          error={errors.categoryId?.message}
-          {...register('categoryId')}
-        />
-        <FormField
-          label="Duración, en minutos"
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="45"
-          error={errors.durationMinutes?.message}
-          {...register('durationMinutes')}
-        />
-        <div className="grid gap-1.5">
+        </Fields>
+        <Fields title="Precio">
+          <div className="grid gap-1.5">
+            <FormField
+              label="Precio con IVA"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="A cotizar"
+              error={errors.price?.message}
+              {...register('price')}
+            />
+            {price.trim() === '' ? (
+              <p className="text-xs text-muted-foreground">
+                Déjalo vacío si el precio se cotiza con cada cliente.
+              </p>
+            ) : (
+              <PriceHint price={price} taxRate={taxRate} />
+            )}
+          </div>
+          <TaxSelect error={errors.taxRate?.message} {...register('taxRate')} />
+        </Fields>
+        <Fields title="Tiempo y reserva">
+          <div className={WIDE}>
+            <div className="sm:w-1/2 sm:pr-2">
+              <FormField
+                label="Duración, en minutos"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="45"
+                error={errors.durationMinutes?.message}
+                {...register('durationMinutes')}
+              />
+            </div>
+          </div>
           <FormField
-            label="Precio con IVA"
+            label="Preparación antes, en minutos"
             inputMode="numeric"
             autoComplete="off"
-            placeholder="A cotizar"
-            error={errors.price?.message}
-            {...register('price')}
+            error={errors.bufferBeforeMinutes?.message}
+            {...register('bufferBeforeMinutes')}
           />
-          {price.trim() === '' ? (
-            <p className="text-xs text-muted-foreground">
-              Déjalo vacío si el precio se cotiza con cada cliente.
-            </p>
-          ) : (
-            <TaxHint price={price} taxRate={taxRate} />
-          )}
-        </div>
-        <TaxSelect error={errors.taxRate?.message} {...register('taxRate')} />
-        <FormField
-          label="Preparación antes, en minutos (opcional)"
-          inputMode="numeric"
-          autoComplete="off"
-          error={errors.bufferBeforeMinutes?.message}
-          {...register('bufferBeforeMinutes')}
-        />
-        <FormField
-          label="Preparación después, en minutos (opcional)"
-          inputMode="numeric"
-          autoComplete="off"
-          error={errors.bufferAfterMinutes?.message}
-          {...register('bufferAfterMinutes')}
-        />
-        <div className={WIDE}>
-          <Checkbox
-            label="Pide una seña para reservar"
-            {...register('requiresDeposit')}
+          <FormField
+            label="Preparación después, en minutos"
+            inputMode="numeric"
+            autoComplete="off"
+            error={errors.bufferAfterMinutes?.message}
+            {...register('bufferAfterMinutes')}
           />
-        </div>
-      </Fields>
-      <FormFooter
-        outcome={outcome}
-        pending={isSubmitting}
-        editing={item !== undefined}
-        noun="servicio"
-        onReload={onReload}
-      />
+          <div className={WIDE}>
+            <Checkbox
+              label="Pide una seña para reservar"
+              {...register('requiresDeposit')}
+            />
+          </div>
+        </Fields>
+        <FormFooter
+          outcome={outcome}
+          pending={isSubmitting}
+          editing={item !== undefined}
+          noun="servicio"
+          onReload={onReload}
+        />
+      </FormLayout>
     </form>
   );
 }

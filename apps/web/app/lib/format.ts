@@ -1,5 +1,5 @@
 /** Zona del negocio para lo que no es de un local (auditoría, invitaciones). */
-const BUSINESS_TIMEZONE = 'America/Santiago';
+export const BUSINESS_TIMEZONE = 'America/Santiago';
 
 const dateTime = new Intl.DateTimeFormat('es-CL', {
   timeZone: BUSINESS_TIMEZONE,

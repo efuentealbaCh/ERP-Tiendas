@@ -1,37 +1,35 @@
 import type { CategoryDto, UpdateCategoryRequest } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createFileRoute } from '@tanstack/react-router';
-import { Plus, Tags } from 'lucide-react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { Eye, EyeOff, Pencil, Plus, Tags } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { BackLink } from '@/components/shared/back-link';
+import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ErrorState, ListSkeleton } from '@/components/shared/feedback';
+import { FormActions } from '@/components/shared/form-actions';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
+import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useAction } from '@/hooks/use-action';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { businessPath, useBusiness } from '@/lib/business';
+import { cn } from '@/lib/utils';
 import { categoryFormSchema } from '@/lib/validation';
 
 export const Route = createFileRoute('/_app/catalogo/categorias')({
   component: CategoriesPage,
 });
-
-const items = (count: number) =>
-  count === 0
-    ? 'Sin productos ni servicios'
-    : count === 1
-      ? '1 producto o servicio'
-      : `${count} productos y servicios`;
 
 function CategoriesPage() {
   const { membership } = useBusiness();
@@ -63,28 +61,26 @@ function CategoriesPage() {
 
   return (
     <div className="grid w-full max-w-2xl grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <BackLink to="/catalogo">Catálogo</BackLink>
-        <PageHeader
-          title="Categorías"
-          description="Agrupan los productos y servicios. Una categoría desactivada deja de ofrecerse, pero lo que ya tiene la conserva."
-          actions={
-            canManage && (
-              <Button
-                type="button"
-                disabled={locked}
-                onClick={() => {
-                  clear();
-                  setEditing('new');
-                }}
-              >
-                <Plus aria-hidden />
-                Nueva categoría
-              </Button>
-            )
-          }
-        />
-      </div>
+      <BackLink to="/catalogo">Catálogo</BackLink>
+      <PageHeader
+        title="Categorías"
+        description="Una categoría desactivada deja de ofrecerse, pero lo que ya la tiene la conserva."
+        actions={
+          canManage && (
+            <Button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                clear();
+                setEditing('new');
+              }}
+            >
+              <Plus aria-hidden />
+              Nueva categoría
+            </Button>
+          )
+        }
+      />
       {error && <Notice tone="error">{error}</Notice>}
       {categories.error !== null && (
         <ErrorState
@@ -107,56 +103,66 @@ function CategoriesPage() {
           }
         />
       ) : (
-        <ul
-          aria-label="Categorías, en orden alfabético"
-          className="grid gap-0.5 rounded-lg border bg-card p-1"
-        >
-          {categories.data.map((category) => (
-            <li
-              key={category.id}
-              className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md px-2.5 py-2"
-            >
-              <div className="grid min-w-0 gap-0.5">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 font-medium break-words">
+        <DataTable
+          caption="Categorías, en orden alfabético"
+          rows={categories.data}
+          rowKey={(category) => category.id}
+          columns={[
+            {
+              header: 'Nombre',
+              className: 'w-full',
+              cell: (category) => (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Link
+                    to="/catalogo"
+                    search={{ categoria: category.id }}
+                    data-row-action
+                    className={cn(ROW_ACTION, 'min-w-0 wrap-anywhere')}
+                  >
                     {category.name}
-                  </span>
+                  </Link>
                   {!category.active && <StatusBadge>Inactiva</StatusBadge>}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {items(category.itemCount)}
-                </span>
-              </div>
-              {canManage && (
-                <div className="flex gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={locked || pending}
-                    aria-label={`Cambiar el nombre de ${category.name}`}
-                    onClick={() => {
-                      clear();
-                      setEditing(category);
-                    }}
-                  >
-                    Cambiar nombre
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={locked || pending}
-                    aria-label={`${category.active ? 'Desactivar' : 'Reactivar'} ${category.name}`}
-                    onClick={() => setActive(category)}
-                  >
-                    {category.active ? 'Desactivar' : 'Reactivar'}
-                  </Button>
                 </div>
-              )}
-            </li>
-          ))}
-        </ul>
+              ),
+            },
+            {
+              header: 'Ítems',
+              numeric: true,
+              className: 'text-muted-foreground',
+              cell: (category) => category.itemCount,
+            },
+            {
+              header: 'Acciones',
+              hideHeader: true,
+              className: 'w-12 text-right',
+              cell: (category) =>
+                canManage && (
+                  <RowMenu
+                    label={`Acciones de ${category.name}`}
+                    disabled={locked || pending}
+                  >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        clear();
+                        setEditing(category);
+                      }}
+                    >
+                      <Pencil aria-hidden />
+                      Cambiar nombre
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setActive(category)}>
+                      {category.active ? (
+                        <EyeOff aria-hidden />
+                      ) : (
+                        <Eye aria-hidden />
+                      )}
+                      {category.active ? 'Desactivar' : 'Reactivar'}
+                    </DropdownMenuItem>
+                  </RowMenu>
+                ),
+            },
+          ]}
+        />
       )}
       {editing && (
         <CategoryModal
@@ -233,10 +239,10 @@ function CategoryModal({
           {...register('name')}
         />
         {failure && <Notice tone="error">{failure}</Notice>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            {conflict ? 'Cerrar' : 'Cancelar'}
-          </Button>
+        <FormActions
+          cancelLabel={conflict ? 'Cerrar' : undefined}
+          onClose={onClose}
+        >
           <SubmitButton
             pending={isSubmitting}
             pendingLabel="Guardando…"
@@ -244,7 +250,7 @@ function CategoryModal({
           >
             {category ? 'Guardar nombre' : 'Crear categoría'}
           </SubmitButton>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );

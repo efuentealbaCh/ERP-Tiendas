@@ -51,9 +51,14 @@ describe('describeChanges', () => {
         context,
       ),
     ).toEqual([
-      { label: 'Roles', before: 'Cajero', after: 'Administrador, Bodega' },
-      { label: 'Locales', before: 'Todos', after: 'Centro' },
-      { label: 'Activo', before: 'Sí', after: 'No' },
+      {
+        field: 'roles',
+        label: 'Roles',
+        before: 'Cajero',
+        after: 'Administrador, Bodega',
+      },
+      { field: 'storeIds', label: 'Locales', before: 'Todos', after: 'Centro' },
+      { field: 'active', label: 'Activo', before: 'Sí', after: 'No' },
     ]);
   });
 
@@ -63,15 +68,22 @@ describe('describeChanges', () => {
         { before: { status: 'active' }, after: { status: 'suspended' } },
         context,
       ),
-    ).toEqual([{ label: 'Estado', before: 'Activo', after: 'Suspendido' }]);
+    ).toEqual([
+      {
+        field: 'status',
+        label: 'Estado',
+        before: 'Activo',
+        after: 'Suspendido',
+      },
+    ]);
     expect(
       describeChanges(
         { before: null, after: { module: 'pos', rut: null } },
         context,
       ),
     ).toEqual([
-      { label: 'Módulo', before: null, after: 'Caja' },
-      { label: 'RUT', before: null, after: '—' },
+      { field: 'module', label: 'Módulo', before: null, after: 'Caja' },
+      { field: 'rut', label: 'RUT', before: null, after: '—' },
     ]);
   });
 
@@ -110,10 +122,15 @@ describe('catálogo', () => {
       { ...context, categoryNames: new Map([['c1', 'Lácteos']]) },
     );
     expect(lines).toEqual([
-      { label: 'Precio', before: '$1.990', after: '$12.990' },
-      { label: 'IVA', before: '19 %', after: 'Exento' },
-      { label: 'Unidad', before: 'Unidad', after: 'Kilo' },
-      { label: 'Categoría', before: 'Lácteos', after: 'Otra categoría' },
+      { field: 'price', label: 'Precio', before: '$1.990', after: '$12.990' },
+      { field: 'taxRate', label: 'IVA', before: '19 %', after: 'Exento' },
+      { field: 'unit', label: 'Unidad', before: 'Unidad', after: 'Kilo' },
+      {
+        field: 'categoryId',
+        label: 'Categoría',
+        before: 'Lácteos',
+        after: 'Otra categoría',
+      },
     ]);
   });
 });

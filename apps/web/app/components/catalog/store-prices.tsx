@@ -50,7 +50,7 @@ export function StorePrices({
       description="Un local puede tener su propio precio. Los demás usan el del catálogo."
     >
       {error && <Notice tone="error">{error}</Notice>}
-      <ul className="grid gap-3">
+      <ul className="grid gap-4">
         {shown.map((store) => {
           const override = own.get(store.id) ?? null;
           const price = effectivePrice(catalogPrice, override);
@@ -74,9 +74,7 @@ export function StorePrices({
                   <span className="text-foreground tabular-nums">
                     {price === null ? 'A cotizar' : formatClp(price)}
                   </span>
-                  {override === null
-                    ? ' · precio del catálogo'
-                    : ' · precio del local'}
+                  {override === null ? ', del catálogo' : ', precio del local'}
                 </span>
               </div>
               {canEdit && (
@@ -84,7 +82,7 @@ export function StorePrices({
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     disabled={locked || pending}
                     aria-label={`${override === null ? 'Fijar' : 'Cambiar'} el precio en ${store.name}`}
                     onClick={() => {
@@ -182,7 +180,7 @@ function StorePriceModal({
         />
         {failure && <Notice tone="error">{failure}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
           <SubmitButton pending={isSubmitting} pendingLabel="Guardando…">

@@ -178,6 +178,7 @@ function formatValue(
 }
 
 export interface ChangeLine {
+  field: string;
   label: string;
   /** `null` si la acción no registra el valor anterior. */
   before: string | null;
@@ -200,6 +201,7 @@ export function describeChanges(
   return [...fields]
     .filter((field) => !HIDDEN_FIELDS.has(field))
     .map((field) => ({
+      field,
       label: FIELD_LABELS[field] ?? field,
       before: side(before, field),
       after: side(after, field),

@@ -3,9 +3,9 @@ import type { IsoDate, TopItem, TradeBucket, TradeDays } from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
 
 export const TRADE_PERIOD_LABELS: Record<TradeDays, string> = {
-  7: 'Últimos 7 días',
-  28: 'Últimas 4 semanas',
-  91: 'Últimas 13 semanas',
+  7: '7 días',
+  28: '4 semanas',
+  91: '13 semanas',
 };
 
 const PREVIOUS_LABELS: Record<TradeDays, string> = {

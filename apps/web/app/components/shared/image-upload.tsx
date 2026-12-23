@@ -1,11 +1,12 @@
 import { PHOTO_CONTENT_TYPES } from '@app/types';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal } from '@/components/shared/modal';
+import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { Notice } from '@/components/shared/notice';
 import { Button } from '@/components/ui/button';
 import { useAction } from '@/hooks/use-action';
 import { api } from '@/lib/api';
 import { imageProblem } from '@/lib/catalog';
+import { toast } from '@/lib/toast';
 
 /** Subir 8 MB por una conexión de teléfono tarda más que una solicitud normal. */
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -58,10 +59,10 @@ export function ImageUpload<Saved>({
   const failure = problem ?? error;
 
   return (
-    <div className="grid justify-items-start gap-4">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
       {image(preview?.url ?? null)}
       {editable && (
-        <>
+        <div className="grid min-w-0 justify-items-start gap-2">
           <input
             ref={input}
             type="file"
@@ -92,6 +93,11 @@ export function ImageUpload<Saved>({
                     });
                     await onChanged(saved);
                     choose(null);
+                    toast(
+                      noun === 'foto'
+                        ? 'Guardamos la foto.'
+                        : 'Guardamos el logo.',
+                    );
                   })
                 }
               >
@@ -99,7 +105,7 @@ export function ImageUpload<Saved>({
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={pending}
                 onClick={() => {
                   clear();
@@ -113,7 +119,7 @@ export function ImageUpload<Saved>({
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 disabled={disabled}
                 onClick={() => input.current?.click()}
@@ -147,60 +153,23 @@ export function ImageUpload<Saved>({
               JPEG, PNG o WebP, hasta 8 MB.
             </p>
           )}
-        </>
+        </div>
       )}
       {removing && (
-        <RemoveImage
-          path={path}
-          noun={noun}
-          onRemoved={onChanged}
+        <ConfirmDialog
+          title={`Quitar ${noun === 'foto' ? 'la foto' : 'el logo'}`}
+          description="Se borra y no se puede recuperar. Puedes subir otra imagen cuando quieras."
+          confirmLabel={`Quitar ${noun}`}
+          destructive
           onClose={() => setRemoving(false)}
+          onConfirm={async () => {
+            await onChanged(
+              await api.request<Saved>(path, { method: 'DELETE' }),
+            );
+            setRemoving(false);
+          }}
         />
       )}
     </div>
-  );
-}
-
-/** Confirma antes de quitar la imagen, que se borra sin vuelta atrás. */
-function RemoveImage<Saved>({
-  path,
-  noun,
-  onRemoved,
-  onClose,
-}: {
-  path: string;
-  noun: 'foto' | 'logo';
-  onRemoved: (saved: Saved) => void | Promise<void>;
-  onClose: () => void;
-}) {
-  const { pending, error, run } = useAction();
-  return (
-    <Modal
-      title={`Quitar ${noun === 'foto' ? 'la foto' : 'el logo'}`}
-      description="Se borra y no se puede recuperar. Puedes subir otra imagen cuando quieras."
-      onClose={onClose}
-    >
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={pending}
-          onClick={() =>
-            void run(async () => {
-              await onRemoved(
-                await api.request<Saved>(path, { method: 'DELETE' }),
-              );
-              onClose();
-            })
-          }
-        >
-          {pending ? 'Quitando…' : `Quitar ${noun}`}
-        </Button>
-      </div>
-    </Modal>
   );
 }

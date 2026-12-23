@@ -5,7 +5,7 @@ import { Section } from '@/components/shared/section';
 import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
 import { cn } from '@/lib/utils';
 
-const FRAME = 'size-28 rounded-lg bg-muted';
+const FRAME = 'size-28 rounded-xl bg-muted';
 
 /**
  * El logo del negocio; sin logo, o si no carga, la inicial de su nombre. No
@@ -18,7 +18,10 @@ export function LogoSection() {
   const url = business.logo?.fullUrl ?? null;
 
   return (
-    <Section title="Logo" description="La imagen que identifica al negocio.">
+    <Section
+      title="Logo"
+      description="Aparece junto al nombre del negocio en todo el sistema."
+    >
       <ImageUpload<BusinessDto>
         path={businessPath(business.id, '/logo')}
         noun="logo"

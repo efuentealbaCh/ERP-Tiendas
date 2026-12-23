@@ -7,8 +7,10 @@ import {
 import { formatClp } from '@app/utils';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { ErrorState } from '@/components/shared/feedback';
-import { Card, CardContent } from '@/components/ui/card';
+import { Segmented } from '@/components/shared/filters';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -51,7 +53,7 @@ function SeriesTotal({
         </svg>
         {SERIES[series].label}
       </span>
-      <span className="text-3xl font-semibold tracking-tight">
+      <span className="text-3xl font-semibold tracking-tight tabular-nums">
         {formatClp(amount.total)}
       </span>
       <span className="flex items-start gap-1 text-sm text-muted-foreground">
@@ -74,12 +76,12 @@ function TradeTable({
 }) {
   return (
     <details>
-      <summary className="w-fit cursor-pointer rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+      <summary className="w-fit cursor-pointer focus-ring rounded-sm text-sm text-muted-foreground hover:text-foreground">
         Ver en tabla
       </summary>
       <Table className="mt-3">
         <TableHeader>
-          <TableRow className="border-0">
+          <TableRow>
             <TableHead>Fecha</TableHead>
             {series.map((key) => (
               <TableHead key={key} className="text-right">
@@ -90,7 +92,7 @@ function TradeTable({
         </TableHeader>
         <TableBody>
           {buckets.toReversed().map((bucket) => (
-            <TableRow key={bucket.from} className="border-0">
+            <TableRow key={bucket.from}>
               <TableCell>{formatBucket(bucket)}</TableCell>
               {series.map((key) => (
                 <TableCell key={key} className="text-right tabular-nums">
@@ -108,36 +110,40 @@ function TradeTable({
 function TopItems({ items }: { items: TradeDto['topItems'] }) {
   const max = items[0]?.total ?? 0;
   return (
-    <Card>
-      <CardContent className="grid gap-5">
-        <h3 className="font-semibold">Lo más vendido</h3>
-        <ol className="grid gap-4">
-          {items.map((item) => (
-            <li key={item.itemId} className="grid gap-1.5">
-              <div className="flex items-start justify-between gap-3 text-sm">
-                <span className="min-w-0 font-medium break-words">
-                  {item.name}
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {formatClp(item.total)}
-                </span>
-              </div>
-              <svg aria-hidden width="100%" height={6}>
-                <rect
-                  width={`${(item.total / max) * 100}%`}
-                  height={6}
-                  rx={3}
-                  className="fill-chart-sales"
-                />
-              </svg>
-              <span className="text-xs text-muted-foreground">
-                {describeSold(item)}
+    <section aria-labelledby="mas-vendido" className="grid gap-5">
+      <h3 id="mas-vendido" className="font-semibold">
+        Lo más vendido
+      </h3>
+      <ol className="grid gap-4">
+        {items.map((item) => (
+          <li key={item.itemId} className="grid gap-1.5 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <Link
+                to="/catalogo/$itemId"
+                params={{ itemId: item.itemId }}
+                className="focus-ring min-w-0 rounded-sm font-medium wrap-anywhere hover:text-primary"
+              >
+                {item.name}
+              </Link>
+              <span className="shrink-0 tabular-nums">
+                {formatClp(item.total)}
               </span>
-            </li>
-          ))}
-        </ol>
-      </CardContent>
-    </Card>
+            </div>
+            <svg aria-hidden width="100%" height={6}>
+              <rect
+                width={`${(item.total / max) * 100}%`}
+                height={6}
+                rx={3}
+                className="fill-chart-sales"
+              />
+            </svg>
+            <span className="text-xs text-muted-foreground">
+              {describeSold(item)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -151,41 +157,39 @@ function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
   return (
     <div
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)] items-start gap-4',
-        topItems.length > 0 && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]',
+        'grid grid-cols-[minmax(0,1fr)] items-start gap-x-14 gap-y-10',
+        topItems.length > 0 && 'xl:grid-cols-[minmax(0,1fr)_19rem]',
       )}
     >
-      <Card>
-        <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-6">
-          <div className="flex flex-wrap gap-x-6 gap-y-5 2xl:gap-x-12">
-            {sales && (
-              <SeriesTotal
-                series="sales"
-                amount={sales}
-                days={days}
-                detail={
-                  sales.count > 0
-                    ? `${formatCount(sales.count)} ventas de ${formatClp(Math.round(sales.total / sales.count))} en promedio`
-                    : undefined
-                }
-              />
-            )}
-            {purchases && (
-              <SeriesTotal series="purchases" amount={purchases} days={days} />
-            )}
-          </div>
-          {empty ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              Este local no tiene movimientos en el período.
-            </p>
-          ) : (
-            <>
-              <TradeChart buckets={buckets} series={series} />
-              <TradeTable buckets={buckets} series={series} />
-            </>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <div className="flex flex-wrap gap-x-12 gap-y-5">
+          {sales && (
+            <SeriesTotal
+              series="sales"
+              amount={sales}
+              days={days}
+              detail={
+                sales.count > 0
+                  ? `${formatCount(sales.count)} ventas de ${formatClp(Math.round(sales.total / sales.count))} en promedio`
+                  : undefined
+              }
+            />
           )}
-        </CardContent>
-      </Card>
+          {purchases && (
+            <SeriesTotal series="purchases" amount={purchases} days={days} />
+          )}
+        </div>
+        {empty ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">
+            Este local no tiene movimientos en el período.
+          </p>
+        ) : (
+          <>
+            <TradeChart buckets={buckets} series={series} />
+            <TradeTable buckets={buckets} series={series} />
+          </>
+        )}
+      </div>
       {topItems.length > 0 && <TopItems items={topItems} />}
     </div>
   );
@@ -194,17 +198,24 @@ function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
 /** Ventas y compras de un local. Se monta con `key` por local. */
 export function TradePanel({ path, title }: { path: string; title: string }) {
   const [days, setDays] = useState<TradeDays>(28);
-  const { data, error, reload } = useResource(`${path}|${days}`, async () => ({
-    days,
-    trade: await api.request<TradeDto>(`${path}/trade`, { query: { days } }),
-  }));
+  const { data, error, reload } = useResource(
+    `${path}|${days}`,
+    async () => ({
+      days,
+      trade: await api.request<TradeDto>(`${path}/trade`, { query: { days } }),
+    }),
+    { cache: true },
+  );
   // Al cambiar de período se conserva lo anterior hasta que llega lo nuevo.
   const [shown, setShown] = useState(data);
   if (data !== null && data !== shown) setShown(data);
 
   return (
-    <section aria-labelledby="ventas-y-compras" className="grid gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <section
+      aria-labelledby="ventas-y-compras"
+      className="grid grid-cols-[minmax(0,1fr)] gap-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
           <h2 id="ventas-y-compras" className="text-lg font-semibold">
             {title}
@@ -213,23 +224,16 @@ export function TradePanel({ path, title }: { path: string; title: string }) {
             Valores con IVA incluido.
           </p>
         </div>
-        <select
-          aria-label="Período"
-          className="h-9 rounded-md border border-input bg-card px-3 text-base focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:text-sm"
+        <Segmented
+          label="Período"
+          name="periodo"
           value={days}
-          onChange={(event) => {
-            const chosen = TRADE_DAYS.find(
-              (option) => String(option) === event.target.value,
-            );
-            if (chosen) setDays(chosen);
-          }}
-        >
-          {TRADE_DAYS.map((option) => (
-            <option key={option} value={option}>
-              {TRADE_PERIOD_LABELS[option]}
-            </option>
-          ))}
-        </select>
+          onChange={setDays}
+          options={TRADE_DAYS.map((option) => ({
+            value: option,
+            label: TRADE_PERIOD_LABELS[option],
+          }))}
+        />
       </div>
       {error !== null && (
         <ErrorState error={error} onRetry={() => void reload()} />
@@ -246,8 +250,11 @@ export function TradePanel({ path, title }: { path: string; title: string }) {
           <div
             role="status"
             aria-label="Cargando ventas y compras"
-            className="h-120 rounded-xl bg-muted"
-          />
+            className="grid gap-6"
+          >
+            <Skeleton className="h-16 w-72" />
+            <Skeleton className="h-60 w-full" />
+          </div>
         )
       )}
     </section>

@@ -7,7 +7,7 @@ import {
   type UseFormRegisterReturn,
 } from 'react-hook-form';
 import { Checkbox, FieldGroup } from '@/components/shared/form-controls';
-import { ROLE_LABELS } from '@/lib/labels';
+import { ROLE_HINTS, ROLE_LABELS } from '@/lib/labels';
 import type { TeamActor } from '@/lib/team';
 
 export interface AccessValues {
@@ -29,18 +29,19 @@ function CheckboxList({
   control: Control<AccessValues>;
   name: 'roles' | 'storeIds';
   legend: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; hint?: string }[];
 }) {
   const { field, fieldState } = useController({ control, name });
   const selected: string[] = field.value;
 
   return (
     <FieldGroup legend={legend} error={fieldState.error?.message}>
-      <div className={name === 'roles' ? 'grid grid-cols-2 gap-x-3' : 'grid'}>
+      <div className="grid">
         {options.map((option, index) => (
           <Checkbox
             key={option.value}
             label={option.label}
+            hint={option.hint}
             // El primero recibe el foco cuando el grupo tiene un error.
             ref={index === 0 ? field.ref : undefined}
             checked={selected.includes(option.value)}
@@ -84,6 +85,7 @@ export function AccessFields({
         options={assignableRoles(actor.roles).map((role) => ({
           value: role,
           label: ROLE_LABELS[role],
+          hint: ROLE_HINTS[role],
         }))}
       />
       {!limited && (

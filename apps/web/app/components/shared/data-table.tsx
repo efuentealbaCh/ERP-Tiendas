@@ -15,62 +15,87 @@ export interface Column<Row> {
   cell: (row: Row) => ReactNode;
   /** Alinea a la derecha montos y cantidades. */
   numeric?: boolean;
+  /**
+   * Desde qué ancho de la tabla se muestra. Lo que se oculta en el teléfono
+   * debe estar en la primera columna o en el detalle de la fila.
+   */
+  from?: 'md' | 'lg' | 'xl';
+  /** El encabezado solo lo oye un lector de pantalla (acciones). */
+  hideHeader?: boolean;
+  className?: string;
 }
 
-/** Tabla estándar de listados, con estado vacío y desplazamiento en móvil. */
-export function DataTable<Row extends { id: string }>({
+const FROM = {
+  md: 'hidden @xl:table-cell',
+  lg: 'hidden @3xl:table-cell',
+  xl: 'hidden @5xl:table-cell',
+};
+
+/**
+ * Tabla estándar de listados. Si la fila abre algo, su primera columna lleva un
+ * control con `ROW_ACTION` y `data-row-action`, que cubre la fila entera.
+ */
+export function DataTable<Row>({
   caption,
   columns,
   rows,
-  emptyMessage = 'No hay registros todavía.',
+  rowKey,
+  selected,
 }: {
   caption: string;
   columns: Column<Row>[];
-  rows: Row[];
-  emptyMessage?: string;
+  rows: readonly Row[];
+  rowKey: (row: Row) => string;
+  /** La fila con su detalle abierto. */
+  selected?: string | null;
 }) {
+  const classOf = (column: Column<Row>) =>
+    cn(
+      column.numeric && 'text-right tabular-nums',
+      column.from && FROM[column.from],
+      column.className,
+    );
   return (
-    // `min-w-0`: dentro de una grilla, la tabla se desplaza y no la ensancha.
-    <div className="min-w-0 rounded-lg border bg-card">
+    <div className="@container -mx-3 min-w-0">
       <Table>
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
           <TableRow>
             {columns.map((column) => (
-              <TableHead
-                key={column.header}
-                className={cn(column.numeric && 'text-right')}
-              >
-                {column.header}
+              <TableHead key={column.header} className={classOf(column)}>
+                <span className={cn(column.hideHeader && 'sr-only')}>
+                  {column.header}
+                </span>
               </TableHead>
             ))}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 && (
-            <TableRow>
-              <TableCell
-                colSpan={columns.length}
-                className="py-8 text-center text-muted-foreground"
+          {rows.map((row) => {
+            const key = rowKey(row);
+            return (
+              <TableRow
+                key={key}
+                data-selected={key === selected || undefined}
+                className="group/row relative [&:has([data-row-action])]:hover:*:bg-muted data-selected:*:bg-accent [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl"
               >
-                {emptyMessage}
-              </TableCell>
-            </TableRow>
-          )}
-          {rows.map((row) => (
-            <TableRow key={row.id}>
-              {columns.map((column) => (
-                <TableCell
-                  key={column.header}
-                  className={cn(column.numeric && 'text-right tabular-nums')}
-                >
-                  {column.cell(row)}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
+                {columns.map((column) => (
+                  <TableCell key={column.header} className={classOf(column)}>
+                    {column.cell(row)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </div>
   );
 }
+
+/**
+ * Clases del control principal de una fila: su área cubre la fila completa. Los
+ * demás controles de la fila van con `relative z-10`.
+ */
+export const ROW_ACTION =
+  'text-left font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset';

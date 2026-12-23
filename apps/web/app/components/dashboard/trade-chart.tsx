@@ -166,7 +166,7 @@ export function TradeChart({
                 `${SERIES[key].label.toLowerCase()} ${formatClp(current[key])}`,
             )
             .join(', ')}`}
-          className="block touch-pan-y rounded-md focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="block touch-pan-y focus-ring rounded-md"
           onPointerMove={point}
           onPointerDown={point}
           onPointerLeave={() => setSelected(null)}

@@ -5,7 +5,7 @@ import type {
 } from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ItemImage } from '@/components/catalog/item-image';
 import { ProductForm, ServiceForm } from '@/components/catalog/item-form';
 import { StorePrices } from '@/components/catalog/store-prices';
@@ -15,7 +15,7 @@ import { ImageUpload } from '@/components/shared/image-upload';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
-import { Section } from '@/components/shared/section';
+import { PriceTag } from '@/components/shared/price-tag';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { useAction } from '@/hooks/use-action';
@@ -23,7 +23,7 @@ import { useCatalogAccess } from '@/hooks/use-catalog-access';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { businessPath, useBusiness } from '@/lib/business';
-import { UNIT_LABELS } from '@/lib/catalog';
+import { PER_UNIT_LABELS, UNIT_LABELS } from '@/lib/catalog';
 
 export const Route = createFileRoute('/_app/catalogo/$itemId')({
   component: ItemPage,
@@ -42,7 +42,7 @@ function ItemPage() {
   );
 
   return (
-    <div className="grid w-full max-w-5xl grid-cols-[minmax(0,1fr)] gap-6">
+    <div className="grid w-full max-w-5xl grid-cols-[minmax(0,1fr)] gap-7">
       <BackLink to="/catalogo">Catálogo</BackLink>
       <ResourceView resource={item}>
         {(detail) => (
@@ -93,15 +93,46 @@ function ItemDetail({
     void refetch();
   };
 
-  const noun = base.kind === 'product' ? 'producto' : 'servicio';
+  const photoField = (
+    <ImageUpload<CatalogItemDto>
+      path={`${path}/photo`}
+      noun="foto"
+      editable={canManage}
+      hasImage={photo !== null}
+      disabled={locked}
+      onChanged={(saved) => setPhoto(saved.photo)}
+      image={(previewUrl) =>
+        previewUrl ? (
+          <img
+            src={previewUrl}
+            alt="Vista previa de la foto elegida"
+            className="size-32 rounded-lg bg-secondary object-cover sm:size-40"
+          />
+        ) : (
+          <ItemImage
+            photo={photo}
+            kind={base.kind}
+            name={base.name}
+            categoryId={base.categoryId}
+            size="lg"
+          />
+        )
+      }
+    />
+  );
   return (
     <>
       <PageHeader
         title={base.name}
-        description={base.kind === 'product' ? 'Producto' : 'Servicio'}
+        description={
+          !base.active && (
+            <StatusBadge className="mt-1">
+              Inactivo: no se ofrece para vender
+            </StatusBadge>
+          )
+        }
         actions={
           <>
-            {!base.active && <StatusBadge>Inactivo</StatusBadge>}
             {canManage && (
               <ActiveToggle
                 item={base}
@@ -114,71 +145,33 @@ function ItemDetail({
           </>
         }
       />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start">
-        <div className="lg:order-last">
-          <Section title="Foto">
-            <ImageUpload<CatalogItemDto>
-              path={`${path}/photo`}
-              noun="foto"
-              editable={canManage}
-              hasImage={photo !== null}
-              disabled={locked}
-              onChanged={(saved) => setPhoto(saved.photo)}
-              image={(previewUrl) =>
-                previewUrl ? (
-                  <img
-                    src={previewUrl}
-                    alt="Vista previa de la foto elegida"
-                    className="size-32 rounded-lg bg-muted object-cover sm:size-40"
-                  />
-                ) : (
-                  <ItemImage
-                    photo={photo}
-                    kind={base.kind}
-                    name={base.name}
-                    size="lg"
-                  />
-                )
-              }
-            />
-          </Section>
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-          <Section title="Datos">
-            {!canManage ? (
-              <ItemFacts item={base} categories={categories} />
-            ) : base.kind === 'product' ? (
-              <ProductForm
-                key={formVersion}
-                item={base}
-                categories={categories}
-                onSaved={setBase}
-                onReload={reload}
-              />
-            ) : (
-              <ServiceForm
-                key={formVersion}
-                item={base}
-                categories={categories}
-                onSaved={setBase}
-                onReload={reload}
-              />
-            )}
-          </Section>
-          <StorePrices
-            itemId={base.id}
-            catalogPrice={base.price}
-            prices={detail.storePrices}
-            onChanged={refetch}
-          />
-          {!canManage && (
-            <Notice static>
-              Puedes ver este {noun}. Sus datos los cambia quien administra
-              todos los locales del negocio.
-            </Notice>
-          )}
-        </div>
-      </div>
+      {!canManage ? (
+        <ItemFacts item={base} categories={categories} photo={photoField} />
+      ) : base.kind === 'product' ? (
+        <ProductForm
+          key={formVersion}
+          item={base}
+          categories={categories}
+          onSaved={setBase}
+          onReload={reload}
+          aside={photoField}
+        />
+      ) : (
+        <ServiceForm
+          key={formVersion}
+          item={base}
+          categories={categories}
+          onSaved={setBase}
+          onReload={reload}
+          aside={photoField}
+        />
+      )}
+      <StorePrices
+        itemId={base.id}
+        catalogPrice={base.price}
+        prices={detail.storePrices}
+        onChanged={refetch}
+      />
     </>
   );
 }
@@ -219,7 +212,7 @@ function ActiveToggle({
     <>
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         disabled={disabled || pending}
         onClick={() => {
           if (item.active) return setOpen(true);
@@ -273,23 +266,21 @@ function ActiveToggle({
 function ItemFacts({
   item,
   categories,
+  photo,
 }: {
   item: CatalogItemDto;
   categories: readonly CategoryDto[];
+  photo: ReactNode;
 }) {
   const category = categories.find((entry) => entry.id === item.categoryId);
   const facts: [string, string][] = [
-    [
-      'Precio del catálogo, con IVA',
-      item.price === null ? 'A cotizar' : formatClp(item.price),
-    ],
     ['IVA', item.taxRate === 0 ? 'Exento' : '19 %'],
     ['Categoría', category?.name ?? 'Sin categoría'],
     ...(item.kind === 'product'
       ? ([
           ['Se vende por', UNIT_LABELS[item.unit]],
-          ['SKU', item.sku ?? '—'],
-          ['Códigos de barras', item.barcodes.join(', ') || '—'],
+          ['SKU', item.sku ?? 'Sin SKU'],
+          ['Códigos de barras', item.barcodes.join(', ') || 'Sin códigos'],
           ['Stock mínimo', formatQuantity(item.minStock, item.unit)],
           ['Tiene fecha de vencimiento', item.tracksExpiry ? 'Sí' : 'No'],
           ...(item.cost === undefined || item.cost === null
@@ -305,13 +296,34 @@ function ItemFacts({
   ];
 
   return (
-    <dl className="grid gap-4 text-sm sm:grid-cols-2">
-      {facts.map(([label, value]) => (
-        <div key={label} className="grid min-w-0 content-start gap-0.5">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="break-words tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-12">
+      <div className="grid content-start gap-6 lg:order-last">
+        <PriceTag
+          name={item.name}
+          price={item.price === null ? 'A cotizar' : formatClp(item.price)}
+          detail={
+            item.kind === 'product' && item.unit !== 'unit'
+              ? `Precio${PER_UNIT_LABELS[item.unit]}, IVA incluido`
+              : undefined
+          }
+        />
+        {photo}
+      </div>
+      <div className="grid content-start gap-8">
+        <dl className="grid gap-x-4 gap-y-5 text-sm sm:grid-cols-2">
+          {facts.map(([label, value]) => (
+            <div key={label} className="grid min-w-0 content-start gap-0.5">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-medium wrap-anywhere tabular-nums">
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-sm text-muted-foreground">
+          Estos datos los cambia quien administra todos los locales del negocio.
+        </p>
+      </div>
+    </div>
   );
 }

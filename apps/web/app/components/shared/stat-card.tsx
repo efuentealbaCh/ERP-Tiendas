@@ -1,30 +1,96 @@
-import type { LucideIcon } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import { Link, type LinkComponentProps } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 
-/** Indicador breve para paneles de resumen. */
-export function StatCard({
+/** Fila de cifras de un resumen. Las columnas salen de cuántas haya. */
+export function Stats({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={label}
+      className="grid grid-cols-[minmax(calc(50%-0.5rem),max-content)_1fr] gap-x-4 gap-y-5 sm:flex sm:flex-wrap sm:gap-x-12"
+    >
+      {children}
+    </section>
+  );
+}
+
+/** Una cifra. Con `to`, toda ella lleva a la pantalla que la explica. */
+export function Stat({
   label,
   value,
   hint,
-  icon: Icon,
+  tone,
+  to,
+  search,
 }: {
   label: string;
   value: string;
   hint?: string;
-  icon: LucideIcon;
+  tone?: 'warning';
+  to?: LinkComponentProps['to'];
+  /** Los filtros con que se abre esa pantalla. */
+  search?: Record<string, string>;
+}) {
+  const content = (
+    <>
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <span
+        className={cn(
+          'text-2xl font-semibold tracking-tight tabular-nums',
+          tone === 'warning' && 'text-warning',
+        )}
+      >
+        {value}
+      </span>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </>
+  );
+  const block = 'grid min-w-0 content-start gap-0.5';
+  if (!to) return <div className={block}>{content}</div>;
+  return (
+    <Link
+      to={to}
+      search={search as LinkComponentProps['search']}
+      className={cn(
+        block,
+        'focus-ring -mx-3 -my-2 rounded-xl px-3 py-2 hover:bg-muted',
+      )}
+    >
+      {content}
+    </Link>
+  );
+}
+
+export function StatsSkeleton({
+  label,
+  count,
+  hint = false,
+}: {
+  label: string;
+  count: number;
+  /** Con la línea que va bajo la cifra. */
+  hint?: boolean;
 }) {
   return (
-    <Card className="py-4">
-      <CardContent className="flex items-start justify-between gap-3 px-4">
-        <div className="grid gap-1">
-          <span className="text-sm text-muted-foreground">{label}</span>
-          <span className="text-2xl font-semibold tabular-nums">{value}</span>
-          {hint && (
-            <span className="text-xs text-muted-foreground">{hint}</span>
-          )}
+    <div
+      role="status"
+      aria-label={label}
+      className="grid grid-cols-[minmax(calc(50%-0.5rem),max-content)_1fr] gap-x-4 gap-y-5 sm:flex sm:gap-x-12"
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="grid">
+          <Skeleton className="my-0.75 h-3.5 w-24" />
+          <Skeleton className="my-0.5 h-7 w-28" />
+          {hint && <Skeleton className="my-0.5 h-3 w-20" />}
         </div>
-        <Icon aria-hidden className="size-5 text-primary" />
-      </CardContent>
-    </Card>
+      ))}
+    </div>
   );
 }
