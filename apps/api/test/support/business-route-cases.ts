@@ -165,6 +165,8 @@ export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
     body: () => ({ price: 1500 }),
   },
   [`DELETE ${STORE}/catalog/items/:itemId/price`]: {},
+  [`GET ${STORE}/dashboard`]: {},
+  [`GET ${STORE}/dashboard/trade`]: { query: () => ({ days: '7' }) },
   [`GET ${STORE}/catalog/lookup`]: {
     query: () => ({ code: SHARED_BARCODE }),
   },

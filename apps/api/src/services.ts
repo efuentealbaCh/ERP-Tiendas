@@ -47,6 +47,8 @@ import { catalogRoutes } from './modules/catalog/catalog.controller';
 import { CategoriesService } from './modules/catalog/categories.service';
 import { ItemsService } from './modules/catalog/items.service';
 import { StorePricesService } from './modules/catalog/store-prices.service';
+import { dashboardRoutes } from './modules/dashboard/dashboard.controller';
+import { DashboardService } from './modules/dashboard/dashboard.service';
 import { healthRoutes } from './modules/health/health.controller';
 import {
   HealthService,
@@ -143,6 +145,7 @@ const domainLayer = Layer.mergeAll(
   CategoriesService.layer,
   ItemsService.layer,
   StorePricesService.layer,
+  DashboardService.layer,
   MembersService.layer,
   PinsService.layer,
   InvitationsService.layer,
@@ -190,6 +193,7 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
             items: yield* ItemsService,
             storePrices: yield* StorePricesService,
           }),
+          ...dashboardRoutes(yield* DashboardService),
           ...auditRoutes(yield* AuditLogService),
         ],
         access: {

@@ -88,6 +88,12 @@ describe('catálogo', () => {
     expect(can('cashier', 'catalog.store_price.manage')).toBe(false);
   });
 
+  it('los totales de ventas y compras son de dueño y administrador', () => {
+    expect(can('manager', 'reports.view')).toBe(true);
+    expect(can('cashier', 'reports.view')).toBe(false);
+    expect(can('stock', 'reports.view')).toBe(false);
+  });
+
   it('el costo lo ven dueño, administrador y bodega', () => {
     expect(can('stock', 'catalog.cost.view')).toBe(true);
     expect(can('cashier', 'catalog.cost.view')).toBe(false);

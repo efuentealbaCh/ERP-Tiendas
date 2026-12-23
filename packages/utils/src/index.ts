@@ -88,6 +88,7 @@ export {
   tokenInputSchema,
   updateBusinessRequestSchema,
   updateMemberRequestSchema,
+  tradeQuerySchema,
   updateStoreRequestSchema,
   uuidSchema,
 } from './schemas.js';

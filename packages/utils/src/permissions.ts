@@ -12,6 +12,7 @@ const LEADERS: readonly Role[] = ['owner', 'manager'];
  */
 const PERMISSIONS = {
   'dashboard.view': ALL,
+  'reports.view': LEADERS,
   'pos.sell': ['owner', 'manager', 'cashier'],
   'pos.discount.authorize': LEADERS,
   'inventory.view': ['owner', 'manager', 'stock'],

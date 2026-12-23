@@ -15,6 +15,9 @@ import {
   SERVICE_DURATION_MAX,
   SKU_MAX,
   TAX_RATES,
+  TRADE_DAYS,
+  type TradeDays,
+  type TradeQuery,
   type CatalogItemQuery,
   type CatalogLookupQuery,
   type CreateCategoryRequest,
@@ -416,6 +419,15 @@ export const auditQuerySchema: z.ZodType<AuditQuery> = z.strictObject({
   action: z.enum(AUDIT_ACTIONS, { error: INVALID_OPTION }).optional(),
   from: calendarDaySchema.optional(),
   to: calendarDaySchema.optional(),
+});
+
+// --- Dashboard ---
+
+export const tradeQuerySchema: z.ZodType<TradeQuery> = z.strictObject({
+  days: z.preprocess(
+    (value) => (typeof value === 'string' ? Number(value) : value),
+    z.literal([...TRADE_DAYS] as TradeDays[], { error: INVALID_OPTION }),
+  ),
 });
 
 // --- Catalog ---
