@@ -33,7 +33,7 @@ bun run dev        # web (:3100), api (:3000) y workers (salud en :3001/health)
 bun run infra:down # detiene los contenedores y conserva los datos
 ```
 
-Tras `dev:seed`, la web en desarrollo entra sola como dueño y un selector abajo a la derecha cambia de rol. Nada de esto va en el build de producción. Para ver el login, cierra sesión.
+Tras `dev:seed`, la web en desarrollo entra sola como dueño y un selector abajo a la derecha cambia de rol. Con `NODE_ENV=development` la api no limita los ingresos, para que cambiar de rol nunca termine en el login. Nada de esto va en el build de producción. Para ver el login, cierra sesión.
 
 El negocio de prueba trae dos locales, catálogo, proveedores, clientes con fiado, citas y unos seis meses de ventas y compras. Los datos salen de [dev-data.ts](apps/api/scripts/dev-data.ts), son iguales para todo el equipo y terminan en el momento en que corres `dev:seed`; vuelve a correrlo para traer la actividad hasta hoy. Solo reemplaza las filas que creó el propio seed y devuelve sus productos a los valores originales.
 

@@ -69,7 +69,7 @@ import { storeRoutes } from './modules/stores/stores.controller';
 import { StoresService } from './modules/stores/stores.service';
 
 export interface ServiceDependencies {
-  readonly env: Pick<ApiEnv, 'APP_URL' | 'BETTER_AUTH_SECRET'>;
+  readonly env: Pick<ApiEnv, 'NODE_ENV' | 'APP_URL' | 'BETTER_AUTH_SECRET'>;
   /** La cola de correos. */
   readonly emails: EmailSender;
   /** Las fotos en Garage. */
@@ -200,6 +200,8 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
           appOrigin: env.APP_URL,
           limiter: new RateLimiter(valkeyRateLimitStore(valkey), logger, {
             timeoutMs: rateLimitTimeoutMs,
+            // La web en desarrollo entra sola y cambia de rol sin parar.
+            unlimited: env.NODE_ENV === 'development' ? ['login'] : [],
           }),
           authenticate: async (request, response) => {
             const authenticated = await runDomain(

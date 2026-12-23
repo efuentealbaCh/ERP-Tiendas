@@ -110,6 +110,7 @@ export class BusinessApi {
         DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
         VALKEY_URL: valkey.url(),
         APP_URL,
+        NODE_ENV: 'test',
         BETTER_AUTH_SECRET: JWT_SECRET,
         ...media,
       },

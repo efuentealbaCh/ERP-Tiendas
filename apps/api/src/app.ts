@@ -52,6 +52,7 @@ export interface ApiOptions {
     | 'DATABASE_URL_PLATFORM'
     | 'VALKEY_URL'
     | 'APP_URL'
+    | 'NODE_ENV'
     | 'BETTER_AUTH_SECRET'
   > &
     MediaStorageEnv;

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { captureLogger } from '../../test/support/capture-logger';
-import { LIMITS, RateLimiter, type RateLimitStore } from './rate-limit';
+import {
+  LIMITS,
+  RateLimiter,
+  type LimitName,
+  type RateLimitStore,
+} from './rate-limit';
 
 /** Contador en memoria: la ventana solo avanza con `clock`. */
 function memoryStore(clock: { now: number }) {
@@ -23,13 +28,14 @@ function memoryStore(clock: { now: number }) {
   return store;
 }
 
-function setup(store?: RateLimitStore) {
+function setup(store?: RateLimitStore, unlimited?: readonly LimitName[]) {
   const clock = { now: 1_000_000 };
   const memory = memoryStore(clock);
   const log = captureLogger();
   const limiter = new RateLimiter(store ?? memory, log.logger, {
     timeoutMs: 50,
     now: () => clock.now,
+    unlimited,
   });
   return { clock, memory, log, limiter };
 }
@@ -149,6 +155,15 @@ describe('RateLimiter', () => {
     expect(memory.keys).toEqual([
       `throttle:login:POST /auth/login:email:${digest}`,
     ]);
+  });
+
+  it('skips only the limits turned off for development', async () => {
+    const { limiter, memory } = setup(undefined, ['login']);
+
+    await limiter.check({ ...attempt, limit: 'login' });
+    expect(memory.keys).toEqual([]);
+    await limiter.check({ ...attempt, limit: 'token' });
+    expect(memory.keys).toHaveLength(1);
   });
 
   it('ignores a kind of rule the limit does not have', async () => {
