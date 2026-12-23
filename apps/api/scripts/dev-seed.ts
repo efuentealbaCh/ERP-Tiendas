@@ -1,13 +1,30 @@
 /**
- * `bun run dev:seed`: un negocio de prueba con un local, los tres módulos, algo
- * de catálogo y una cuenta por rol. Se puede repetir: restaura las cuentas.
+ * `bun run dev:seed`: un negocio de prueba con dos locales, los tres módulos, una
+ * cuenta por rol y seis meses de actividad hasta ahora (`dev-data.ts`). Se puede
+ * repetir: restaura las cuentas y vuelve a armar la actividad relativa a hoy, sin
+ * tocar lo que alguien haya creado aparte.
  *
  * Escribe como superusuario (RLS no deja sembrar con los roles de la app) y solo
  * si el proyecto de Compose tiene Mailpit, que no existe en el VPS.
  */
-import { DEV_ACCOUNTS, DEV_PASSWORD, MODULE_KEYS } from '@app/types';
+import {
+  DEV_ACCOUNTS,
+  DEV_PASSWORD,
+  MODULE_KEYS,
+  UNIT_BASE_FACTOR,
+} from '@app/types';
 import { nameKey } from '@app/utils';
 import { PasswordHasher } from '../src/modules/auth/password';
+import {
+  buildDevData,
+  CUSTOMERS,
+  PRODUCTS,
+  SERVICES,
+  STORES,
+  SUPPLIERS,
+  supplierRut,
+  TIMEZONE,
+} from './dev-data';
 
 const COMPOSE = [
   'docker',
@@ -68,46 +85,239 @@ const accounts = DEV_ACCOUNTS.map((account, index) => {
     }`;
 });
 
-const CATALOG = {
-  Bebidas: [
-    { name: 'Agua mineral 1,6 L', price: 990 },
-    { name: 'Jugo de naranja 1 L', price: 1490 },
-  ],
-  Abarrotes: [
-    { name: 'Arroz grado 1, 1 kg', price: 1590 },
-    { name: 'Azúcar granulada 1 kg', price: 1390 },
-    { name: 'Café instantáneo 170 g', price: 4990 },
-  ],
-  Peluquería: [{ name: 'Corte de pelo', price: 9000, minutes: 45 }],
-};
+type Value = string | number | boolean | null;
+/** Filas para un `VALUES`. */
+const rows = (values: readonly (readonly Value[])[]) =>
+  values
+    .map(
+      (row) =>
+        `(${row
+          .map((value) =>
+            typeof value === 'string' ? quote(value) : String(value),
+          )
+          .join(', ')})`,
+    )
+    .join(',\n');
+/** La hora local de `dev-data.ts` como instante. */
+const instant = (column: string) =>
+  `(${column}::timestamp AT TIME ZONE ${quote(TIMEZONE)})`;
 
-const catalog = Object.entries(CATALOG).map(([category, items], c) => {
-  const categoryId = quote(id(4, c));
-  return `
-    INSERT INTO categories (id, business_id, name, name_key)
-    VALUES (${categoryId}, ${business}, ${quote(category)}, ${quote(nameKey(category))})
-    ON CONFLICT DO NOTHING;
-    ${items
-      .map((item) => {
-        const service = 'minutes' in item;
-        return `
-    INSERT INTO catalog_items (business_id, kind, category_id, name, name_key, price,
-      unit, min_stock, tracks_expiry, duration_minutes, buffer_before_minutes,
-      buffer_after_minutes, requires_deposit)
-    VALUES (${business}, ${quote(service ? 'service' : 'product')}, ${categoryId},
-      ${quote(item.name)}, ${quote(nameKey(item.name))}, ${item.price},
-      ${service ? `NULL, NULL, NULL, ${item.minutes}, 0, 0, false` : "'unit', 0, false, NULL, NULL, NULL, NULL"})
-    ON CONFLICT DO NOTHING;`;
-      })
-      .join('')}`;
-});
+const categories = [
+  ...new Set([...PRODUCTS, ...SERVICES].map((item) => item.category)),
+];
+// Los ítems pueden existir con otro id: se buscan por nombre en `seed_items`.
+const catalog = `
+  INSERT INTO categories (business_id, name, name_key)
+  SELECT ${business}, * FROM (VALUES ${rows(categories.map((name) => [name, nameKey(name)]))}) v
+  ON CONFLICT DO NOTHING;
+
+  CREATE TEMP TABLE seed_catalog ON COMMIT DROP AS
+  SELECT * FROM (VALUES ${rows([
+    ...PRODUCTS.map((item, index) => [
+      index,
+      'product',
+      nameKey(item.category),
+      item.name,
+      nameKey(item.name),
+      item.price,
+      item.unit,
+      item.minStock * UNIT_BASE_FACTOR[item.unit],
+      item.cost,
+      item.shelfDays !== undefined,
+      null,
+    ]),
+    ...SERVICES.map((item, index) => [
+      PRODUCTS.length + index,
+      'service',
+      nameKey(item.category),
+      item.name,
+      nameKey(item.name),
+      item.price,
+      null,
+      null,
+      null,
+      null,
+      item.minutes,
+    ]),
+  ])}) v (n, kind, category_key, name, name_key, price, unit, min_stock, cost, tracks_expiry, minutes);
+
+  INSERT INTO catalog_items (business_id, kind, category_id, name, name_key, price, unit,
+    min_stock, cost, tracks_expiry, duration_minutes, buffer_before_minutes,
+    buffer_after_minutes, requires_deposit)
+  SELECT ${business}, s.kind, c.id, s.name, s.name_key, s.price, s.unit, s.min_stock, s.cost,
+    s.tracks_expiry, s.minutes, v.buffer, v.buffer, CASE s.kind WHEN 'service' THEN false END
+  FROM seed_catalog s
+  JOIN categories c ON c.business_id = ${business} AND c.name_key = s.category_key
+  CROSS JOIN LATERAL (SELECT CASE s.kind WHEN 'service' THEN 0 END AS buffer) v
+  ON CONFLICT ON CONSTRAINT catalog_items_name_key DO UPDATE
+  SET price = EXCLUDED.price, unit = EXCLUDED.unit, min_stock = EXCLUDED.min_stock,
+    cost = EXCLUDED.cost, tracks_expiry = EXCLUDED.tracks_expiry, active = true;
+
+  CREATE TEMP TABLE seed_items ON COMMIT DROP AS
+  SELECT s.n, i.* FROM seed_catalog s
+  JOIN categories c ON c.business_id = ${business} AND c.name_key = s.category_key
+  JOIN catalog_items i ON i.business_id = c.business_id AND i.category_id = c.id
+    AND i.kind = s.kind AND i.name_key = s.name_key;`;
+
+const GROUPS = {
+  sale: 5,
+  receipt: 6,
+  customer: 7,
+  supplier: 8,
+  movement: 9,
+  appointment: 10,
+} as const;
+const data = buildDevData(new Date());
+const storeId = (index: number) => id(2, index + 1);
+/** Lo que creó este comando: ningún `uuidv7()` real es tan bajo. */
+const seeded = (column: string) =>
+  `business_id = ${business} AND ${column} <= '00000000-0000-7000-8000-ffffffffffff'`;
+
+const activity = `
+  DELETE FROM sale_lines WHERE ${seeded('sale_id')};
+  DELETE FROM sales WHERE ${seeded('id')};
+  DELETE FROM stock_receipt_lines WHERE ${seeded('receipt_id')};
+  DELETE FROM stock_receipts WHERE ${seeded('id')};
+  DELETE FROM customer_account_movements WHERE ${seeded('id')};
+  DELETE FROM appointments WHERE ${seeded('id')};
+
+  INSERT INTO customers (id, business_id, name, phone, credit_limit)
+  SELECT v.id::uuid, ${business}, v.name, v.phone, v.credit_limit
+  FROM (VALUES ${rows(
+    CUSTOMERS.map(({ name, phone, creditLimit }, index) => [
+      id(GROUPS.customer, index),
+      name,
+      phone,
+      creditLimit,
+    ]),
+  )}) v (id, name, phone, credit_limit)
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO suppliers (id, business_id, name, name_key, rut)
+  SELECT v.id::uuid, ${business}, v.name, v.name_key, v.rut
+  FROM (VALUES ${rows(
+    SUPPLIERS.map((supplier, index) => [
+      id(GROUPS.supplier, index),
+      supplier.name,
+      nameKey(supplier.name),
+      supplierRut(supplier),
+    ]),
+  )}) v (id, name, name_key, rut)
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO sales (id, business_id, store_id, customer_id, sold_at, status, net, tax, total)
+  SELECT v.id::uuid, ${business}, v.store::uuid, v.customer::uuid, ${instant('v.at')},
+    v.status, v.net, v.tax, v.total
+  FROM (VALUES ${rows(
+    data.sales.map((sale, index) => [
+      id(GROUPS.sale, index),
+      storeId(sale.store),
+      sale.customer === null ? null : id(GROUPS.customer, sale.customer),
+      sale.at,
+      sale.voided ? 'voided' : 'completed',
+      sale.net,
+      sale.tax,
+      sale.total,
+    ]),
+  )}) v (id, store, customer, at, status, net, tax, total);
+
+  INSERT INTO sale_lines (business_id, sale_id, item_id, name, unit, quantity, unit_price,
+    tax_rate, cost, total)
+  SELECT ${business}, v.sale::uuid, i.id, i.name, i.unit, v.quantity, i.price, i.tax_rate,
+    i.cost, v.total
+  FROM (VALUES ${rows(
+    data.sales.flatMap((sale, index) =>
+      sale.lines.map((line) => [
+        id(GROUPS.sale, index),
+        line.item,
+        line.quantity,
+        line.total,
+      ]),
+    ),
+  )}) v (sale, n, quantity, total)
+  JOIN seed_items i USING (n);
+
+  INSERT INTO stock_receipts (id, business_id, store_id, supplier_id, document_number,
+    confirmed_at, net, tax, total)
+  SELECT v.id::uuid, ${business}, v.store::uuid, v.supplier::uuid, v.document,
+    ${instant('v.at')}, v.net, v.tax, v.total
+  FROM (VALUES ${rows(
+    data.receipts.map((receipt, index) => [
+      id(GROUPS.receipt, index),
+      storeId(receipt.store),
+      id(GROUPS.supplier, receipt.supplier),
+      receipt.document,
+      receipt.at,
+      receipt.net,
+      receipt.tax,
+      receipt.total,
+    ]),
+  )}) v (id, store, supplier, document, at, net, tax, total);
+
+  INSERT INTO stock_receipt_lines (business_id, receipt_id, item_id, quantity, unit_cost, expires_on)
+  SELECT ${business}, v.receipt::uuid, i.id, v.quantity, i.cost, v.expires_on::date
+  FROM (VALUES ${rows(
+    data.receipts.flatMap((receipt, index) =>
+      receipt.lines.map((line) => [
+        id(GROUPS.receipt, index),
+        line.item,
+        line.quantity,
+        line.expiresOn,
+      ]),
+    ),
+  )}) v (receipt, n, quantity, expires_on)
+  JOIN seed_items i USING (n);
+
+  INSERT INTO stock_levels (business_id, store_id, item_id, quantity)
+  SELECT ${business}, v.store::uuid, i.id, v.quantity
+  FROM (VALUES ${rows(
+    data.stock.flatMap((levels, store) =>
+      levels.map((quantity, item) => [storeId(store), item, quantity]),
+    ),
+  )}) v (store, n, quantity)
+  JOIN seed_items i USING (n)
+  ON CONFLICT (business_id, store_id, item_id)
+  DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now();
+
+  INSERT INTO customer_account_movements (id, business_id, customer_id, kind, amount, at)
+  SELECT v.id::uuid, ${business}, v.customer::uuid, v.kind, v.amount, ${instant('v.at')}
+  FROM (VALUES ${rows(
+    data.movements.map((movement, index) => [
+      id(GROUPS.movement, index),
+      id(GROUPS.customer, movement.customer),
+      movement.kind,
+      movement.amount,
+      movement.at,
+    ]),
+  )}) v (id, customer, kind, amount, at);
+
+  INSERT INTO appointments (id, business_id, store_id, item_id, customer_id, starts_at, ends_at, status)
+  SELECT v.id::uuid, ${business}, ${store}, i.id, v.customer::uuid, ${instant('v.at')},
+    ${instant('v.at')} + make_interval(mins => i.duration_minutes), v.status
+  FROM (VALUES ${rows(
+    data.appointments.map((appointment, index) => [
+      id(GROUPS.appointment, index),
+      appointment.item,
+      id(GROUPS.customer, appointment.customer),
+      appointment.at,
+      appointment.status,
+    ]),
+  )}) v (id, n, customer, at, status)
+  JOIN seed_items i USING (n);`;
 
 const sql = `
   BEGIN;
   INSERT INTO businesses (id, name) VALUES (${business}, 'Negocio de prueba')
   ON CONFLICT (id) DO UPDATE SET status = 'active';
   INSERT INTO stores (id, business_id, name, name_key)
-  VALUES (${store}, ${business}, 'Casa matriz', ${quote(nameKey('Casa matriz'))})
+  VALUES ${rows(
+    STORES.map(({ name }, index) => [
+      storeId(index),
+      id(1, 1),
+      name,
+      nameKey(name),
+    ]),
+  )}
   ON CONFLICT DO NOTHING;
   ${MODULE_KEYS.map(
     (module) => `INSERT INTO business_modules (business_id, module, enabled)
@@ -115,7 +325,8 @@ const sql = `
   ON CONFLICT (business_id, module) DO UPDATE SET enabled = true;`,
   ).join('\n')}
   ${accounts.join('')}
-  ${catalog.join('')}
+  ${catalog}
+  ${activity}
   COMMIT;
 `;
 
@@ -131,5 +342,5 @@ await compose(
   sql,
 );
 process.stdout.write(
-  `Listo: ${DEV_ACCOUNTS.length} cuentas de desarrollo y el negocio de prueba.\n`,
+  `Listo: ${DEV_ACCOUNTS.length} cuentas de desarrollo y el negocio de prueba, con ${data.sales.length} ventas y ${data.receipts.length} compras hasta ahora.\n`,
 );
