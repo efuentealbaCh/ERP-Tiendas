@@ -145,6 +145,18 @@ describe('DashboardRepository', () => {
     ]);
   });
 
+  it('compares each day with the same weekday, today up to this time', async () => {
+    const at = { ...moment(), now: new Date('2026-06-11T16:00:00Z') };
+    const buckets = await repository.buckets(api.unguardedTx(), at, 7, 1);
+
+    // El 10 se compara con el 3 completo; el 11, con el 4 hasta las 12:00.
+    expect(buckets.slice(-2).map((day) => day.previousSales)).toEqual([
+      5007, 30,
+    ]);
+    const today = await repository.buckets(api.unguardedTx(), moment(), 7, 1);
+    expect(today.at(-1)!.previousSales).toBe(7);
+  });
+
   it('groups by weeks that end today', async () => {
     const buckets = await repository.buckets(
       api.unguardedTx(),
@@ -155,8 +167,25 @@ describe('DashboardRepository', () => {
 
     expect(buckets).toHaveLength(13);
     expect(buckets.slice(-2)).toEqual([
-      { from: '2026-05-28', to: '2026-06-03', sales: 5007, purchases: 400 },
-      { from: '2026-06-04', to: '2026-06-10', sales: 1230, purchases: 600 },
+      {
+        from: '2026-05-28',
+        to: '2026-06-03',
+        sales: 5007,
+        salesCount: 2,
+        previousSales: 0,
+        purchases: 400,
+        purchasesCount: 1,
+      },
+      {
+        from: '2026-06-04',
+        to: '2026-06-10',
+        sales: 1230,
+        salesCount: 3,
+        // Sin la venta del día 3 posterior a esta hora.
+        previousSales: 7,
+        purchases: 600,
+        purchasesCount: 1,
+      },
     ]);
   });
 
@@ -251,6 +280,18 @@ describe('GET …/dashboard/trade', () => {
 
     expect((await owner.get(path('/trade?days=8'))).status).toBe(400);
     expect((await owner.get(path('/trade'))).status).toBe(400);
+    expect((await owner.get(path('/trade?days=7&by=month'))).status).toBe(400);
+  });
+
+  it('groups by day or by week, whatever the period', async () => {
+    const owner = await api.signIn(business.owner);
+    const count = async (query: string) =>
+      (await owner.get(path(`/trade?${query}`))).body.buckets.length;
+
+    expect(await count('days=91')).toBe(13);
+    expect(await count('days=91&by=day')).toBe(91);
+    expect(await count('days=28')).toBe(28);
+    expect(await count('days=28&by=week')).toBe(4);
   });
 
   it('sends nothing of a module that is off', async () => {
@@ -262,7 +303,11 @@ describe('GET …/dashboard/trade', () => {
     const { body } = await owner.get(path('/trade?days=7'));
     expect(body.purchases).toBeNull();
     expect(body.sales).toMatchObject({ total: 900, count: 1 });
-    expect(body.buckets.at(-1)).toMatchObject({ sales: 900, purchases: 0 });
+    expect(body.buckets.at(-1)).toMatchObject({
+      sales: 900,
+      purchases: 0,
+      purchasesCount: 0,
+    });
 
     await setModules('inventory');
     const { body: stockOnly } = await owner.get(path('/trade?days=7'));
@@ -273,6 +318,8 @@ describe('GET …/dashboard/trade', () => {
     });
     expect(stockOnly.buckets.at(-1)).toMatchObject({
       sales: 0,
+      salesCount: 0,
+      previousSales: 0,
       purchases: 700,
     });
   });

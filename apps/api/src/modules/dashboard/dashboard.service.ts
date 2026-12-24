@@ -2,7 +2,7 @@
  * El inicio de un local. Solo en rutas con `:storeId` y `store: true`: la
  * política ya comprobó que la persona llegue al local.
  */
-import type { DashboardDto, TradeDays, TradeDto } from '@app/types';
+import type { DashboardDto, TradeDto, TradeQuery } from '@app/types';
 import { can } from '@app/utils';
 import { Context, Effect, Layer } from 'effect';
 import type { BusinessContext } from '../../http/routes';
@@ -12,8 +12,9 @@ import type { ServiceError } from '../../infra/effect';
 import { BusinessModuleRepository } from '../businesses/business-module.repository';
 import { DashboardRepository } from './dashboard.repository';
 
-/** Con 91 días, uno por barra no se distingue: van por semana. */
-const bucketSize = (days: TradeDays) => (days === 91 ? 7 : 1);
+/** En días. Con 91, uno por barra no se distingue: van por semana. */
+const bucketSize = ({ days, by = days === 91 ? 'week' : 'day' }: TradeQuery) =>
+  by === 'week' ? 7 : 1;
 
 export class DashboardService extends Context.Service<DashboardService>()(
   '@app/api/DashboardService',
@@ -57,9 +58,10 @@ export class DashboardService extends Context.Service<DashboardService>()(
 
       const trade = Effect.fn('DashboardService.trade')(function* (
         actor: BusinessContext,
-        days: TradeDays,
+        query: TradeQuery,
       ): Effect.fn.Return<TradeDto, ServiceError> {
         const { businessId } = actor;
+        const { days } = query;
         const at = { businessId, storeId: actor.storeId!, now: new Date() };
         return yield* db.runEffect(businessId, (tx) =>
           dbEffect(async (): Promise<TradeDto> => {
@@ -67,26 +69,22 @@ export class DashboardService extends Context.Service<DashboardService>()(
               tx,
               businessId,
             );
-            const purchases = inventory
-              ? await dashboard.purchaseTotals(tx, at, days)
-              : null;
             const buckets = await dashboard.buckets(
               tx,
               at,
               days,
-              bucketSize(days),
+              bucketSize(query),
             );
             return {
               sales: pos ? await dashboard.salesTotals(tx, at, days) : null,
-              purchases: purchases && {
-                total: purchases.total,
-                previousTotal: purchases.previousTotal,
-              },
+              purchases: inventory
+                ? await dashboard.purchaseTotals(tx, at, days)
+                : null,
               // Lo de un módulo apagado no viaja, tampoco por tramo.
               buckets: buckets.map((bucket) => ({
                 ...bucket,
-                sales: pos ? bucket.sales : 0,
-                purchases: inventory ? bucket.purchases : 0,
+                ...(!pos && { sales: 0, salesCount: 0, previousSales: 0 }),
+                ...(!inventory && { purchases: 0, purchasesCount: 0 }),
               })),
               topItems: pos ? await dashboard.topItems(tx, at, days) : [],
             };

@@ -26,12 +26,12 @@ export function dashboardRoutes(
       policy: { business: { action: 'reports.view', store: true } },
       handler: (request, response, context) =>
         Effect.gen(function* () {
-          const { days } = yield* parseBodyEffect(tradeQuerySchema, {
+          const query = yield* parseBodyEffect(tradeQuerySchema, {
             ...request.query,
           });
           response
             .status(200)
-            .json(yield* dashboard.trade(businessOf(context), days));
+            .json(yield* dashboard.trade(businessOf(context), query));
         }),
     },
   ];

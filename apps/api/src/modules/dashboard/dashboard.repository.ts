@@ -18,6 +18,7 @@ export interface StoreMoment {
  * `$1` negocio, `$2` local, `$3` ahora, `$4` días. El período termina ahora y
  * empieza a la medianoche del local; el anterior mide lo mismo y termina a esta
  * misma hora, para no comparar un día a medias con uno completo.
+ * `week_before` es el mismo período corrido 7 días, para comparar cada tramo.
  */
 const PERIOD = `
   zone AS (
@@ -28,7 +29,9 @@ const PERIOD = `
     SELECT timezone, local_now::date AS today,
       ((local_now::date - ($4::int - 1))::timestamp AT TIME ZONE timezone) AS starts,
       ((local_now::date - ($4::int * 2 - 1))::timestamp AT TIME ZONE timezone) AS previous_starts,
-      ((local_now - make_interval(days => $4::int)) AT TIME ZONE timezone) AS previous_ends
+      ((local_now - make_interval(days => $4::int)) AT TIME ZONE timezone) AS previous_ends,
+      ((local_now::date - ($4::int + 6))::timestamp AT TIME ZONE timezone) AS week_before_starts,
+      ((local_now - make_interval(days => 7)) AT TIME ZONE timezone) AS week_before_ends
     FROM zone
   )`;
 
@@ -86,30 +89,37 @@ export class DashboardRepository {
     days: TradeDays,
     size: number,
   ): Promise<TradeBucket[]> {
-    const { rows } = await tx.query<{
-      from: string;
-      to: string;
-      sales: string;
-      purchases: string;
-    }>(
+    const { rows } = await tx.query<
+      Pick<TradeBucket, 'from' | 'to'> &
+        Record<Exclude<keyof TradeBucket, 'from' | 'to'>, string>
+    >(
       `WITH ${PERIOD},
        amounts AS (
-         SELECT ((p.today - (d.sold_at AT TIME ZONE p.timezone)::date) / $5::int) AS age,
-                d.total AS sales, 0 AS purchases
+         SELECT (p.today - (d.sold_at AT TIME ZONE p.timezone)::date) / $5::int AS age,
+                'sale' AS kind, d.total
          FROM period p
          JOIN sales d ON d.business_id = $1 AND d.store_id = $2 AND ${COMPLETED}
            AND d.sold_at >= p.starts AND d.sold_at <= $3
          UNION ALL
-         SELECT ((p.today - (d.confirmed_at AT TIME ZONE p.timezone)::date) / $5::int),
-                0, d.total
+         SELECT (p.today - 7 - (d.sold_at AT TIME ZONE p.timezone)::date) / $5::int,
+                'previous_sale', d.total
+         FROM period p
+         JOIN sales d ON d.business_id = $1 AND d.store_id = $2 AND ${COMPLETED}
+           AND d.sold_at >= p.week_before_starts AND d.sold_at <= p.week_before_ends
+         UNION ALL
+         SELECT (p.today - (d.confirmed_at AT TIME ZONE p.timezone)::date) / $5::int,
+                'purchase', d.total
          FROM period p
          JOIN stock_receipts d ON d.business_id = $1 AND d.store_id = $2
            AND d.confirmed_at >= p.starts AND d.confirmed_at <= $3
        )
        SELECT (p.today - (age * $5::int + $5::int - 1))::text AS "from",
               (p.today - age * $5::int)::text AS "to",
-              coalesce(sum(a.sales), 0) AS sales,
-              coalesce(sum(a.purchases), 0) AS purchases
+              coalesce(sum(a.total) FILTER (WHERE a.kind = 'sale'), 0) AS "sales",
+              count(*) FILTER (WHERE a.kind = 'sale') AS "salesCount",
+              coalesce(sum(a.total) FILTER (WHERE a.kind = 'previous_sale'), 0) AS "previousSales",
+              coalesce(sum(a.total) FILTER (WHERE a.kind = 'purchase'), 0) AS "purchases",
+              count(*) FILTER (WHERE a.kind = 'purchase') AS "purchasesCount"
        FROM period p
        CROSS JOIN generate_series(0, $4::int / $5::int - 1) AS age
        LEFT JOIN amounts a USING (age)
@@ -121,7 +131,10 @@ export class DashboardRepository {
       from: row.from,
       to: row.to,
       sales: Number(row.sales),
+      salesCount: Number(row.salesCount),
+      previousSales: Number(row.previousSales),
       purchases: Number(row.purchases),
+      purchasesCount: Number(row.purchasesCount),
     }));
   }
 

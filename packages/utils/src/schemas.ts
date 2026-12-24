@@ -19,6 +19,7 @@ import {
   STOCK_STATUSES,
   TAX_RATES,
   TRADE_DAYS,
+  TRADE_GROUPS,
   type TradeDays,
   type TradeQuery,
   type AppointmentsQuery,
@@ -435,6 +436,7 @@ export const tradeQuerySchema: z.ZodType<TradeQuery> = z.strictObject({
     (value) => (typeof value === 'string' ? Number(value) : value),
     z.literal([...TRADE_DAYS] as TradeDays[], { error: INVALID_OPTION }),
   ),
+  by: z.enum(TRADE_GROUPS, { error: INVALID_OPTION }).optional(),
 });
 
 // --- Catalog ---
