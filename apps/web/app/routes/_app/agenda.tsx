@@ -396,9 +396,14 @@ function DayList({
                     {appointment.service.name}
                   </span>
                 </span>
-                <StatusBadge tone={STATUS[appointment.status].tone}>
-                  {STATUS[appointment.status].label}
-                </StatusBadge>
+                {appointment.status === 'confirmed' ? (
+                  // Lo habitual no lleva insignia: se marca lo que pide atención.
+                  <span className="sr-only">Confirmada</span>
+                ) : (
+                  <StatusBadge tone={STATUS[appointment.status].tone}>
+                    {STATUS[appointment.status].label}
+                  </StatusBadge>
+                )}
               </button>
             </li>
           ))}
