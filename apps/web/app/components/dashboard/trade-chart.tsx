@@ -14,7 +14,8 @@ import {
 const HEIGHT = 240;
 const TOP = 8;
 const BASELINE = HEIGHT - 26;
-const LEFT = 60;
+/** Cabe el monto más largo del eje: «$12,5 mil». */
+const LEFT = 72;
 const RIGHT = 14;
 const LABEL_SPACE = 56;
 const TOOLTIP_WIDTH = 164;

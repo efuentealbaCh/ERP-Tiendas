@@ -156,12 +156,12 @@ function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
   return (
     <div
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)] items-start gap-x-14 gap-y-10',
-        topItems.length > 0 && 'xl:grid-cols-[minmax(0,1fr)_19rem]',
+        'grid grid-cols-[minmax(0,1fr)] items-start gap-x-12 gap-y-10',
+        topItems.length > 0 && 'xl:grid-cols-[minmax(0,1fr)_18rem]',
       )}
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div className="flex flex-wrap gap-x-12 gap-y-5">
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
           {sales && (
             <SeriesTotal
               series="sales"
@@ -251,7 +251,7 @@ export function TradePanel({ path, title }: { path: string; title: string }) {
             aria-label="Cargando ventas y compras"
             className="grid gap-6"
           >
-            <Skeleton className="h-16 w-72" />
+            <Skeleton className="h-27 w-full" />
             <Skeleton className="h-60 w-full" />
           </div>
         )
