@@ -188,6 +188,7 @@ const GROUPS = {
   movement: 9,
   appointment: 10,
   audit: 11,
+  auditItem: 12,
 } as const;
 const data = buildDevData(new Date());
 const storeId = (index: number) => id(2, index + 1);
@@ -423,6 +424,52 @@ const AUDIT: readonly AuditSeed[] = [
     inStore: true,
   },
 ];
+/**
+ * Meses de cambios del catálogo, para ver el registro con volumen: reajustes de
+ * muchos precios seguidos y, entre ellos, cambios sueltos de cualquier ítem.
+ */
+const ITEM_CHANGES = Array.from({ length: 90 }, (_, day) => {
+  const adjustment = day % 8 === 5;
+  return Array.from({ length: adjustment ? 24 : 1 + (day % 5) }, (_, index) => {
+    const item = (day * 7 + index * (adjustment ? 1 : 11)) % PRODUCTS.length;
+    const { price } = PRODUCTS[item]!;
+    const kinds: { action: string; before?: object; after: object }[] = [
+      {
+        action: 'catalog_item.price_changed',
+        before: { price: Math.round(price * 0.095) * 10 },
+        after: { price },
+      },
+      { action: 'store_price.set', after: { price: price + 100 } },
+      {
+        action: 'catalog_item.updated',
+        before: { minStock: 4 },
+        after: { minStock: 6 + index },
+      },
+      {
+        action: 'catalog_item.photo_changed',
+        before: { hasPhoto: false },
+        after: { hasPhoto: true },
+      },
+      {
+        action: 'catalog_item.deactivated',
+        before: { active: true },
+        after: { active: false },
+      },
+      {
+        action: 'catalog_item.reactivated',
+        before: { active: false },
+        after: { active: true },
+      },
+    ];
+    return {
+      item,
+      // Los reajustes van seguidos; el resto, repartido en la jornada.
+      minutes: day * 1440 + (adjustment ? index : index * 95),
+      by: day % 3 === 0 ? 'owner' : 'manager',
+      ...kinds[adjustment ? 0 : (day + index) % kinds.length]!,
+    };
+  });
+}).flat();
 // El registro no admite cambios: las entradas quedan con la fecha del primer uso.
 const audit = `
   INSERT INTO audit_log (id, business_id, store_id, at, actor_kind, actor_user_id,
@@ -447,6 +494,30 @@ const audit = `
     }),
   )}) v (id, store, days, minutes, name, email, action, entity, before, after)
   JOIN users u ON u.email = v.email
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO audit_log (id, business_id, store_id, at, actor_kind, actor_user_id,
+    actor_name, action, entity, entity_id, before, after)
+  SELECT v.id::uuid, ${business}, v.store::uuid, now() - make_interval(mins => v.minutes),
+    'member', u.id, v.name, v.action, split_part(v.action, '.', 1), i.id, v.before::jsonb, v.after::jsonb
+  FROM (VALUES ${rows(
+    ITEM_CHANGES.map((change, index) => {
+      const user = userOf(change.by);
+      return [
+        id(GROUPS.auditItem, index),
+        change.action === 'store_price.set' ? storeId(0) : null,
+        change.minutes + 20,
+        user.name,
+        user.email,
+        change.action,
+        change.item,
+        change.before ? JSON.stringify(change.before) : null,
+        JSON.stringify(change.after),
+      ];
+    }),
+  )}) v (id, store, minutes, name, email, action, n, before, after)
+  JOIN users u ON u.email = v.email
+  JOIN seed_items i USING (n)
   ON CONFLICT (id) DO NOTHING;`;
 
 const sql = `
