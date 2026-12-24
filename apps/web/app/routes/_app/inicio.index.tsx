@@ -1,4 +1,4 @@
-import type { DashboardDto, IsoDate } from '@app/types';
+import type { DashboardDto, IsoDate, TradeDays } from '@app/types';
 import { can, formatClp } from '@app/utils';
 import { createFileRoute } from '@tanstack/react-router';
 import { LayoutDashboard } from 'lucide-react';
@@ -15,9 +15,20 @@ import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
 import { formatLongDay, formatLongWeekday, todayIn } from '@/lib/dates';
 import { accessTo, sectionOf, type NavItem } from '@/lib/navigation';
-import { formatCount } from '@/lib/trade';
+import {
+  DEFAULT_TRADE_DAYS,
+  describeCount,
+  formatCount,
+  parseTradeDays,
+  tradeTitle,
+} from '@/lib/trade';
 
-export const Route = createFileRoute('/_app/inicio')({ component: Dashboard });
+export const Route = createFileRoute('/_app/inicio/')({
+  validateSearch: (search: Record<string, unknown>): { dias?: TradeDays } => ({
+    dias: parseTradeDays(search.dias),
+  }),
+  component: Dashboard,
+});
 
 /** Las cifras de hoy que la api entrega para el rol y los módulos. */
 function TodayFigures({
@@ -29,7 +40,7 @@ function TodayFigures({
   today: IsoDate;
   alone: boolean;
 }) {
-  const { membership, enabledModules } = useBusiness();
+  const { membership, enabledModules, stores } = useBusiness();
   const figures = useResource(path, () => api.request<DashboardDto>(path), {
     cache: true,
   });
@@ -44,16 +55,7 @@ function TodayFigures({
   return (
     <ResourceView
       resource={figures}
-      loading={
-        <StatsSkeleton
-          label="Cargando las cifras"
-          count={4}
-          hint
-          change={
-            enabledModules.includes('pos') && can(membership.roles, 'pos.sell')
-          }
-        />
-      }
+      loading={<StatsSkeleton label="Cargando las cifras" count={4} hint />}
     >
       {(data) => {
         const { salesToday, lowStock, appointmentsToday, creditOwed } = data;
@@ -70,20 +72,23 @@ function TodayFigures({
           <Stats label="Indicadores">
             {salesToday && (
               <Stat
-                label="Ventas de hoy"
+                label={
+                  salesToday.count > 0
+                    ? `${describeCount(salesToday.count, 'sales')} hoy`
+                    : 'Ventas de hoy'
+                }
                 value={formatClp(salesToday.total)}
+                badge={
+                  <Change
+                    total={salesToday.total}
+                    previous={salesToday.previousTotal}
+                    good="up"
+                  />
+                }
+                // «Iban»: es lo vendido hasta esta misma hora.
                 hint={
-                  <>
-                    <span>
-                      {`${formatCount(salesToday.count)} ${salesToday.count === 1 ? 'venta' : 'ventas'}`}
-                    </span>
-                    {salesToday.previousTotal > 0 && (
-                      <Change
-                        amount={salesToday}
-                        previous={`el ${formatLongWeekday(today)} pasado a esta hora`}
-                      />
-                    )}
-                  </>
+                  salesToday.previousTotal > 0 &&
+                  `El ${formatLongWeekday(today)} pasado iban ${formatClp(salesToday.previousTotal)}`
                 }
                 to={link('/caja')}
                 search={{ ver: 'ventas' }}
@@ -98,10 +103,9 @@ function TodayFigures({
             )}
             {lowStock !== null && (
               <Stat
-                label="Con poco stock"
+                label="Productos con poco stock"
                 value={formatCount(lowStock)}
                 tone={lowStock > 0 ? 'warning' : undefined}
-                hint={lowStock === 1 ? 'producto' : 'productos'}
                 to={link('/inventario')}
                 search={{ estado: 'bajo' }}
               />
@@ -110,7 +114,11 @@ function TodayFigures({
               <Stat
                 label="Fiado por cobrar"
                 value={formatClp(creditOwed)}
-                hint="de todos los locales"
+                hint={
+                  // La deuda es del negocio: se aclara si hay más de un local.
+                  (stores.length > 1 || membership.storeIds.length > 0) &&
+                  'Todos los locales'
+                }
                 to={link('/clientes')}
                 search={{ fiado: 'deben' }}
               />
@@ -123,6 +131,8 @@ function TodayFigures({
 }
 
 function Dashboard() {
+  const { dias } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { membership, enabledModules, store } = useBusiness();
   if (!store) {
     return (
@@ -143,11 +153,8 @@ function Dashboard() {
   );
   const path = `${storePath}/dashboard`;
   const today = todayIn(store.timezone);
-  const titles = [
-    enabledModules.includes('pos') && 'Ventas',
-    enabledModules.includes('inventory') && 'Compras',
-  ].filter((title) => title !== false);
-  const showTrade = can(membership.roles, 'reports.view') && titles.length > 0;
+  const title = tradeTitle(enabledModules);
+  const showTrade = can(membership.roles, 'reports.view') && title !== null;
 
   return (
     <>
@@ -157,7 +164,15 @@ function Dashboard() {
         <TradePanel
           key={store.id}
           path={path}
-          title={titles.length === 2 ? 'Ventas y compras' : titles[0]!}
+          title={title}
+          days={dias ?? DEFAULT_TRADE_DAYS}
+          onDays={(days) =>
+            void navigate({
+              search: { dias: parseTradeDays(days) },
+              replace: true,
+              resetScroll: false,
+            })
+          }
         />
       )}
       <TodayLists

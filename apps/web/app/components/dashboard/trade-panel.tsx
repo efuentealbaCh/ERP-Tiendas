@@ -1,32 +1,20 @@
-import {
-  TRADE_DAYS,
-  type TradeDays,
-  type TradeDto,
-  type TradeTotal,
-} from '@app/types';
+import type { TradeDays, TradeDto, TradeTotal } from '@app/types';
 import { formatClp } from '@app/utils';
-import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { Table2 } from 'lucide-react';
 import { ErrorState } from '@/components/shared/feedback';
 import { Segmented } from '@/components/shared/filters';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useTrade } from '@/hooks/use-trade';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { useResource } from '@/hooks/use-resource';
-import { api } from '@/lib/api';
-import {
+  averageOf,
+  describeCount,
   describeSold,
-  formatBucket,
-  formatCount,
+  parseTradeDays,
   PREVIOUS_LABELS,
   SERIES,
-  TRADE_PERIOD_LABELS,
+  TRADE_PERIODS,
   type SeriesKey,
 } from '@/lib/trade';
 import { cn } from '@/lib/utils';
@@ -36,15 +24,12 @@ import { TradeChart } from './trade-chart';
 /** Total de una serie. Con su color, también es la leyenda del gráfico. */
 function SeriesTotal({
   series,
-  amount,
-  days,
-  detail,
+  amount: { total, previousTotal, count },
 }: {
   series: SeriesKey;
-  amount: TradeTotal;
-  days: TradeDays;
-  detail?: string;
+  amount: TradeTotal & { count: number };
 }) {
+  const average = averageOf(total, count);
   return (
     <div className="grid content-start gap-1">
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -53,56 +38,22 @@ function SeriesTotal({
         </svg>
         {SERIES[series].label}
       </span>
-      <span className="text-3xl font-semibold tracking-tight tabular-nums">
-        {formatClp(amount.total)}
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-3xl font-semibold tracking-tight tabular-nums">
+          {formatClp(total)}
+        </span>
+        <Change
+          total={total}
+          previous={previousTotal}
+          good={series === 'sales' ? 'up' : undefined}
+        />
       </span>
-      <span className="text-sm text-muted-foreground">
-        <Change amount={amount} previous={PREVIOUS_LABELS[days]} />
-      </span>
-      {detail && (
-        <span className="text-sm text-muted-foreground">{detail}</span>
+      {average !== null && (
+        <span className="text-sm text-muted-foreground tabular-nums">
+          {describeCount(count, series)}, {formatClp(average)} en promedio
+        </span>
       )}
     </div>
-  );
-}
-
-function TradeTable({
-  buckets,
-  series,
-}: {
-  buckets: TradeDto['buckets'];
-  series: readonly SeriesKey[];
-}) {
-  return (
-    <details>
-      <summary className="w-fit cursor-pointer focus-ring rounded-sm text-sm text-muted-foreground hover:text-foreground">
-        Ver en tabla
-      </summary>
-      <Table className="mt-3">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Fecha</TableHead>
-            {series.map((key) => (
-              <TableHead key={key} className="text-right">
-                {SERIES[key].label}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {buckets.toReversed().map((bucket) => (
-            <TableRow key={bucket.from}>
-              <TableCell>{formatBucket(bucket)}</TableCell>
-              {series.map((key) => (
-                <TableCell key={key} className="text-right tabular-nums">
-                  {formatClp(bucket[key])}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </details>
   );
 }
 
@@ -146,7 +97,7 @@ function TopItems({ items }: { items: TradeDto['topItems'] }) {
   );
 }
 
-function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
+function TradeContent({ trade }: { trade: TradeDto }) {
   const { sales, purchases, buckets, topItems } = trade;
   const series: SeriesKey[] = [
     ...(sales ? (['sales'] as const) : []),
@@ -162,31 +113,15 @@ function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-          {sales && (
-            <SeriesTotal
-              series="sales"
-              amount={sales}
-              days={days}
-              detail={
-                sales.count > 0
-                  ? `${formatCount(sales.count)} ventas de ${formatClp(Math.round(sales.total / sales.count))} en promedio`
-                  : undefined
-              }
-            />
-          )}
-          {purchases && (
-            <SeriesTotal series="purchases" amount={purchases} days={days} />
-          )}
+          {sales && <SeriesTotal series="sales" amount={sales} />}
+          {purchases && <SeriesTotal series="purchases" amount={purchases} />}
         </div>
         {empty ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
             Este local no tiene movimientos en el período.
           </p>
         ) : (
-          <>
-            <TradeChart buckets={buckets} series={series} />
-            <TradeTable buckets={buckets} series={series} />
-          </>
+          <TradeChart buckets={buckets} series={series} />
         )}
       </div>
       {topItems.length > 0 && <TopItems items={topItems} />}
@@ -195,19 +130,19 @@ function TradeContent({ trade, days }: { trade: TradeDto; days: TradeDays }) {
 }
 
 /** Ventas y compras de un local. Se monta con `key` por local. */
-export function TradePanel({ path, title }: { path: string; title: string }) {
-  const [days, setDays] = useState<TradeDays>(28);
-  const { data, error, reload } = useResource(
-    `${path}|${days}`,
-    async () => ({
-      days,
-      trade: await api.request<TradeDto>(`${path}/trade`, { query: { days } }),
-    }),
-    { cache: true },
-  );
-  // Al cambiar de período se conserva lo anterior hasta que llega lo nuevo.
-  const [shown, setShown] = useState(data);
-  if (data !== null && data !== shown) setShown(data);
+export function TradePanel({
+  path,
+  title,
+  days,
+  onDays,
+}: {
+  /** `…/stores/:storeId/dashboard` */
+  path: string;
+  title: string;
+  days: TradeDays;
+  onDays: (days: TradeDays) => void;
+}) {
+  const { shown, busy, error, reload } = useTrade(path, { days });
 
   return (
     <section
@@ -220,29 +155,38 @@ export function TradePanel({ path, title }: { path: string; title: string }) {
             {title}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Valores con IVA incluido.
+            Con IVA. Se compara con {PREVIOUS_LABELS[shown?.query.days ?? days]}
+            .
           </p>
         </div>
-        <Segmented
-          label="Período"
-          name="periodo"
-          value={days}
-          onChange={setDays}
-          options={TRADE_DAYS.map((option) => ({
-            value: option,
-            label: TRADE_PERIOD_LABELS[option],
-          }))}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label="Período"
+            name="periodo"
+            value={days}
+            onChange={onDays}
+            options={TRADE_PERIODS}
+          />
+          <Button asChild variant="outline">
+            <Link
+              to="/inicio/ventas-y-compras"
+              search={{ dias: parseTradeDays(days) }}
+            >
+              <Table2 aria-hidden />
+              Ver detalle
+            </Link>
+          </Button>
+        </div>
       </div>
       {error !== null && (
         <ErrorState error={error} onRetry={() => void reload()} />
       )}
       {shown ? (
         <div
-          aria-busy={data === null && error === null}
+          aria-busy={busy}
           className="transition-opacity duration-150 aria-busy:opacity-60"
         >
-          <TradeContent {...shown} />
+          <TradeContent trade={shown.trade} />
         </div>
       ) : (
         error === null && (
@@ -251,7 +195,7 @@ export function TradePanel({ path, title }: { path: string; title: string }) {
             aria-label="Cargando ventas y compras"
             className="grid gap-6"
           >
-            <Skeleton className="h-27 w-full" />
+            <Skeleton className="h-22 w-full" />
             <Skeleton className="h-60 w-full" />
           </div>
         )

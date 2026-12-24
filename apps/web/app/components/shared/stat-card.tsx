@@ -25,6 +25,7 @@ export function Stats({
 export function Stat({
   label,
   value,
+  badge,
   hint,
   tone,
   to,
@@ -32,6 +33,9 @@ export function Stat({
 }: {
   label: string;
   value: string;
+  /** Junto a la cifra: cuánto cambió. */
+  badge?: ReactNode;
+  /** Una sola línea corta. */
   hint?: ReactNode;
   tone?: 'warning';
   to?: LinkComponentProps['to'];
@@ -41,19 +45,18 @@ export function Stat({
   const content = (
     <>
       <span className="text-sm text-muted-foreground">{label}</span>
-      <span
-        className={cn(
-          'text-2xl font-semibold tracking-tight tabular-nums',
-          tone === 'warning' && 'text-warning',
-        )}
-      >
-        {value}
-      </span>
-      {hint && (
-        <span className="grid max-w-44 gap-0.5 text-xs text-balance sm:max-w-52 text-muted-foreground">
-          {hint}
+      <span className="flex flex-wrap items-center gap-x-2">
+        <span
+          className={cn(
+            'text-2xl font-semibold tracking-tight tabular-nums',
+            tone === 'warning' && 'text-warning',
+          )}
+        >
+          {value}
         </span>
-      )}
+        {badge}
+      </span>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </>
   );
   const block = 'grid min-w-0 content-start gap-0.5';
@@ -76,14 +79,11 @@ export function StatsSkeleton({
   label,
   count,
   hint = false,
-  change = false,
 }: {
   label: string;
   count: number;
   /** Con la línea que va bajo la cifra. */
   hint?: boolean;
-  /** Con una comparación (`Change`) bajo la primera cifra. */
-  change?: boolean;
 }) {
   return (
     <div
@@ -96,9 +96,6 @@ export function StatsSkeleton({
           <Skeleton className="my-0.75 h-3.5 w-24" />
           <Skeleton className="my-0.5 h-7 w-28" />
           {hint && <Skeleton className="my-0.5 h-3 w-20" />}
-          {change && index === 0 && (
-            <Skeleton className="mt-1 mb-0.5 h-11 w-36 sm:h-7 sm:w-48" />
-          )}
         </div>
       ))}
     </div>

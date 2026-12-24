@@ -82,7 +82,8 @@ function Tooltip({
 
 /**
  * Columnas de ventas y compras por tramo. Con el puntero o las flechas se lee
- * cada tramo. La leyenda y la tabla van fuera, en `TradePanel`.
+ * cada tramo. La leyenda son los totales de `TradePanel`, y la tabla es otra
+ * pantalla: `/inicio/ventas-y-compras`.
  */
 export function TradeChart({
   buckets,

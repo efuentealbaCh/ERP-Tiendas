@@ -1,12 +1,25 @@
 /** Cálculos y textos del panel «Ventas y compras». */
-import type { IsoDate, TopItem, TradeBucket, TradeDays } from '@app/types';
+import {
+  TRADE_DAYS,
+  type IsoDate,
+  type ModuleKey,
+  type TopItem,
+  type TradeBucket,
+  type TradeDays,
+} from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
 
-export const TRADE_PERIOD_LABELS: Record<TradeDays, string> = {
+const TRADE_PERIOD_LABELS: Record<TradeDays, string> = {
   7: '7 días',
   28: '4 semanas',
   91: '13 semanas',
 };
+
+/** Los períodos, para elegir uno con `Segmented`. */
+export const TRADE_PERIODS = TRADE_DAYS.map((value) => ({
+  value,
+  label: TRADE_PERIOD_LABELS[value],
+}));
 
 /** Con qué se compara cada período. */
 export const PREVIOUS_LABELS: Record<TradeDays, string> = {
@@ -20,15 +33,19 @@ export type SeriesKey = 'sales' | 'purchases';
 /** El color de cada serie es siempre el mismo, en la leyenda y en las barras. */
 export const SERIES: Record<
   SeriesKey,
-  { label: string; fill: string; stroke: string }
+  { label: string; one: string; many: string; fill: string; stroke: string }
 > = {
   sales: {
     label: 'Ventas',
+    one: 'venta',
+    many: 'ventas',
     fill: 'fill-chart-sales',
     stroke: 'stroke-chart-sales',
   },
   purchases: {
     label: 'Compras',
+    one: 'compra',
+    many: 'compras',
     fill: 'fill-chart-purchases',
     stroke: 'stroke-chart-purchases',
   },
@@ -70,20 +87,78 @@ export function formatCompactClp(amount: number): string {
   return formatClp(amount);
 }
 
-/** Cambio frente a `previous`, para leerlo como una frase. */
+/** El cambio entre dos montos, en porcentaje. `null` si antes no hubo nada. */
 export function describeChange(
-  { total, previousTotal }: { total: number; previousTotal: number },
-  previous: string,
-): { trend: 'up' | 'down' | 'same'; text: string } {
-  if (previousTotal === 0) {
-    return { trend: 'same', text: `Sin datos de ${previous}` };
-  }
-  const percent = Math.round(((total - previousTotal) / previousTotal) * 100);
-  if (percent === 0) return { trend: 'same', text: `Igual que ${previous}` };
+  total: number,
+  previous: number,
+): { trend: 'up' | 'down' | 'same'; percent: string } | null {
+  if (previous === 0) return null;
+  const percent = Math.round(((total - previous) / previous) * 100);
   return {
-    trend: percent > 0 ? 'up' : 'down',
-    text: `${formatCount(Math.abs(percent))} % ${percent > 0 ? 'más' : 'menos'} que ${previous}`,
+    trend: percent === 0 ? 'same' : percent > 0 ? 'up' : 'down',
+    percent: `${formatCount(Math.abs(percent))} %`,
   };
+}
+
+/** `51 ventas`, `1 compra`. */
+export const describeCount = (count: number, series: SeriesKey) => {
+  const { one, many } = SERIES[series];
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
+};
+
+/** Monto promedio de cada documento; `null` si no hubo. */
+export const averageOf = (total: number, count: number) =>
+  count > 0 ? Math.round(total / count) : null;
+
+/** Lo que hay para mostrar según los módulos del negocio; `null` si nada. */
+export function tradeTitle(modules: readonly ModuleKey[]): string | null {
+  const [sales, purchases] = [
+    modules.includes('pos'),
+    modules.includes('inventory'),
+  ];
+  if (sales && purchases) return 'Ventas y compras';
+  if (sales) return 'Ventas';
+  return purchases ? 'Compras' : null;
+}
+
+export const DEFAULT_TRADE_DAYS: TradeDays = 28;
+
+/** El período que llega en la dirección; el habitual no se escribe en ella. */
+export const parseTradeDays = (value: unknown): TradeDays | undefined =>
+  TRADE_DAYS.find((days) => days === value && days !== DEFAULT_TRADE_DAYS);
+
+/** Lo que compara cada columna de la tabla de ventas y compras. */
+const TRADE_VALUES = {
+  fecha: ({ to }) => Date.parse(to),
+  ventas: ({ sales }) => sales,
+  cantidad: ({ salesCount }) => salesCount,
+  promedio: ({ sales, salesCount }) => averageOf(sales, salesCount),
+  cambio: ({ sales, previousSales }) =>
+    previousSales > 0 ? sales / previousSales : null,
+  compras: ({ purchases }) => purchases,
+  diferencia: ({ sales, purchases }) => sales - purchases,
+} as const satisfies Record<string, (bucket: TradeBucket) => number | null>;
+export type TradeSort = keyof typeof TRADE_VALUES;
+
+export const parseTradeSort = (value: unknown): TradeSort | undefined =>
+  typeof value === 'string' && Object.hasOwn(TRADE_VALUES, value)
+    ? (value as TradeSort)
+    : undefined;
+
+/** Ordena los tramos. Los que no tienen el dato van siempre al final. */
+export function sortBuckets(
+  buckets: readonly TradeBucket[],
+  by: TradeSort,
+  ascending: boolean,
+): TradeBucket[] {
+  const valueOf = TRADE_VALUES[by];
+  return buckets.toSorted((a, b) => {
+    const [left, right] = [valueOf(a), valueOf(b)];
+    if (left === null || right === null) {
+      return Number(left === null) - Number(right === null);
+    }
+    return ascending ? left - right : right - left;
+  });
 }
 
 /** `312 unidades`, `84,5 kg` o, un servicio, `12 veces`. */

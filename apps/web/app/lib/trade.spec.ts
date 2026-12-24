@@ -5,21 +5,68 @@ import {
   describeSold,
   formatBucket,
   formatCompactClp,
+  parseTradeDays,
+  parseTradeSort,
+  sortBuckets,
 } from './trade';
 
 describe('describeChange', () => {
   it.each([
-    [120, 100, 'up', '20 % más que los 7 días anteriores'],
-    [75, 100, 'down', '25 % menos que los 7 días anteriores'],
-    [100, 100, 'same', 'Igual que los 7 días anteriores'],
-    [100, 0, 'same', 'Sin datos de los 7 días anteriores'],
-  ])('%i frente a %i', (total, previousTotal, trend, text) => {
-    expect(
-      describeChange({ total, previousTotal }, 'los 7 días anteriores'),
-    ).toEqual({
-      trend,
-      text,
-    });
+    [120, 100, { trend: 'up', percent: '20 %' }],
+    [75, 100, { trend: 'down', percent: '25 %' }],
+    [1500, 100, { trend: 'up', percent: '1.400 %' }],
+    [1001, 1000, { trend: 'same', percent: '0 %' }],
+    [100, 0, null],
+  ])('%i frente a %i', (total, previous, change) => {
+    expect(describeChange(total, previous)).toEqual(change);
+  });
+});
+
+describe('sortBuckets', () => {
+  const day = (to: string, sales: number, previousSales: number) => ({
+    from: to,
+    to,
+    sales,
+    salesCount: 1,
+    previousSales,
+    purchases: 0,
+    purchasesCount: 0,
+  });
+  const days = [
+    day('2026-12-21', 300, 0),
+    day('2026-12-22', 100, 200),
+    day('2026-12-23', 200, 100),
+  ];
+  const order = (...args: [Parameters<typeof sortBuckets>[1], boolean]) =>
+    sortBuckets(days, ...args).map(({ to }) => to.slice(-2));
+
+  it('ordena por fecha o por monto, en los dos sentidos', () => {
+    expect(order('fecha', false)).toEqual(['23', '22', '21']);
+    expect(order('ventas', false)).toEqual(['21', '23', '22']);
+    expect(order('ventas', true)).toEqual(['22', '23', '21']);
+  });
+
+  it('deja al final lo que no se puede comparar', () => {
+    expect(order('cambio', false)).toEqual(['23', '22', '21']);
+    expect(order('cambio', true)).toEqual(['22', '23', '21']);
+  });
+});
+
+describe('lo que llega en la dirección', () => {
+  it('acepta solo sus períodos y no repite el habitual', () => {
+    expect([7, 28, 91, 8, '7', undefined].map(parseTradeDays)).toEqual([
+      7,
+      undefined,
+      91,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('acepta solo sus columnas', () => {
+    expect(parseTradeSort('ventas')).toBe('ventas');
+    expect(parseTradeSort('toString')).toBeUndefined();
   });
 });
 

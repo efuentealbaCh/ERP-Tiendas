@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
   Table,
@@ -20,9 +21,20 @@ export interface Column<Row> {
    * debe estar en la primera columna o en el detalle de la fila.
    */
   from?: 'md' | 'lg' | 'xl';
+  /** Con esto la columna se puede ordenar: es su nombre en `sort.by`. */
+  sort?: string;
+  /** Lo que muestra en la fila del total. */
+  total?: ReactNode;
   /** El encabezado solo lo oye un lector de pantalla (acciones). */
   hideHeader?: boolean;
   className?: string;
+}
+
+/** El orden vigente. Ordenar las filas es de quien usa la tabla. */
+export interface Sort {
+  by: string;
+  ascending: boolean;
+  onSort: (by: string) => void;
 }
 
 const FROM = {
@@ -30,6 +42,9 @@ const FROM = {
   lg: 'hidden @3xl:table-cell',
   xl: 'hidden @5xl:table-cell',
 };
+
+/** Recorta la fila y no sus celdas: la última puede estar oculta. */
+const ROUNDED = '[clip-path:inset(0_round_var(--radius-xl))]';
 
 /**
  * Tabla estándar de listados. Si la fila abre algo, su primera columna lleva un
@@ -41,6 +56,7 @@ export function DataTable<Row>({
   rows,
   rowKey,
   selected,
+  sort,
 }: {
   caption: string;
   columns: Column<Row>[];
@@ -48,6 +64,7 @@ export function DataTable<Row>({
   rowKey: (row: Row) => string;
   /** La fila con su detalle abierto. */
   selected?: string | null;
+  sort?: Sort;
 }) {
   const classOf = (column: Column<Row>) =>
     cn(
@@ -62,22 +79,48 @@ export function DataTable<Row>({
         <TableHeader>
           <TableRow>
             {columns.map((column) => (
-              <TableHead key={column.header} className={classOf(column)}>
-                <span className={cn(column.hideHeader && 'sr-only')}>
-                  {column.header}
-                </span>
+              <TableHead
+                key={column.header}
+                className={classOf(column)}
+                aria-sort={
+                  sort && column.sort === sort.by
+                    ? sort.ascending
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+              >
+                {sort && column.sort ? (
+                  <SortButton column={column} name={column.sort} sort={sort} />
+                ) : (
+                  <span className={cn(column.hideHeader && 'sr-only')}>
+                    {column.header}
+                  </span>
+                )}
               </TableHead>
             ))}
           </TableRow>
         </TableHeader>
         <TableBody>
+          {columns.some((column) => column.total !== undefined) && (
+            <TableRow className={cn(ROUNDED, '*:bg-muted *:font-semibold')}>
+              {columns.map((column) => (
+                <TableCell key={column.header} className={classOf(column)}>
+                  {column.total}
+                </TableCell>
+              ))}
+            </TableRow>
+          )}
           {rows.map((row) => {
             const key = rowKey(row);
             return (
               <TableRow
                 key={key}
                 data-selected={key === selected || undefined}
-                className="group/row relative [&:has([data-row-action])]:hover:*:bg-muted data-selected:*:bg-accent [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl"
+                className={cn(
+                  ROUNDED,
+                  'group/row relative [&:has([data-row-action])]:hover:*:bg-muted data-selected:*:bg-accent',
+                )}
               >
                 {columns.map((column) => (
                   <TableCell key={column.header} className={classOf(column)}>
@@ -90,6 +133,35 @@ export function DataTable<Row>({
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+/** El encabezado de una columna que ordena. La flecha marca solo la vigente. */
+function SortButton<Row>({
+  column,
+  name,
+  sort,
+}: {
+  column: Column<Row>;
+  name: string;
+  sort: Sort;
+}) {
+  const active = name === sort.by;
+  const Arrow = sort.ascending ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => sort.onSort(name)}
+      className={cn(
+        'focus-ring -mx-1 inline-flex h-9 cursor-pointer items-center gap-1 rounded-md px-1 hover:text-foreground',
+        // La flecha crece hacia afuera: el texto sigue alineado con su columna.
+        column.numeric && 'flex-row-reverse',
+        active && 'text-foreground',
+      )}
+    >
+      {column.header}
+      {active && <Arrow aria-hidden className="size-3.5" />}
+    </button>
   );
 }
 
