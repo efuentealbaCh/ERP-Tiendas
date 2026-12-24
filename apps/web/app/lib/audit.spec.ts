@@ -27,7 +27,7 @@ describe('etiquetas', () => {
     const hidden = ['userId', 'invitationId', 'membershipId'];
     for (const field of Object.values(AUDIT_ALLOWED_FIELDS).flat()) {
       const [line] = describeChanges(
-        { before: null, after: { [field]: 'x' } },
+        { action: 'business.updated', before: null, after: { [field]: 'x' } },
         context,
       );
       if (hidden.includes(field)) expect(line).toBeUndefined();
@@ -41,6 +41,7 @@ describe('describeChanges', () => {
     expect(
       describeChanges(
         {
+          action: 'business.updated',
           before: { roles: ['cashier'], storeIds: [], active: true },
           after: {
             roles: ['manager', 'stock'],
@@ -65,7 +66,11 @@ describe('describeChanges', () => {
   it('traduce estado, módulo y valores vacíos', () => {
     expect(
       describeChanges(
-        { before: { status: 'active' }, after: { status: 'suspended' } },
+        {
+          action: 'business.updated',
+          before: { status: 'active' },
+          after: { status: 'suspended' },
+        },
         context,
       ),
     ).toEqual([
@@ -78,7 +83,11 @@ describe('describeChanges', () => {
     ]);
     expect(
       describeChanges(
-        { before: null, after: { module: 'pos', rut: null } },
+        {
+          action: 'business.updated',
+          before: null,
+          after: { module: 'pos', rut: null },
+        },
         context,
       ),
     ).toEqual([
@@ -90,6 +99,7 @@ describe('describeChanges', () => {
   it('muestra el RUT formateado y la fecha en hora de Chile', () => {
     const [rut, expires] = describeChanges(
       {
+        action: 'business.updated',
         before: null,
         after: { rut: '12345678-5', expiresAt: '2026-11-30T15:00:00.000Z' },
       },
@@ -101,14 +111,33 @@ describe('describeChanges', () => {
 
   it('no muestra el id de un local desconocido', () => {
     const [line] = describeChanges(
-      { before: null, after: { storeId: 'otro' } },
+      { action: 'business.updated', before: null, after: { storeId: 'otro' } },
       context,
     );
     expect(line?.after).toBe('Otro local');
   });
 
+  it('omite lo que la acción ya dice, y nada más', () => {
+    const locked = (value: boolean) =>
+      describeChanges(
+        {
+          action: 'member_pin.locked',
+          before: null,
+          after: { storeId: 's1', locked: value },
+        },
+        context,
+      ).map(({ field }) => field);
+    expect(locked(true)).toEqual(['storeId']);
+    expect(locked(false)).toEqual(['storeId', 'locked']);
+  });
+
   it('sin datos no hay líneas', () => {
-    expect(describeChanges({ before: null, after: null }, context)).toEqual([]);
+    expect(
+      describeChanges(
+        { action: 'business.updated', before: null, after: null },
+        context,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -116,6 +145,7 @@ describe('catálogo', () => {
   it('muestra montos, unidad, IVA y la categoría por su nombre', () => {
     const lines = describeChanges(
       {
+        action: 'business.updated',
         before: { price: 1990, taxRate: 19, unit: 'unit', categoryId: 'c1' },
         after: { price: 12990, taxRate: 0, unit: 'kg', categoryId: 'c2' },
       },

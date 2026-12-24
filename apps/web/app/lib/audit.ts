@@ -105,6 +105,34 @@ const HIDDEN_FIELDS = new Set([
   'itemId',
 ]);
 
+/**
+ * El valor que el nombre de la acción ya afirma («PIN bloqueado»). Se omite solo
+ * si es exactamente ese: cualquier otro se muestra.
+ */
+const IMPLIED: Partial<Record<AuditAction, Record<string, unknown>>> = {
+  'business.created': { status: 'active' },
+  'business.suspended': { status: 'suspended' },
+  'business.reactivated': { status: 'active' },
+  'store.created': { active: true },
+  'store.deactivated': { active: false },
+  'store.reactivated': { active: true },
+  'module.enabled': { enabled: true },
+  'module.disabled': { enabled: false },
+  'invitation.created': { status: 'pending' },
+  'invitation.revoked': { status: 'revoked' },
+  'member.joined': { active: true },
+  'member.deactivated': { active: false },
+  'member.reactivated': { active: true },
+  'member_pin.locked': { locked: true },
+  'platform.admin_granted': { isPlatformAdmin: true },
+  'category.created': { active: true },
+  'category.deactivated': { active: false },
+  'category.reactivated': { active: true },
+  'catalog_item.created': { active: true },
+  'catalog_item.deactivated': { active: false },
+  'catalog_item.reactivated': { active: true },
+};
+
 const STATUS_LABELS: Record<string, string> = {
   ...(BUSINESS_STATUS_LABELS satisfies Record<BusinessStatus, string>),
   pending: 'Pendiente',
@@ -185,9 +213,9 @@ export interface ChangeLine {
   after: string | null;
 }
 
-/** Los cambios de una entrada, un renglón por campo. */
+/** Los cambios de una entrada, un renglón por campo, sin repetir la acción. */
 export function describeChanges(
-  { before, after }: Pick<AuditEntryDto, 'before' | 'after'>,
+  { action, before, after }: Pick<AuditEntryDto, 'action' | 'before' | 'after'>,
   context: AuditContext,
 ): ChangeLine[] {
   const fields = new Set([
@@ -198,8 +226,11 @@ export function describeChanges(
     values && field in values
       ? formatValue(field, values[field], context)
       : null;
+  const implied = IMPLIED[action] ?? {};
+  const saidByAction = (field: string) =>
+    field in implied && after?.[field] === implied[field];
   return [...fields]
-    .filter((field) => !HIDDEN_FIELDS.has(field))
+    .filter((field) => !HIDDEN_FIELDS.has(field) && !saidByAction(field))
     .map((field) => ({
       field,
       label: FIELD_LABELS[field] ?? field,

@@ -321,14 +321,15 @@ function Entry({
   context: AuditContext;
 }) {
   const changes = describeChanges(entry, context);
-  // El nombre que no cambió dice sobre qué fue la acción.
-  const subject = changes.find(
+  // El módulo, o el nombre que no cambió, dice sobre qué fue la acción.
+  const about = changes.find(
     ({ field, before, after }) =>
-      field === 'name' && (before === null || before === after),
-  )?.after;
+      field === 'module' ||
+      (field === 'name' && (before === null || before === after)),
+  );
+  const subject = about?.after;
   const details = changes.filter(
-    ({ field }) =>
-      field !== 'storeId' && !(field === 'name' && subject !== undefined),
+    (change) => change.field !== 'storeId' && change !== about,
   );
   const acting = describeActing(entry.actingStoreId, context);
   const who = entry.actor.kind === 'platform' ? 'Plataforma' : entry.actor.name;
@@ -354,7 +355,7 @@ function Entry({
       <dl className="col-start-2 grid content-start gap-0.5 @3xl:col-start-3">
         {subject && (
           <div>
-            <dt className="sr-only">Nombre</dt>
+            <dt className="sr-only">{about?.label}</dt>
             <dd className="font-medium wrap-anywhere">{subject}</dd>
           </div>
         )}
