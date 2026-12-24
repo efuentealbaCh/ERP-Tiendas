@@ -41,15 +41,14 @@ import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
-import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { usePaged } from '@/hooks/use-paged';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { formatDateTime } from '@/lib/format';
+import { copyAction } from '@/lib/item-actions';
 import { BUSINESS_STATUS_LABELS } from '@/lib/labels';
 import { toast } from '@/lib/toast';
 import {
@@ -241,6 +240,30 @@ function BusinessTable({
       caption="Negocios"
       rows={rows}
       rowKey={(row) => row.id}
+      menu={{
+        label: (row) => `Acciones de ${row.name}`,
+        actions: (row) => [
+          {
+            label: 'Invitar dueño',
+            icon: MailPlus,
+            onSelect: () => onAction({ kind: 'invite', business: row }),
+          },
+          copyAction('el correo del dueño', row.owner.email),
+          copyAction('el RUT', row.rut && formatRut(row.rut)),
+          row.status === 'active'
+            ? {
+                label: 'Suspender',
+                icon: CirclePause,
+                destructive: true,
+                onSelect: () => onAction({ kind: 'suspend', business: row }),
+              }
+            : {
+                label: 'Reactivar',
+                icon: CirclePlay,
+                onSelect: () => onAction({ kind: 'reactivate', business: row }),
+              },
+        ],
+      }}
       columns={[
         {
           header: 'Negocio',
@@ -289,39 +312,6 @@ function BusinessTable({
             <time dateTime={row.createdAt} className="text-muted-foreground">
               {formatDateTime(row.createdAt)}
             </time>
-          ),
-        },
-        {
-          header: 'Acciones',
-          hideHeader: true,
-          className: 'w-12 text-right',
-          cell: (row) => (
-            <RowMenu label={`Acciones de ${row.name}`}>
-              <DropdownMenuItem
-                onSelect={() => onAction({ kind: 'invite', business: row })}
-              >
-                <MailPlus aria-hidden />
-                Invitar dueño
-              </DropdownMenuItem>
-              {row.status === 'active' ? (
-                <DropdownMenuItem
-                  destructive
-                  onSelect={() => onAction({ kind: 'suspend', business: row })}
-                >
-                  <CirclePause aria-hidden />
-                  Suspender
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  onSelect={() =>
-                    onAction({ kind: 'reactivate', business: row })
-                  }
-                >
-                  <CirclePlay aria-hidden />
-                  Reactivar
-                </DropdownMenuItem>
-              )}
-            </RowMenu>
           ),
         },
       ]}

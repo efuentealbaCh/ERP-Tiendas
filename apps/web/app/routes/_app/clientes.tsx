@@ -33,6 +33,7 @@ import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
 import { formatDateTime } from '@/lib/format';
+import { callAction, copyAction, openActions } from '@/lib/item-actions';
 import { formatCount } from '@/lib/trade';
 import { cn } from '@/lib/utils';
 
@@ -135,6 +136,21 @@ function CustomersPage() {
                 rows={items}
                 rowKey={(row) => row.id}
                 selected={cliente}
+                menu={{
+                  label: (row) => `Acciones de ${row.name}`,
+                  from: 'md',
+                  actions: (row) => [
+                    ...openActions('Ver cuenta', {
+                      to: '/clientes',
+                      search: { q, fiado, cliente: row.id },
+                    }),
+                    callAction(row.phone),
+                    copyAction(
+                      'el teléfono',
+                      row.phone && formatPhone(row.phone),
+                    ),
+                  ],
+                }}
                 columns={[
                   {
                     header: 'Nombre',

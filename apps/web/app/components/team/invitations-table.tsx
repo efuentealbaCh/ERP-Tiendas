@@ -1,10 +1,10 @@
 import type { InvitationDto, StoreDto } from '@app/types';
 import { MailX, Send } from 'lucide-react';
 import { DataTable } from '@/components/shared/data-table';
-import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { formatDateTime } from '@/lib/format';
+import { copyAction } from '@/lib/item-actions';
 import { describeRoles } from '@/lib/labels';
 import {
   canManageInvitation,
@@ -28,11 +28,35 @@ export function InvitationsTable({
   onResend: (invitation: InvitationDto) => void;
   onRevoke: (invitation: InvitationDto) => void;
 }) {
+  const { history } = useItemActions();
   return (
     <DataTable
       caption="Invitaciones sin aceptar"
       rows={invitations}
       rowKey={(row) => row.id}
+      menu={{
+        label: (row) => `Acciones de la invitación de ${row.email}`,
+        actions: (row) => {
+          const manages = canManageInvitation(actor, row);
+          return [
+            manages && {
+              label: 'Reenviar',
+              icon: Send,
+              disabled: locked,
+              onSelect: () => onResend(row),
+            },
+            copyAction('el correo', row.email),
+            history(row.id),
+            manages && {
+              label: 'Revocar',
+              icon: MailX,
+              destructive: true,
+              disabled: locked,
+              onSelect: () => onRevoke(row),
+            },
+          ];
+        },
+      }}
       columns={[
         {
           header: 'Correo',
@@ -67,27 +91,6 @@ export function InvitationsTable({
               <span className="tabular-nums">
                 {formatDateTime(row.expiresAt)}
               </span>
-            ),
-        },
-        {
-          header: 'Acciones',
-          hideHeader: true,
-          className: 'w-12 text-right',
-          cell: (row) =>
-            canManageInvitation(actor, row) && (
-              <RowMenu
-                label={`Acciones de la invitación de ${row.email}`}
-                disabled={locked}
-              >
-                <DropdownMenuItem onSelect={() => onResend(row)}>
-                  <Send aria-hidden />
-                  Reenviar
-                </DropdownMenuItem>
-                <DropdownMenuItem destructive onSelect={() => onRevoke(row)}>
-                  <MailX aria-hidden />
-                  Revocar
-                </DropdownMenuItem>
-              </RowMenu>
             ),
         },
       ]}

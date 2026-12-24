@@ -7,7 +7,7 @@ import type {
 } from '@app/types';
 import { formatClp, formatQuantity, lineAmount } from '@app/utils';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Boxes, SearchX, Store } from 'lucide-react';
+import { Boxes, PanelRight, SearchX, Store } from 'lucide-react';
 import { useState } from 'react';
 import { ItemImage } from '@/components/catalog/item-image';
 import { StockLevel, StockWarning } from '@/components/inventory/stock-level';
@@ -29,6 +29,7 @@ import { Modal } from '@/components/shared/modal';
 import { PageHeader } from '@/components/shared/page-header';
 import { Stat, Stats, StatsSkeleton } from '@/components/shared/stat-card';
 import { Button } from '@/components/ui/button';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { usePaged } from '@/hooks/use-paged';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
@@ -90,6 +91,7 @@ function Stock({ storeId }: { storeId: string }) {
   const { membership } = useBusiness();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const { catalogItem } = useItemActions();
   const [open, setOpen] = useState<StockRowDto | null>(null);
   const path = businessPath(
     membership.businessId,
@@ -195,6 +197,18 @@ function Stock({ storeId }: { storeId: string }) {
                 rows={items}
                 rowKey={(row) => row.itemId}
                 selected={open?.itemId}
+                menu={{
+                  label: (row) => `Acciones de ${row.name}`,
+                  from: 'md',
+                  actions: (row) => [
+                    {
+                      label: 'Ver existencias',
+                      icon: PanelRight,
+                      onSelect: () => setOpen(row),
+                    },
+                    ...catalogItem({ id: row.itemId, sku: row.sku }),
+                  ],
+                }}
                 columns={[
                   {
                     header: 'Producto',

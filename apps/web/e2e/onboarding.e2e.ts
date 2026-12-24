@@ -283,8 +283,13 @@ test('the operator creates a business, the owner invites a cashier and the cashi
     await expect(ownerPage.getByText('Hay un cajero activo.')).toBeVisible();
     await expect(button(ownerPage, 'Guardar datos')).toBeDisabled();
     await expect(button(ownerPage, 'Agregar local')).toBeDisabled();
-    await expect(button(ownerPage, `Acciones de ${store}`)).toBeDisabled();
-    await expect(button(ownerPage, `Editar el local ${store}`)).toHaveCount(0);
+    await button(ownerPage, `Acciones de ${store}`).click();
+    for (const name of ['Editar', 'Desactivar']) {
+      await expect(
+        ownerPage.getByRole('menuitem', { name, exact: true }),
+      ).toBeDisabled();
+    }
+    await ownerPage.keyboard.press('Escape');
     await expect(
       ownerPage.getByRole('checkbox', { name: /^Caja/ }),
     ).toBeDisabled();

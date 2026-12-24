@@ -9,7 +9,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { ItemActions } from '@/lib/item-actions';
 import { cn } from '@/lib/utils';
+import { ItemMenu } from './item-menu';
+import { RowMenu } from './row-menu';
 
 export interface Column<Row> {
   header: string;
@@ -37,6 +40,15 @@ export interface Sort {
   onSort: (by: string) => void;
 }
 
+/** Las acciones de cada fila: en su «⋯» y con clic derecho sobre ella. */
+export interface TableMenu<Row> {
+  actions: (row: Row) => ItemActions;
+  /** El nombre accesible del «⋯»: `Acciones de Lácteos`. */
+  label: (row: Row) => string;
+  /** Desde qué ancho hay «⋯»; en menos, la fila ya abre su detalle. */
+  from?: Column<Row>['from'];
+}
+
 const FROM = {
   md: 'hidden @xl:table-cell',
   lg: 'hidden @3xl:table-cell',
@@ -57,6 +69,7 @@ export function DataTable<Row>({
   rowKey,
   selected,
   sort,
+  menu,
 }: {
   caption: string;
   columns: Column<Row>[];
@@ -65,7 +78,22 @@ export function DataTable<Row>({
   /** La fila con su detalle abierto. */
   selected?: string | null;
   sort?: Sort;
+  menu?: TableMenu<Row>;
 }) {
+  const shown: Column<Row>[] = menu
+    ? [
+        ...columns,
+        {
+          header: 'Acciones',
+          hideHeader: true,
+          from: menu.from,
+          className: 'w-12 py-1 text-right',
+          cell: (row) => (
+            <RowMenu label={menu.label(row)} actions={menu.actions(row)} />
+          ),
+        },
+      ]
+    : columns;
   const classOf = (column: Column<Row>) =>
     cn(
       column.numeric && 'text-right tabular-nums',
@@ -78,7 +106,7 @@ export function DataTable<Row>({
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
           <TableRow>
-            {columns.map((column) => (
+            {shown.map((column) => (
               <TableHead
                 key={column.header}
                 className={classOf(column)}
@@ -102,9 +130,9 @@ export function DataTable<Row>({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {columns.some((column) => column.total !== undefined) && (
+          {shown.some((column) => column.total !== undefined) && (
             <TableRow className={cn(ROUNDED, '*:bg-muted *:font-semibold')}>
-              {columns.map((column) => (
+              {shown.map((column) => (
                 <TableCell key={column.header} className={classOf(column)}>
                   {column.total}
                 </TableCell>
@@ -113,21 +141,28 @@ export function DataTable<Row>({
           )}
           {rows.map((row) => {
             const key = rowKey(row);
-            return (
+            const line = (
               <TableRow
                 key={key}
                 data-selected={key === selected || undefined}
                 className={cn(
                   ROUNDED,
-                  'group/row relative [&:has([data-row-action])]:hover:*:bg-muted data-selected:*:bg-accent',
+                  'group/row relative [&:has([data-row-action])]:hover:*:bg-muted data-[state=open]:*:bg-muted data-selected:*:bg-accent',
                 )}
               >
-                {columns.map((column) => (
+                {shown.map((column) => (
                   <TableCell key={column.header} className={classOf(column)}>
                     {column.cell(row)}
                   </TableCell>
                 ))}
               </TableRow>
+            );
+            return menu ? (
+              <ItemMenu key={key} actions={menu.actions(row)}>
+                {line}
+              </ItemMenu>
+            ) : (
+              line
             );
           })}
         </TableBody>

@@ -1,7 +1,7 @@
 /** Textos en español del registro de auditoría. */
 import type {
   AuditAction,
-  AuditEntity,
+  AuditArea,
   AuditEntryDto,
   BusinessStatus,
   ModuleKey,
@@ -9,7 +9,8 @@ import type {
 } from '@app/types';
 import { formatClp, formatRut, normalizeRut } from '@app/utils';
 import { UNIT_LABELS } from './catalog';
-import { formatDateTime } from './format';
+import { dayOf } from './dates';
+import { BUSINESS_TIMEZONE, formatDateTime } from './format';
 import { BUSINESS_STATUS_LABELS, describeRoles, MODULE_LABELS } from './labels';
 
 export const ACTION_LABELS: Record<AuditAction, string> = {
@@ -49,18 +50,34 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'store_price.removed': 'Precio del local quitado',
 };
 
-export const ENTITY_LABELS: Record<AuditEntity, string> = {
-  business: 'Negocio',
-  store: 'Local',
-  business_module: 'Módulos',
-  invitation: 'Invitaciones',
-  membership: 'Equipo',
-  member_pin: 'PIN',
-  user: 'Cuentas',
-  category: 'Categorías',
-  catalog_item: 'Catálogo',
-  store_price: 'Precios por local',
+/** Las áreas del registro, con el valor que llevan en la dirección. */
+export const AREAS: readonly {
+  area: AuditArea;
+  slug: string;
+  label: string;
+}[] = [
+  { area: 'catalog', slug: 'catalogo', label: 'Catálogo' },
+  { area: 'team', slug: 'equipo', label: 'Equipo' },
+  { area: 'business', slug: 'negocio', label: 'Negocio' },
+];
+
+type Prefix<Action> = Action extends `${infer Name}.${string}` ? Name : never;
+
+const AREA_BY_PREFIX: Record<Prefix<AuditAction>, AuditArea> = {
+  business: 'business',
+  store: 'business',
+  module: 'business',
+  invitation: 'team',
+  member: 'team',
+  member_pin: 'team',
+  platform: 'team',
+  category: 'catalog',
+  catalog_item: 'catalog',
+  store_price: 'catalog',
 };
+
+export const areaOf = (action: AuditAction): AuditArea =>
+  AREA_BY_PREFIX[action.split('.')[0] as Prefix<AuditAction>];
 
 const FIELD_LABELS: Record<string, string> = {
   name: 'Nombre',
@@ -237,4 +254,84 @@ export function describeChanges(
       before: side(before, field),
       after: side(after, field),
     }));
+}
+
+/** Un cambio listo para leer: sobre qué fue y qué campos tocó. */
+export interface EntryText {
+  /** `null` si la acción ya lo dice todo («Datos del negocio modificados»). */
+  subject: string | null;
+  /** Sin lo que ya dice `subject` ni el local, que va aparte. */
+  changes: ChangeLine[];
+}
+
+export function describeEntry(
+  entry: Pick<AuditEntryDto, 'action' | 'before' | 'after' | 'subject'>,
+  context: AuditContext,
+): EntryText {
+  const lines = describeChanges(entry, context);
+  // El módulo, o el nombre que no cambió, dice sobre qué fue la acción.
+  const about = lines.find(
+    ({ field, before, after }) =>
+      field === 'module' ||
+      (field === 'name' && (before === null || before === after)),
+  );
+  return {
+    subject: entry.subject ?? about?.after ?? null,
+    changes: lines.filter(
+      (line) =>
+        line.field !== 'storeId' &&
+        // Si después cambió de nombre, el de entonces se sigue mostrando.
+        (line !== about ||
+          (entry.subject !== null && line.after !== entry.subject)),
+    ),
+  };
+}
+
+const EMPTY = '—';
+
+/** El valor anterior, solo si había uno y es distinto. */
+export const previousValue = ({ before, after }: ChangeLine) =>
+  before === null || before === EMPTY || before === after ? null : before;
+
+export const currentValue = ({ after }: ChangeLine) =>
+  after === null || after === EMPTY ? 'Sin valor' : after;
+
+/** Los cambios en una línea: `Precio $2.190 → $2.290, Costo $900`. */
+export const summarize = (changes: readonly ChangeLine[]) =>
+  changes
+    .map((change) => {
+      const previous = previousValue(change);
+      return `${change.label} ${previous === null ? '' : `${previous} → `}${currentValue(change)}`;
+    })
+    .join(', ');
+
+/** Desde cuántos cambios iguales y seguidos se muestran como uno solo. */
+const GROUP_FROM = 3;
+
+/**
+ * Junta los cambios seguidos de una misma persona, con la misma acción, el mismo
+ * día y en el mismo local: reajustar cien precios es una decisión, no cien.
+ */
+export function groupEntries(
+  entries: readonly AuditEntryDto[],
+): AuditEntryDto[][] {
+  const keyOf = (entry: AuditEntryDto) =>
+    [
+      entry.action,
+      entry.actor.userId ?? entry.actor.kind,
+      entry.storeId,
+      entry.actingStoreId,
+      dayOf(entry.at, BUSINESS_TIMEZONE),
+    ].join('|');
+  const runs: AuditEntryDto[][] = [];
+  let lastKey = '';
+  for (const entry of entries) {
+    const key = keyOf(entry);
+    if (key === lastKey) runs.at(-1)!.push(entry);
+    else runs.push([entry]);
+    lastKey = key;
+  }
+  return runs.flatMap((run) =>
+    run.length >= GROUP_FROM ? [run] : run.map((entry) => [entry]),
+  );
 }

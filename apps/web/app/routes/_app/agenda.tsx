@@ -5,19 +5,22 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  PanelRight,
   Phone,
   Store,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Facts } from '@/components/shared/facts';
 import { ListSkeleton, ResourceView } from '@/components/shared/feedback';
 import { Segmented } from '@/components/shared/filters';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { Modal } from '@/components/shared/modal';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business';
@@ -321,6 +324,33 @@ const countLabel = (count: number) =>
     ? 'sin citas'
     : `${formatCount(count)} ${count === 1 ? 'cita' : 'citas'}`;
 
+/** El clic derecho de una cita, en el día y en la semana. */
+function AppointmentMenu({
+  appointment,
+  onOpen,
+  children,
+}: {
+  appointment: AppointmentDto;
+  onOpen: (appointment: AppointmentDto) => void;
+  children: ReactElement;
+}) {
+  const { appointment: actions } = useItemActions();
+  return (
+    <ItemMenu
+      actions={[
+        {
+          label: 'Ver cita',
+          icon: PanelRight,
+          onSelect: () => onOpen(appointment),
+        },
+        ...actions(appointment),
+      ]}
+    >
+      {children}
+    </ItemMenu>
+  );
+}
+
 function DayList({
   day,
   appointments,
@@ -357,54 +387,56 @@ function DayList({
         <ol className="-mx-3 grid">
           {appointments.map((appointment) => (
             <li key={appointment.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(appointment)}
-                className={cn(
-                  'focus-ring grid w-full cursor-pointer grid-cols-[3rem_auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 text-left hover:bg-muted sm:grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] sm:gap-x-4',
-                  isOff(appointment) && 'text-muted-foreground',
-                )}
-              >
-                <span className="grid tabular-nums">
-                  <time
-                    dateTime={appointment.startsAt}
-                    className="font-semibold"
-                  >
-                    {formatTime(appointment.startsAt, timeZone)}
-                  </time>
-                  <span className="text-xs text-muted-foreground">
-                    {formatTime(appointment.endsAt, timeZone)}
-                  </span>
-                </span>
-                <span
-                  aria-hidden
+              <AppointmentMenu appointment={appointment} onOpen={onOpen}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(appointment)}
                   className={cn(
-                    'h-10 w-1 rounded-full',
-                    STATUS[appointment.status].bar,
+                    'focus-ring grid w-full cursor-pointer grid-cols-[3rem_auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 text-left hover:bg-muted data-[state=open]:bg-muted sm:grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] sm:gap-x-4',
+                    isOff(appointment) && 'text-muted-foreground',
                   )}
-                />
-                <span className="grid min-w-0">
+                >
+                  <span className="grid tabular-nums">
+                    <time
+                      dateTime={appointment.startsAt}
+                      className="font-semibold"
+                    >
+                      {formatTime(appointment.startsAt, timeZone)}
+                    </time>
+                    <span className="text-xs text-muted-foreground">
+                      {formatTime(appointment.endsAt, timeZone)}
+                    </span>
+                  </span>
                   <span
+                    aria-hidden
                     className={cn(
-                      'font-medium wrap-anywhere',
-                      isOff(appointment) && 'line-through',
+                      'h-10 w-1 rounded-full',
+                      STATUS[appointment.status].bar,
                     )}
-                  >
-                    {appointment.customer.name}
+                  />
+                  <span className="grid min-w-0">
+                    <span
+                      className={cn(
+                        'font-medium wrap-anywhere',
+                        isOff(appointment) && 'line-through',
+                      )}
+                    >
+                      {appointment.customer.name}
+                    </span>
+                    <span className="text-sm wrap-anywhere text-muted-foreground">
+                      {appointment.service.name}
+                    </span>
                   </span>
-                  <span className="text-sm wrap-anywhere text-muted-foreground">
-                    {appointment.service.name}
-                  </span>
-                </span>
-                {appointment.status === 'confirmed' ? (
-                  // Lo habitual no lleva insignia: se marca lo que pide atención.
-                  <span className="sr-only">Confirmada</span>
-                ) : (
-                  <StatusBadge tone={STATUS[appointment.status].tone}>
-                    {STATUS[appointment.status].label}
-                  </StatusBadge>
-                )}
-              </button>
+                  {appointment.status === 'confirmed' ? (
+                    // Lo habitual no lleva insignia: se marca lo que pide atención.
+                    <span className="sr-only">Confirmada</span>
+                  ) : (
+                    <StatusBadge tone={STATUS[appointment.status].tone}>
+                      {STATUS[appointment.status].label}
+                    </StatusBadge>
+                  )}
+                </button>
+              </AppointmentMenu>
             </li>
           ))}
         </ol>
@@ -458,34 +490,39 @@ function WeekColumns({
               </span>
             </button>
             {appointments.map((appointment) => (
-              <button
+              <AppointmentMenu
                 key={appointment.id}
-                type="button"
-                onClick={() => onOpen(appointment)}
-                className={cn(
-                  'focus-ring flex cursor-pointer gap-2 rounded-lg bg-muted p-2 text-left text-xs hover:bg-secondary',
-                  isOff(appointment) && 'text-muted-foreground line-through',
-                )}
+                appointment={appointment}
+                onOpen={onOpen}
               >
-                <span
-                  aria-hidden
+                <button
+                  type="button"
+                  onClick={() => onOpen(appointment)}
                   className={cn(
-                    'w-0.75 shrink-0 rounded-full',
-                    STATUS[appointment.status].bar,
+                    'focus-ring flex cursor-pointer gap-2 rounded-lg bg-muted p-2 text-left text-xs hover:bg-secondary data-[state=open]:bg-secondary',
+                    isOff(appointment) && 'text-muted-foreground line-through',
                   )}
-                />
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatTime(appointment.startsAt, timeZone)}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'w-0.75 shrink-0 rounded-full',
+                      STATUS[appointment.status].bar,
+                    )}
+                  />
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="text-muted-foreground tabular-nums">
+                      {formatTime(appointment.startsAt, timeZone)}
+                    </span>
+                    <span className="line-clamp-2 font-medium wrap-anywhere">
+                      {appointment.customer.name}
+                    </span>
+                    <span className="truncate text-muted-foreground">
+                      {appointment.service.name}
+                    </span>
                   </span>
-                  <span className="line-clamp-2 font-medium wrap-anywhere">
-                    {appointment.customer.name}
-                  </span>
-                  <span className="truncate text-muted-foreground">
-                    {appointment.service.name}
-                  </span>
-                </span>
-              </button>
+                </button>
+              </AppointmentMenu>
             ))}
           </section>
         );

@@ -1,10 +1,16 @@
 import type { MemberDto, StoreDto } from '@app/types';
-import { KeyRound, Pencil, UserRoundCheck, UserRoundX } from 'lucide-react';
+import {
+  KeyRound,
+  Pencil,
+  ScrollText,
+  UserRoundCheck,
+  UserRoundX,
+} from 'lucide-react';
 import { Avatar } from '@/components/shared/avatar';
 import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
-import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { useItemActions } from '@/hooks/use-item-actions';
+import { copyAction } from '@/lib/item-actions';
 import { describeRoles } from '@/lib/labels';
 import {
   canEditMember,
@@ -29,6 +35,7 @@ export function MembersTable({
   locked: boolean;
   onOpen: (dialog: TeamDialog) => void;
 }) {
+  const { history } = useItemActions();
   const storeNames = new Map(stores.map(({ id, name }) => [id, name]));
   const storeName = (id: string) => storeNames.get(id) ?? 'Otro local';
   return (
@@ -36,6 +43,42 @@ export function MembersTable({
       caption="Miembros del equipo"
       rows={members}
       rowKey={(row) => row.membershipId}
+      menu={{
+        label: (row) => `Acciones de ${row.name}`,
+        actions: (row) => {
+          const editable = canEditMember(actor, row);
+          const changes = history(row.membershipId);
+          return [
+            editable && {
+              label: 'Editar roles y locales',
+              icon: Pencil,
+              disabled: locked,
+              onSelect: () => onOpen({ kind: 'edit', member: row }),
+            },
+            ...(canResetPin(actor, row) ? row.pins : []).map((pin) => ({
+              label: `Restablecer PIN de ${storeName(pin.storeId)}`,
+              icon: KeyRound,
+              disabled: locked,
+              onSelect: () =>
+                onOpen({ kind: 'pin', member: row, storeId: pin.storeId }),
+            })),
+            copyAction('el correo', row.email),
+            changes,
+            changes && {
+              label: 'Ver lo que ha hecho',
+              icon: ScrollText,
+              link: { to: '/auditoria', search: { persona: row.userId } },
+            },
+            editable && {
+              label: row.active ? 'Desactivar' : 'Reactivar',
+              icon: row.active ? UserRoundX : UserRoundCheck,
+              destructive: row.active,
+              disabled: locked,
+              onSelect: () => onOpen({ kind: 'status', member: row }),
+            },
+          ];
+        },
+      }}
       columns={[
         {
           header: 'Persona',
@@ -109,56 +152,6 @@ export function MembersTable({
                 ))}
               </ul>
             ),
-        },
-        {
-          header: 'Acciones',
-          hideHeader: true,
-          className: 'w-12 text-right',
-          cell: (row) => {
-            const editable = canEditMember(actor, row);
-            const pins = canResetPin(actor, row) ? row.pins : [];
-            if (!editable && pins.length === 0) return null;
-            return (
-              <RowMenu label={`Acciones de ${row.name}`} disabled={locked}>
-                {editable && (
-                  <DropdownMenuItem
-                    onSelect={() => onOpen({ kind: 'edit', member: row })}
-                  >
-                    <Pencil aria-hidden />
-                    Editar roles y locales
-                  </DropdownMenuItem>
-                )}
-                {pins.map((pin) => (
-                  <DropdownMenuItem
-                    key={pin.storeId}
-                    onSelect={() =>
-                      onOpen({
-                        kind: 'pin',
-                        member: row,
-                        storeId: pin.storeId,
-                      })
-                    }
-                  >
-                    <KeyRound aria-hidden />
-                    Restablecer PIN de {storeName(pin.storeId)}
-                  </DropdownMenuItem>
-                ))}
-                {editable && (
-                  <DropdownMenuItem
-                    destructive={row.active}
-                    onSelect={() => onOpen({ kind: 'status', member: row })}
-                  >
-                    {row.active ? (
-                      <UserRoundX aria-hidden />
-                    ) : (
-                      <UserRoundCheck aria-hidden />
-                    )}
-                    {row.active ? 'Desactivar' : 'Reactivar'}
-                  </DropdownMenuItem>
-                )}
-              </RowMenu>
-            );
-          },
         },
       ]}
     />

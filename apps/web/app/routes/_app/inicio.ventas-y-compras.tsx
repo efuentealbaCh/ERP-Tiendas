@@ -1,9 +1,13 @@
 import type { IsoDate, TradeDays, TradeDto, TradeGroup } from '@app/types';
 import { can, formatClp } from '@app/utils';
-import { createFileRoute, Link, Navigate } from '@tanstack/react-router';
+import {
+  createFileRoute,
+  Link,
+  linkOptions,
+  Navigate,
+} from '@tanstack/react-router';
 import { ChartColumn } from 'lucide-react';
 import { Change } from '@/components/dashboard/change';
-import { BackLink } from '@/components/shared/back-link';
 import {
   DataTable,
   ROW_ACTION,
@@ -17,6 +21,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { useTrade } from '@/hooks/use-trade';
 import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
+import { copyAction, openActions } from '@/lib/item-actions';
 import { todayIn } from '@/lib/dates';
 import {
   averageOf,
@@ -92,6 +97,17 @@ function TradeTable({
       ? `hoy, ${formatShortDay(today)}`
       : formatBucket(bucket);
 
+  const hasSales = (bucket: Bucket) =>
+    linkToSales && bucket.from === bucket.to && bucket.salesCount > 0;
+  const salesOf = (bucket: Bucket) =>
+    linkOptions({
+      to: '/caja',
+      search: {
+        ver: 'ventas',
+        dia: bucket.to === today ? undefined : bucket.to,
+      },
+    });
+
   const columns: Column<Bucket>[] = [
     {
       header: 'Fecha',
@@ -100,16 +116,8 @@ function TradeTable({
       className: '@xl:whitespace-nowrap',
       cell: (bucket) => (
         <div className="grid gap-0.5">
-          {linkToSales && bucket.from === bucket.to && bucket.salesCount > 0 ? (
-            <Link
-              to="/caja"
-              search={{
-                ver: 'ventas',
-                dia: bucket.to === today ? undefined : bucket.to,
-              }}
-              data-row-action
-              className={ROW_ACTION}
-            >
+          {hasSales(bucket) ? (
+            <Link {...salesOf(bucket)} data-row-action className={ROW_ACTION}>
               {dateOf(bucket)}
             </Link>
           ) : (
@@ -207,6 +215,17 @@ function TradeTable({
       rowKey={(bucket) => bucket.from}
       columns={columns}
       sort={sort}
+      menu={{
+        label: (bucket) => `Acciones de ${dateOf(bucket)}`,
+        from: 'lg',
+        actions: (bucket) => [
+          ...(hasSales(bucket)
+            ? openActions('Ver las ventas del día', salesOf(bucket))
+            : []),
+          copyAction('las ventas', sales && formatClp(bucket.sales)),
+          copyAction('las compras', purchases && formatClp(bucket.purchases)),
+        ],
+      }}
     />
   );
 }
@@ -218,21 +237,18 @@ function TradePage() {
     return <Navigate to="/inicio" replace />;
   }
   return (
-    <>
-      <BackLink to="/inicio">Inicio</BackLink>
-      <TradeReport
-        key={store.id}
-        title={title}
-        today={todayIn(store.timezone)}
-        path={businessPath(
-          membership.businessId,
-          `/stores/${encodeURIComponent(store.id)}/dashboard`,
-        )}
-        linkToSales={
-          enabledModules.includes('pos') && can(membership.roles, 'pos.sell')
-        }
-      />
-    </>
+    <TradeReport
+      key={store.id}
+      title={title}
+      today={todayIn(store.timezone)}
+      path={businessPath(
+        membership.businessId,
+        `/stores/${encodeURIComponent(store.id)}/dashboard`,
+      )}
+      linkToSales={
+        enabledModules.includes('pos') && can(membership.roles, 'pos.sell')
+      }
+    />
   );
 }
 
@@ -272,6 +288,7 @@ function TradeReport({
   return (
     <>
       <PageHeader
+        parents={[{ label: 'Inicio', link: { to: '/inicio' } }]}
         title={title}
         description={
           by === 'week'

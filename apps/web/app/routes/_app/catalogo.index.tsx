@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { usePaged } from '@/hooks/use-paged';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
@@ -264,11 +265,27 @@ function ItemTable({
 }) {
   const categoryOf = (row: CatalogItemRowDto) =>
     row.categoryId ? categoryNames.get(row.categoryId) : undefined;
+  const { catalogItem } = useItemActions();
   return (
     <DataTable
       caption="Productos y servicios, en orden alfabético"
       rows={rows}
       rowKey={(row) => row.id}
+      menu={{
+        label: (row) => `Acciones de ${row.name}`,
+        from: 'md',
+        actions: (row) =>
+          catalogItem(
+            {
+              id: row.id,
+              ...(row.kind === 'product' && {
+                sku: row.sku,
+                barcodes: row.barcodes,
+              }),
+            },
+            'Abrir',
+          ),
+      }}
       columns={[
         {
           header: 'Nombre',

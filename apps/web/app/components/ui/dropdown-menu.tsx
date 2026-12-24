@@ -16,11 +16,17 @@ const DropdownMenuTrigger = Menu.Trigger;
 const DropdownMenuRadioGroup = Menu.RadioGroup;
 const DropdownMenuSub = Menu.Sub;
 
-const PANEL =
-  'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-52 origin-(--radix-dropdown-menu-content-transform-origin) overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-popover transition duration-150 ease-out starting:scale-[0.97] starting:opacity-0';
+/** El aspecto de todo menú: también el del clic derecho (`context-menu.tsx`). */
+export const MENU_PANEL =
+  'z-50 min-w-52 overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-popover transition duration-150 ease-out starting:scale-[0.97] starting:opacity-0';
 
-const ITEM =
+const PANEL = `${MENU_PANEL} max-h-(--radix-dropdown-menu-content-available-height) origin-(--radix-dropdown-menu-content-transform-origin)`;
+
+export const MENU_ITEM =
   "relative flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-secondary [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
+
+export const MENU_ITEM_DESTRUCTIVE =
+  'text-destructive data-highlighted:bg-danger-surface [&_svg]:text-destructive';
 
 function DropdownMenuContent({
   className,
@@ -50,12 +56,7 @@ function DropdownMenuItem({
   return (
     <Menu.Item
       data-slot="dropdown-menu-item"
-      className={cn(
-        ITEM,
-        destructive &&
-          'text-destructive data-highlighted:bg-danger-surface [&_svg]:text-destructive',
-        className,
-      )}
+      className={cn(MENU_ITEM, destructive && MENU_ITEM_DESTRUCTIVE, className)}
       {...props}
     />
   );
@@ -69,7 +70,7 @@ function DropdownMenuRadioItem({
   return (
     <Menu.RadioItem
       data-slot="dropdown-menu-radio-item"
-      className={cn(ITEM, 'pr-9', className)}
+      className={cn(MENU_ITEM, 'pr-9', className)}
       {...props}
     >
       {children}
@@ -104,7 +105,7 @@ function DropdownMenuSubTrigger({
   return (
     <Menu.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
-      className={cn(ITEM, 'data-[state=open]:bg-secondary', className)}
+      className={cn(MENU_ITEM, 'data-[state=open]:bg-secondary', className)}
       {...props}
     >
       {children}

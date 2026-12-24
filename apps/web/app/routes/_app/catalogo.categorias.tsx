@@ -4,7 +4,6 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Eye, EyeOff, Pencil, Plus, Tags } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { BackLink } from '@/components/shared/back-link';
 import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ErrorState, ListSkeleton } from '@/components/shared/feedback';
@@ -13,18 +12,18 @@ import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
-import { RowMenu } from '@/components/shared/row-menu';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useAction } from '@/hooks/use-action';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
+import { openActions } from '@/lib/item-actions';
 import { cn } from '@/lib/utils';
 import { categoryFormSchema } from '@/lib/validation';
 
@@ -35,6 +34,7 @@ export const Route = createFileRoute('/_app/catalogo/categorias')({
 function CategoriesPage() {
   const { membership } = useBusiness();
   const { canManage, locked } = useCatalogAccess();
+  const { history } = useItemActions();
   const { pending, error, run, clear } = useAction();
   const path = businessPath(membership.businessId, '/catalog/categories');
   const categories = useResource(`categories|${membership.businessId}`, () =>
@@ -62,8 +62,8 @@ function CategoriesPage() {
 
   return (
     <div className="grid w-full max-w-2xl grid-cols-[minmax(0,1fr)] gap-6">
-      <BackLink to="/catalogo">Catálogo</BackLink>
       <PageHeader
+        parents={[{ label: 'Catálogo', link: { to: '/catalogo' } }]}
         title="Categorías"
         description="Una categoría desactivada deja de ofrecerse, pero lo que ya la tiene la conserva."
         actions={
@@ -108,6 +108,31 @@ function CategoriesPage() {
           caption="Categorías, en orden alfabético"
           rows={categories.data}
           rowKey={(category) => category.id}
+          menu={{
+            label: (category) => `Acciones de ${category.name}`,
+            actions: (category) => [
+              ...openActions('Ver sus ítems', {
+                to: '/catalogo',
+                search: { categoria: category.id },
+              }),
+              history(category.id),
+              canManage && {
+                label: 'Cambiar nombre',
+                icon: Pencil,
+                disabled: locked || pending,
+                onSelect: () => {
+                  clear();
+                  setEditing(category);
+                },
+              },
+              canManage && {
+                label: category.active ? 'Desactivar' : 'Reactivar',
+                icon: category.active ? EyeOff : Eye,
+                disabled: locked || pending,
+                onSelect: () => setActive(category),
+              },
+            ],
+          }}
           columns={[
             {
               header: 'Nombre',
@@ -131,36 +156,6 @@ function CategoriesPage() {
               numeric: true,
               className: 'text-muted-foreground',
               cell: (category) => category.itemCount,
-            },
-            {
-              header: 'Acciones',
-              hideHeader: true,
-              className: 'w-12 text-right',
-              cell: (category) =>
-                canManage && (
-                  <RowMenu
-                    label={`Acciones de ${category.name}`}
-                    disabled={locked || pending}
-                  >
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        clear();
-                        setEditing(category);
-                      }}
-                    >
-                      <Pencil aria-hidden />
-                      Cambiar nombre
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setActive(category)}>
-                      {category.active ? (
-                        <EyeOff aria-hidden />
-                      ) : (
-                        <Eye aria-hidden />
-                      )}
-                      {category.active ? 'Desactivar' : 'Reactivar'}
-                    </DropdownMenuItem>
-                  </RowMenu>
-                ),
             },
           ]}
         />

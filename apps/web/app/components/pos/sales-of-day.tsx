@@ -1,6 +1,6 @@
 import type { IsoDate, SaleDto, SalesPageDto } from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
-import { ChevronLeft, ChevronRight, Receipt } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PanelRight, Receipt } from 'lucide-react';
 import { useState } from 'react';
 import { SaleLines } from '@/components/pos/sale-lines';
 import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { usePaged } from '@/hooks/use-paged';
 import { api } from '@/lib/api';
 import { addDays, formatLongDay, formatTime } from '@/lib/dates';
+import { copyAction } from '@/lib/item-actions';
 import { formatCount } from '@/lib/trade';
 import { cn } from '@/lib/utils';
 
@@ -97,6 +98,19 @@ export function SalesOfDay({
                 rows={rows}
                 rowKey={(sale) => sale.id}
                 selected={open?.id}
+                menu={{
+                  label: (sale) =>
+                    `Acciones de la venta de las ${formatTime(sale.soldAt, timeZone)}`,
+                  from: 'md',
+                  actions: (sale) => [
+                    {
+                      label: 'Ver detalle',
+                      icon: PanelRight,
+                      onSelect: () => setOpen(sale),
+                    },
+                    copyAction('el total', formatClp(sale.total)),
+                  ],
+                }}
                 columns={[
                   {
                     header: 'Hora',

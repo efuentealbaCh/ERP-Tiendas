@@ -5,7 +5,8 @@
 export const BUSINESS_KEY = 'erp.businessId';
 export const storeKey = (businessId: string) => `erp.storeId.${businessId}`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 

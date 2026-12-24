@@ -1,7 +1,6 @@
 import type { CategoryDto } from '@app/types';
 import { createFileRoute } from '@tanstack/react-router';
 import { ProductForm, ServiceForm } from '@/components/catalog/item-form';
-import { BackLink } from '@/components/shared/back-link';
 import { ResourceView } from '@/components/shared/feedback';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
@@ -35,8 +34,8 @@ function NewItemPage() {
 
   return (
     <div className="grid w-full max-w-5xl grid-cols-[minmax(0,1fr)] gap-7">
-      <BackLink to="/catalogo">Catálogo</BackLink>
       <PageHeader
+        parents={[{ label: 'Catálogo', link: { to: '/catalogo' } }]}
         title={tipo === 'servicio' ? 'Nuevo servicio' : 'Nuevo producto'}
         description={
           tipo === 'servicio'

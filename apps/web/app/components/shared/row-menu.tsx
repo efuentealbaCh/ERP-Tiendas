@@ -1,26 +1,27 @@
 import { Ellipsis } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { actionsOf, type ItemActions } from '@/lib/item-actions';
+import { MenuActions } from './item-menu';
 
 /**
- * Las acciones de una fila tras «…». Dentro van `DropdownMenuItem`. Queda sobre
+ * Las acciones de un elemento tras «⋯», las mismas de su `ItemMenu`. Queda sobre
  * el área de la fila, así que sirve junto a `ROW_ACTION`.
  */
 export function RowMenu({
   label,
-  disabled,
-  children,
+  actions,
 }: {
   /** De qué son las acciones: `Acciones de Lácteos`. */
   label: string;
-  disabled?: boolean;
-  children: ReactNode;
+  actions: ItemActions;
 }) {
+  if (actionsOf(actions).length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -29,13 +30,14 @@ export function RowMenu({
           size="icon-sm"
           variant="ghost"
           className="relative z-10 text-muted-foreground"
-          disabled={disabled}
           aria-label={label}
         >
           <Ellipsis aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+      <DropdownMenuContent align="end">
+        <MenuActions actions={actions} Item={DropdownMenuItem} />
+      </DropdownMenuContent>
     </DropdownMenu>
   );
 }

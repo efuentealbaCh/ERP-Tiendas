@@ -5,7 +5,7 @@ import type {
   Page,
 } from '@app/types';
 import { formatClp } from '@app/utils';
-import { ScanBarcode, Search, SearchX, Tags } from 'lucide-react';
+import { Plus, ScanBarcode, Search, SearchX, Tags } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -18,8 +18,10 @@ import { ItemImage } from '@/components/catalog/item-image';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ListSkeleton, PagedView } from '@/components/shared/feedback';
 import { FilterMenu } from '@/components/shared/filters';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { usePaged } from '@/hooks/use-paged';
 import { useResource } from '@/hooks/use-resource';
 import { api, ApiError } from '@/lib/api';
@@ -301,46 +303,57 @@ function ItemTile({
   count: number;
   onAdd: () => void;
 }) {
+  const { catalogItem } = useItemActions();
   return (
     <li>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="focus-ring flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl p-2 text-left hover:bg-muted active:bg-secondary"
+      <ItemMenu
+        actions={[
+          { label: 'Agregar a la cuenta', icon: Plus, onSelect: onAdd },
+          ...catalogItem({
+            id: row.id,
+            sku: row.kind === 'product' ? row.sku : null,
+          }),
+        ]}
       >
-        <ItemImage
-          photo={row.photo}
-          kind={row.kind}
-          name=""
-          categoryId={row.categoryId}
-          size="md"
-        />
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="line-clamp-2 text-sm leading-snug wrap-anywhere">
-            {row.name}
+        <button
+          type="button"
+          onClick={onAdd}
+          className="focus-ring flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl p-2 text-left hover:bg-muted active:bg-secondary data-[state=open]:bg-muted"
+        >
+          <ItemImage
+            photo={row.photo}
+            kind={row.kind}
+            name=""
+            categoryId={row.categoryId}
+            size="md"
+          />
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="line-clamp-2 text-sm leading-snug wrap-anywhere">
+              {row.name}
+            </span>
+            <span className="font-semibold tabular-nums">
+              {row.effectivePrice === null ? (
+                <span className="font-normal text-muted-foreground">
+                  A cotizar
+                </span>
+              ) : (
+                formatClp(row.effectivePrice)
+              )}
+              {row.kind === 'product' && row.unit !== 'unit' && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  {PER_UNIT_LABELS[row.unit]}
+                </span>
+              )}
+            </span>
           </span>
-          <span className="font-semibold tabular-nums">
-            {row.effectivePrice === null ? (
-              <span className="font-normal text-muted-foreground">
-                A cotizar
-              </span>
-            ) : (
-              formatClp(row.effectivePrice)
-            )}
-            {row.kind === 'product' && row.unit !== 'unit' && (
-              <span className="text-xs font-normal text-muted-foreground">
-                {PER_UNIT_LABELS[row.unit]}
-              </span>
-            )}
-          </span>
-        </span>
-        {count > 0 && (
-          <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums">
-            {formatCount(count)}
-            <span className="sr-only"> en la cuenta</span>
-          </span>
-        )}
-      </button>
+          {count > 0 && (
+            <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums">
+              {formatCount(count)}
+              <span className="sr-only"> en la cuenta</span>
+            </span>
+          )}
+        </button>
+      </ItemMenu>
     </li>
   );
 }

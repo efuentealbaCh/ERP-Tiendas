@@ -5,17 +5,19 @@ import type {
   StockRowDto,
 } from '@app/types';
 import { can, formatClp, formatQuantity } from '@app/utils';
-import { Link, type LinkProps } from '@tanstack/react-router';
+import { Link, type LinkOptions } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { StockWarning } from '@/components/inventory/stock-level';
 import { SaleLines } from '@/components/pos/sale-lines';
 import { ResourceView } from '@/components/shared/feedback';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business';
 import { formatTime, todayIn } from '@/lib/dates';
-import { accessTo, sectionOf, type NavItem } from '@/lib/navigation';
+import { copyAction, openAction, type ItemActions } from '@/lib/item-actions';
 
 const ROWS = 5;
 
@@ -25,16 +27,18 @@ interface ListRow {
   title: ReactNode;
   detail?: string;
   value?: ReactNode;
+  /** Las propias, además de abrir la lista. */
+  actions: ItemActions;
 }
 
-type Target = Pick<LinkProps, 'to' | 'search'>;
+type Target = Pick<LinkOptions, 'to' | 'search'> & { label: string };
 
 /** Una lista corta del día: el título y cada fila llevan a su sección. */
 function TodayList({
   path,
   title,
   empty,
-  target,
+  target: { label: openLabel, ...target },
   load,
 }: {
   path: string;
@@ -63,33 +67,39 @@ function TodayList({
             <p className="py-2 text-sm text-muted-foreground">{empty}</p>
           ) : (
             <ul className="-mx-2 grid grid-cols-[minmax(0,1fr)]">
-              {data.map(({ key, lead, title: name, detail, value }) => (
-                <li key={key}>
-                  <Link
-                    {...target}
-                    className="focus-ring flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-muted"
-                  >
-                    {lead && (
-                      <span className="shrink-0 text-muted-foreground tabular-nums">
-                        {lead}
-                      </span>
-                    )}
-                    <span className="grid min-w-0 flex-1">
-                      <span className="truncate font-medium">{name}</span>
-                      {detail && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {detail}
+              {data.map(
+                ({ key, lead, title: name, detail, value, actions }) => (
+                  <li key={key}>
+                    <ItemMenu
+                      actions={[openAction(openLabel, target), ...actions]}
+                    >
+                      <Link
+                        {...target}
+                        className="focus-ring flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-muted data-[state=open]:bg-muted"
+                      >
+                        {lead && (
+                          <span className="shrink-0 text-muted-foreground tabular-nums">
+                            {lead}
+                          </span>
+                        )}
+                        <span className="grid min-w-0 flex-1">
+                          <span className="truncate font-medium">{name}</span>
+                          {detail && (
+                            <span className="truncate text-xs text-muted-foreground">
+                              {detail}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    {value && (
-                      <span className="flex shrink-0 items-center gap-2 font-medium tabular-nums">
-                        {value}
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              ))}
+                        {value && (
+                          <span className="flex shrink-0 items-center gap-2 font-medium tabular-nums">
+                            {value}
+                          </span>
+                        )}
+                      </Link>
+                    </ItemMenu>
+                  </li>
+                ),
+              )}
             </ul>
           )
         }
@@ -107,14 +117,8 @@ export function TodayLists({
   storePath: string;
   timeZone: string;
 }) {
-  const {
-    membership: { roles },
-    enabledModules,
-  } = useBusiness();
-  const opens = (to: NavItem['to']) => {
-    const section = sectionOf(to);
-    return section && accessTo(section, roles, enabledModules) === 'allowed';
-  };
+  const { roles } = useBusiness().membership;
+  const { opens, catalogItem, appointment } = useItemActions();
   const appointments = opens('/agenda') && can(roles, 'agenda.manage');
   const sales = opens('/caja');
   const stock = opens('/inventario');
@@ -127,7 +131,7 @@ export function TodayLists({
             path={`${storePath}/appointments`}
             title="Próximas citas de hoy"
             empty="No quedan citas para hoy."
-            target={{ to: '/agenda' }}
+            target={{ label: 'Ver en la agenda', to: '/agenda' }}
             load={async () => {
               const list = await api.request<AppointmentDto[]>(
                 `${storePath}/appointments`,
@@ -140,11 +144,12 @@ export function TodayLists({
                     Date.parse(endsAt) > Date.now(),
                 )
                 .slice(0, ROWS)
-                .map(({ id, startsAt, customer, service }) => ({
-                  key: id,
-                  lead: formatTime(startsAt, timeZone),
-                  title: customer.name,
-                  detail: service.name,
+                .map((item) => ({
+                  key: item.id,
+                  lead: formatTime(item.startsAt, timeZone),
+                  title: item.customer.name,
+                  detail: item.service.name,
+                  actions: appointment(item),
                 }));
             }}
           />
@@ -154,7 +159,11 @@ export function TodayLists({
             path={`${storePath}/sales`}
             title="Últimas ventas de hoy"
             empty="Todavía no hay ventas hoy."
-            target={{ to: '/caja', search: { ver: 'ventas' } }}
+            target={{
+              label: 'Ver las ventas del día',
+              to: '/caja',
+              search: { ver: 'ventas' },
+            }}
             load={async () => {
               const { items } = await api.request<SalesPageDto>(
                 `${storePath}/sales`,
@@ -166,6 +175,7 @@ export function TodayLists({
                 title: <SaleLines sale={sale} />,
                 value:
                   sale.status === 'voided' ? 'Anulada' : formatClp(sale.total),
+                actions: [copyAction('el total', formatClp(sale.total))],
               }));
             }}
           />
@@ -175,7 +185,11 @@ export function TodayLists({
             path={`${storePath}/inventory`}
             title="Por reponer"
             empty="Todo está sobre su mínimo."
-            target={{ to: '/inventario', search: { estado: 'bajo' } }}
+            target={{
+              label: 'Ver en el inventario',
+              to: '/inventario',
+              search: { estado: 'bajo' },
+            }}
             load={async () => {
               const { items } = await api.request<Page<StockRowDto>>(
                 `${storePath}/inventory`,
@@ -184,6 +198,7 @@ export function TodayLists({
               return items.map((row) => ({
                 key: row.itemId,
                 title: row.name,
+                actions: catalogItem({ id: row.itemId, sku: row.sku }),
                 value: (
                   <>
                     <StockWarning status={row.status} />

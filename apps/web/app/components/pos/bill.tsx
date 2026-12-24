@@ -1,11 +1,13 @@
 import type { PaymentMethod } from '@app/types';
 import { formatClp, formatQuantity } from '@app/utils';
-import { Minus, Plus, ShoppingCart } from 'lucide-react';
+import { Minus, Pencil, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { FormField } from '@/components/shared/form-field';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { Notice } from '@/components/shared/notice';
 import { PriceTag } from '@/components/shared/price-tag';
 import { Button } from '@/components/ui/button';
+import { useItemActions } from '@/hooks/use-item-actions';
 import {
   availableCredit,
   cartTotals,
@@ -231,58 +233,76 @@ function BillLine({
 }) {
   const { item, quantity, discount } = line;
   const counted = item.unit === 'unit';
+  const { catalogItem } = useItemActions();
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-1.5">
-      <button
-        type="button"
-        aria-label={`Cambiar ${item.name}`}
-        className="focus-ring col-span-2 flex cursor-pointer items-start justify-between gap-3 rounded-md text-left text-sm font-medium hover:text-primary"
-        onClick={onEdit}
-      >
-        <span className="line-clamp-2 wrap-anywhere">{item.name}</span>
-        <span className="shrink-0 tabular-nums">
-          {formatClp(lineTotal(line))}
-        </span>
-      </button>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        {counted
-          ? `${formatClp(item.price)} cada uno`
-          : `${formatQuantity(quantity, item.unit)} a ${formatClp(item.price)}${PER_UNIT_LABELS[item.unit]}`}
-        {discount > 0 && (
-          <span className="block text-success">
-            {formatClp(discount)} de descuento
+    <ItemMenu
+      actions={[
+        {
+          label: counted ? 'Cambiar cantidad' : 'Cambiar peso',
+          icon: Pencil,
+          onSelect: onEdit,
+        },
+        ...catalogItem({ id: item.id }),
+        {
+          label: 'Quitar de la cuenta',
+          icon: Trash2,
+          destructive: true,
+          onSelect: () => onQuantity(0),
+        },
+      ]}
+    >
+      <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-1.5">
+        <button
+          type="button"
+          aria-label={`Cambiar ${item.name}`}
+          className="focus-ring col-span-2 flex cursor-pointer items-start justify-between gap-3 rounded-md text-left text-sm font-medium hover:text-primary"
+          onClick={onEdit}
+        >
+          <span className="line-clamp-2 wrap-anywhere">{item.name}</span>
+          <span className="shrink-0 tabular-nums">
+            {formatClp(lineTotal(line))}
           </span>
+        </button>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {counted
+            ? `${formatClp(item.price)} cada uno`
+            : `${formatQuantity(quantity, item.unit)} a ${formatClp(item.price)}${PER_UNIT_LABELS[item.unit]}`}
+          {discount > 0 && (
+            <span className="block text-success">
+              {formatClp(discount)} de descuento
+            </span>
+          )}
+        </p>
+        {counted ? (
+          <div className="flex items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Quitar uno de ${item.name}`}
+              onClick={() => onQuantity(quantity - 1)}
+            >
+              <Minus aria-hidden />
+            </Button>
+            <span className="min-w-7 text-center text-sm font-semibold tabular-nums">
+              {quantity}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Agregar uno de ${item.name}`}
+              onClick={() => onQuantity(quantity + 1)}
+            >
+              <Plus aria-hidden />
+            </Button>
+          </div>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+            Cambiar peso
+          </Button>
         )}
-      </p>
-      {counted ? (
-        <div className="flex items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Quitar uno de ${item.name}`}
-            onClick={() => onQuantity(quantity - 1)}
-          >
-            <Minus aria-hidden />
-          </Button>
-          <span className="min-w-7 text-center text-sm font-semibold tabular-nums">
-            {quantity}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Agregar uno de ${item.name}`}
-            onClick={() => onQuantity(quantity + 1)}
-          >
-            <Plus aria-hidden />
-          </Button>
-        </div>
-      ) : (
-        <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-          Cambiar peso
-        </Button>
-      )}
-    </li>
+      </li>
+    </ItemMenu>
   );
 }

@@ -3,9 +3,11 @@ import { formatClp } from '@app/utils';
 import { Link } from '@tanstack/react-router';
 import { Table2 } from 'lucide-react';
 import { ErrorState } from '@/components/shared/feedback';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { Segmented } from '@/components/shared/filters';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { useTrade } from '@/hooks/use-trade';
 import {
   averageOf,
@@ -59,6 +61,7 @@ function SeriesTotal({
 
 function TopItems({ items }: { items: TradeDto['topItems'] }) {
   const max = items[0]?.total ?? 0;
+  const { catalogItem } = useItemActions();
   return (
     <section aria-labelledby="mas-vendido" className="grid gap-5">
       <h3 id="mas-vendido" className="font-semibold">
@@ -66,31 +69,36 @@ function TopItems({ items }: { items: TradeDto['topItems'] }) {
       </h3>
       <ol className="grid gap-4">
         {items.map((item) => (
-          <li key={item.itemId} className="grid gap-1.5 text-sm">
-            <div className="flex items-start justify-between gap-3">
-              <Link
-                to="/catalogo/$itemId"
-                params={{ itemId: item.itemId }}
-                className="focus-ring min-w-0 rounded-sm font-medium wrap-anywhere hover:text-primary"
-              >
-                {item.name}
-              </Link>
-              <span className="shrink-0 tabular-nums">
-                {formatClp(item.total)}
+          <ItemMenu
+            key={item.itemId}
+            actions={catalogItem({ id: item.itemId })}
+          >
+            <li className="-mx-2 -my-1.5 grid gap-1.5 rounded-lg px-2 py-1.5 text-sm data-[state=open]:bg-muted">
+              <div className="flex items-start justify-between gap-3">
+                <Link
+                  to="/catalogo/$itemId"
+                  params={{ itemId: item.itemId }}
+                  className="focus-ring min-w-0 rounded-sm font-medium wrap-anywhere hover:text-primary"
+                >
+                  {item.name}
+                </Link>
+                <span className="shrink-0 tabular-nums">
+                  {formatClp(item.total)}
+                </span>
+              </div>
+              <svg aria-hidden width="100%" height={6}>
+                <rect
+                  width={`${(item.total / max) * 100}%`}
+                  height={6}
+                  rx={3}
+                  className="fill-chart-sales"
+                />
+              </svg>
+              <span className="text-xs text-muted-foreground">
+                {describeSold(item)}
               </span>
-            </div>
-            <svg aria-hidden width="100%" height={6}>
-              <rect
-                width={`${(item.total / max) * 100}%`}
-                height={6}
-                rx={3}
-                className="fill-chart-sales"
-              />
-            </svg>
-            <span className="text-xs text-muted-foreground">
-              {describeSold(item)}
-            </span>
-          </li>
+            </li>
+          </ItemMenu>
         ))}
       </ol>
     </section>

@@ -1,8 +1,10 @@
 import type { StoreDto, StorePriceDto } from '@app/types';
 import { effectivePrice, formatClp } from '@app/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Pencil, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
@@ -15,6 +17,7 @@ import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useBusiness } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
+import { copyAction } from '@/lib/item-actions';
 import { storePriceFormSchema } from '@/lib/validation';
 
 /**
@@ -56,65 +59,84 @@ export function StorePrices({
           const override = own.get(store.id) ?? null;
           const price = effectivePrice(catalogPrice, override);
           const canEdit = store.active && canSetStorePrice(store.id);
+          const edit = () => {
+            clear();
+            setEditing(store);
+          };
+          const applyCatalogPrice = () =>
+            void run(async () => {
+              await api.request(path(store.id), { method: 'DELETE' });
+              await onChanged();
+            });
+          const editLabel = override === null ? 'Fijar precio' : 'Cambiar';
           return (
-            <li
+            <ItemMenu
               key={store.id}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+              actions={[
+                canEdit && {
+                  label: editLabel,
+                  icon: Pencil,
+                  disabled: locked || pending,
+                  onSelect: edit,
+                },
+                canEdit &&
+                  override !== null && {
+                    label: 'Usar el del catálogo',
+                    icon: Undo2,
+                    disabled: locked || pending,
+                    onSelect: applyCatalogPrice,
+                  },
+                copyAction('el precio', price !== null && formatClp(price)),
+              ]}
             >
-              <div className="grid min-w-0 gap-0.5">
-                <span className="font-medium">
-                  {store.name}
-                  {!store.active && (
-                    <span className="font-normal text-muted-foreground">
-                      {' '}
-                      (desactivado)
-                    </span>
-                  )}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  <span className="text-foreground tabular-nums">
-                    {price === null ? 'A cotizar' : formatClp(price)}
+              <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="grid min-w-0 gap-0.5">
+                  <span className="font-medium">
+                    {store.name}
+                    {!store.active && (
+                      <span className="font-normal text-muted-foreground">
+                        {' '}
+                        (desactivado)
+                      </span>
+                    )}
                   </span>
-                  {override === null ? ', del catálogo' : ', precio del local'}
-                </span>
-              </div>
-              {canEdit && (
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={locked || pending}
-                    aria-label={`${override === null ? 'Fijar' : 'Cambiar'} el precio en ${store.name}`}
-                    onClick={() => {
-                      clear();
-                      setEditing(store);
-                    }}
-                  >
-                    {override === null ? 'Fijar precio' : 'Cambiar'}
-                  </Button>
-                  {override !== null && (
+                  <span className="text-sm text-muted-foreground">
+                    <span className="text-foreground tabular-nums">
+                      {price === null ? 'A cotizar' : formatClp(price)}
+                    </span>
+                    {override === null
+                      ? ', del catálogo'
+                      : ', precio del local'}
+                  </span>
+                </div>
+                {canEdit && (
+                  <div className="flex gap-2">
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
+                      variant="secondary"
                       disabled={locked || pending}
-                      aria-label={`Volver al precio del catálogo en ${store.name}`}
-                      onClick={() =>
-                        void run(async () => {
-                          await api.request(path(store.id), {
-                            method: 'DELETE',
-                          });
-                          await onChanged();
-                        })
-                      }
+                      aria-label={`${override === null ? 'Fijar' : 'Cambiar'} el precio en ${store.name}`}
+                      onClick={edit}
                     >
-                      Usar el del catálogo
+                      {editLabel}
                     </Button>
-                  )}
-                </div>
-              )}
-            </li>
+                    {override !== null && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={locked || pending}
+                        aria-label={`Volver al precio del catálogo en ${store.name}`}
+                        onClick={applyCatalogPrice}
+                      >
+                        Usar el del catálogo
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </li>
+            </ItemMenu>
           );
         })}
       </ul>

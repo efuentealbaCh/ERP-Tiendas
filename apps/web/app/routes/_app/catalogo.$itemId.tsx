@@ -9,12 +9,11 @@ import { useState, type ReactNode } from 'react';
 import { ItemImage } from '@/components/catalog/item-image';
 import { ProductForm, ServiceForm } from '@/components/catalog/item-form';
 import { StorePrices } from '@/components/catalog/store-prices';
-import { BackLink } from '@/components/shared/back-link';
 import { ResourceView } from '@/components/shared/feedback';
 import { ImageUpload } from '@/components/shared/image-upload';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
-import { PageHeader } from '@/components/shared/page-header';
+import { PageHeader, type Crumb } from '@/components/shared/page-header';
 import { PriceTag } from '@/components/shared/price-tag';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +29,8 @@ export const Route = createFileRoute('/_app/catalogo/$itemId')({
   component: ItemPage,
 });
 
+const CATALOG: Crumb = { label: 'Catálogo', link: { to: '/catalogo' } };
+
 function ItemPage() {
   const { itemId } = Route.useParams();
   const { membership } = useBusiness();
@@ -44,7 +45,9 @@ function ItemPage() {
 
   return (
     <div className="grid w-full max-w-5xl grid-cols-[minmax(0,1fr)] gap-7">
-      <BackLink to="/catalogo">Catálogo</BackLink>
+      {!(item.data && categories.data) && (
+        <PageHeader parents={[CATALOG]} title="Ítem" />
+      )}
       <ResourceView resource={item}>
         {(detail) => (
           <ResourceView resource={categories}>
@@ -121,9 +124,24 @@ function ItemDetail({
       }
     />
   );
+  const category = categories.find(({ id }) => id === base.categoryId);
   return (
     <>
       <PageHeader
+        parents={[
+          CATALOG,
+          ...(category
+            ? [
+                {
+                  label: category.name,
+                  link: {
+                    to: '/catalogo' as const,
+                    search: { categoria: category.id },
+                  },
+                },
+              ]
+            : []),
+        ]}
         title={base.name}
         description={
           !base.active && (

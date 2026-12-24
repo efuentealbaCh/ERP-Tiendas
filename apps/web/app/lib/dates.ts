@@ -48,6 +48,12 @@ export const formatLongDay = (day: IsoDate) => {
   return text.charAt(0).toLocaleUpperCase('es-CL') + text.slice(1);
 };
 
+const shortDay = dayFormat({ day: 'numeric', month: 'short' });
+
+/** `23 dic`. */
+export const formatShortDay = (day: IsoDate) =>
+  shortDay(day).replace('.', '').replace('-', ' ');
+
 /** `mié`. */
 const weekday = dayFormat({ weekday: 'short' });
 export const formatWeekday = (day: IsoDate) => weekday(day).replace('.', '');

@@ -11,6 +11,7 @@ import { StoreForm } from '@/components/settings/store-form';
 import { timezoneLabel } from '@/lib/labels';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { ROW_ACTION } from '@/components/shared/data-table';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
@@ -20,12 +21,13 @@ import { Section } from '@/components/shared/section';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
 import { useBusiness, useChangeLock } from '@/lib/business';
 import { businessPath } from '@/lib/business-path';
+import { copyAction, type ItemActions } from '@/lib/item-actions';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { businessSchema } from '@/lib/validation';
@@ -220,6 +222,7 @@ type StoreDialog =
 function Stores() {
   const { membership, stores, reload } = useBusiness();
   const { locked } = useChangeLock('settings.manage');
+  const { history } = useItemActions();
   const path = businessPath(membership.businessId, '/stores');
   const [dialog, setDialog] = useState<StoreDialog | null>(null);
   const close = () => setDialog(null);
@@ -252,6 +255,24 @@ function Stores() {
     toast(`«${store.name}» quedó ${store.active ? 'desactivado' : 'activo'}.`);
   };
 
+  const actionsOf = (store: StoreDto): ItemActions => [
+    {
+      label: 'Editar',
+      icon: Pencil,
+      disabled: locked,
+      onSelect: () => setDialog({ kind: 'edit', store }),
+    },
+    copyAction('la dirección', store.address),
+    history(store.id),
+    {
+      label: store.active ? 'Desactivar' : 'Reactivar',
+      icon: Power,
+      destructive: store.active,
+      disabled: locked,
+      onSelect: () => setDialog({ kind: 'status', store }),
+    },
+  ];
+
   return (
     <Section
       title="Locales"
@@ -270,51 +291,39 @@ function Stores() {
     >
       <ul aria-label="Locales del negocio" className="-mx-3 grid">
         {stores.map((store) => (
-          <li
-            key={store.id}
-            className="relative flex min-h-14 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm has-[[data-row-action]]:hover:bg-muted"
-          >
-            <div className="grid min-w-0 justify-items-start gap-0.5">
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
-                {locked ? (
-                  <span className="font-medium wrap-anywhere">
-                    {store.name}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    data-row-action
-                    aria-label={`Editar el local ${store.name}`}
-                    className={cn(ROW_ACTION, 'min-w-0 wrap-anywhere')}
-                    onClick={() => setDialog({ kind: 'edit', store })}
-                  >
-                    {store.name}
-                  </button>
-                )}
-                {!store.active && <StatusBadge>Desactivado</StatusBadge>}
-              </span>
-              <span className="text-xs wrap-anywhere text-muted-foreground">
-                {store.address ?? 'Sin dirección'}
-                {store.timezone !== DEFAULT_TIMEZONE &&
-                  `. Hora de ${timezoneLabel(store.timezone)}`}
-              </span>
-            </div>
-            <RowMenu label={`Acciones de ${store.name}`} disabled={locked}>
-              <DropdownMenuItem
-                onSelect={() => setDialog({ kind: 'edit', store })}
-              >
-                <Pencil aria-hidden />
-                Editar
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                destructive={store.active}
-                onSelect={() => setDialog({ kind: 'status', store })}
-              >
-                <Power aria-hidden />
-                {store.active ? 'Desactivar' : 'Reactivar'}
-              </DropdownMenuItem>
-            </RowMenu>
-          </li>
+          <ItemMenu key={store.id} actions={actionsOf(store)}>
+            <li className="relative flex min-h-14 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm has-[[data-row-action]]:hover:bg-muted data-[state=open]:bg-muted">
+              <div className="grid min-w-0 justify-items-start gap-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  {locked ? (
+                    <span className="font-medium wrap-anywhere">
+                      {store.name}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      data-row-action
+                      aria-label={`Editar el local ${store.name}`}
+                      className={cn(ROW_ACTION, 'min-w-0 wrap-anywhere')}
+                      onClick={() => setDialog({ kind: 'edit', store })}
+                    >
+                      {store.name}
+                    </button>
+                  )}
+                  {!store.active && <StatusBadge>Desactivado</StatusBadge>}
+                </span>
+                <span className="text-xs wrap-anywhere text-muted-foreground">
+                  {store.address ?? 'Sin dirección'}
+                  {store.timezone !== DEFAULT_TIMEZONE &&
+                    `. Hora de ${timezoneLabel(store.timezone)}`}
+                </span>
+              </div>
+              <RowMenu
+                label={`Acciones de ${store.name}`}
+                actions={actionsOf(store)}
+              />
+            </li>
+          </ItemMenu>
         ))}
       </ul>
       {dialog?.kind === 'create' && (
