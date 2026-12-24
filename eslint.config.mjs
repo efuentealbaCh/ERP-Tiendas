@@ -24,6 +24,11 @@ export default tseslint.config(
     },
     rules: {
       'no-console': 'error',
+      // `{ sortKey: _, ...row }` es la forma de quitar un campo de una fila.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { ignoreRestSiblings: true },
+      ],
     },
   },
 );
