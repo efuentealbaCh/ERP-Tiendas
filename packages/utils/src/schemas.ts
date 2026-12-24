@@ -36,6 +36,7 @@ import {
   type UpdateProductRequest,
   type UpdateServiceRequest,
   AUDIT_ACTIONS,
+  AUDIT_AREAS,
   AUDIT_ENTITIES,
   BUSINESS_STATUSES,
   EMAIL_ADDRESS_PATTERN,
@@ -44,6 +45,7 @@ import {
   PASSWORD_MIN_LENGTH,
   ROLES,
   type AcceptInvitationRequest,
+  type AuditArea,
   type AuditQuery,
   type ChangeBusinessStatusRequest,
   type ChangePasswordRequest,
@@ -422,6 +424,10 @@ export const auditQuerySchema: z.ZodType<AuditQuery> = z.strictObject({
     .optional(),
   limit: pageLimitSchema.optional(),
   storeId: uuidSchema.optional(),
+  actorUserId: uuidSchema.optional(),
+  area: z
+    .enum(Object.keys(AUDIT_AREAS) as AuditArea[], { error: INVALID_OPTION })
+    .optional(),
   entity: z.enum(AUDIT_ENTITIES, { error: INVALID_OPTION }).optional(),
   entityId: uuidSchema.optional(),
   action: z.enum(AUDIT_ACTIONS, { error: INVALID_OPTION }).optional(),

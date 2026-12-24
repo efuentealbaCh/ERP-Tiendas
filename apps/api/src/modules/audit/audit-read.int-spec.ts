@@ -46,6 +46,7 @@ interface Seed {
   action?: string;
   entity?: string;
   entityId?: string | null;
+  actorUserId?: string;
   reason?: string;
 }
 
@@ -53,8 +54,8 @@ interface Seed {
 async function seed(label: string, entry: Seed): Promise<string> {
   const [row] = await api.sql<{ id: string }>(
     `INSERT INTO audit_log (business_id, store_id, at, actor_kind, actor_name,
-       action, entity, entity_id, reason)
-     VALUES ($1, $2, $3, 'member', 'Dueña', $4, $5, $6, $7) RETURNING id`,
+       action, entity, entity_id, reason, actor_user_id)
+     VALUES ($1, $2, $3, 'member', 'Dueña', $4, $5, $6, $7, $8) RETURNING id`,
     [
       entry.businessId ?? A.id,
       entry.storeId ?? null,
@@ -63,6 +64,7 @@ async function seed(label: string, entry: Seed): Promise<string> {
       entry.entity ?? 'store',
       entry.entityId ?? null,
       label,
+      entry.actorUserId ?? null,
     ],
   );
   return row!.id;
@@ -217,6 +219,7 @@ describe('the entries', () => {
           action: 'store.created',
           entity: 'store',
           entityId: created.body.id,
+          subject: 'Registrado',
           before: null,
           after: {
             name: 'Registrado',
@@ -228,6 +231,31 @@ describe('the entries', () => {
         },
       ],
       nextCursor: null,
+    });
+  });
+
+  it('names the item whose price changed, which the change itself does not', async () => {
+    const owner = await api.signIn(A.owner);
+    const items = `/businesses/${A.id}/catalog/items`;
+    const created = await owner.post(items, {
+      kind: 'product',
+      name: 'Aceite de oliva',
+      price: 5990,
+    });
+    expect(created.status).toBe(201);
+    await owner.patch(`${items}/${created.body.id}`, {
+      price: 6490,
+      revision: created.body.revision,
+    });
+
+    const [item] = (
+      await owner.get(audit(A, '?action=catalog_item.price_changed'))
+    ).body.items;
+
+    expect(item).toMatchObject({
+      subject: 'Aceite de oliva',
+      before: { price: 5990 },
+      after: { price: 6490 },
     });
   });
 
@@ -275,6 +303,7 @@ describe('filters', () => {
       action: 'business.updated',
       entity: 'business',
       entityId: A.id,
+      actorUserId: A.owner.id,
     });
   });
 
@@ -283,6 +312,9 @@ describe('filters', () => {
     ['entity', () => '?entity=store', ['editado', 'creado']],
     ['entityId', () => `?entityId=${ENTITY_ID}`, ['creado']],
     ['action', () => '?action=business.updated', ['negocio']],
+    ['area', () => '?area=business', ['negocio', 'editado', 'creado']],
+    ['area without entries', () => '?area=team', []],
+    ['actorUserId', () => `?actorUserId=${A.owner.id}`, ['negocio']],
     [
       'several at once',
       () => `?entity=store&storeId=${A.storeId}&action=store.created`,
@@ -323,6 +355,8 @@ describe('filters', () => {
     '?storeId=centro',
     '?entityId=1',
     '?entity=sale',
+    '?area=ventas',
+    '?actorUserId=1',
     '?action=sale.voided',
     '?from=2026-02-30',
     '?from=ayer',

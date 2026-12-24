@@ -20,6 +20,14 @@ export const AUDIT_ENTITIES = [
 ] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
+/** Las partes del negocio en que se agrupa el registro para consultarlo. */
+export const AUDIT_AREAS = {
+  catalog: ['category', 'catalog_item', 'store_price'],
+  team: ['invitation', 'membership', 'member_pin', 'user'],
+  business: ['business', 'store', 'business_module'],
+} as const satisfies Record<string, readonly AuditEntity[]>;
+export type AuditArea = keyof typeof AUDIT_AREAS;
+
 /** Acciones (código estable `entidad.verbo`). */
 export const AUDIT_ACTIONS = [
   'business.created',
@@ -113,6 +121,11 @@ export interface AuditEntryDto {
   action: AuditAction;
   entity: AuditEntity;
   entityId: Uuid | null;
+  /**
+   * El nombre actual de lo que cambió (el ítem, la categoría, el local o la
+   * persona); `null` si no tiene uno propio.
+   */
+  subject: string | null;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   reason: string | null;
@@ -124,6 +137,9 @@ export interface AuditEntryDto {
  */
 export interface AuditQuery extends CursorQuery {
   storeId?: Uuid;
+  /** Lo que hizo esta persona. */
+  actorUserId?: Uuid;
+  area?: AuditArea;
   entity?: AuditEntity;
   entityId?: Uuid;
   action?: AuditAction;

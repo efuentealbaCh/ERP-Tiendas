@@ -183,6 +183,23 @@ export class ItemRepository {
     return rows[0] ?? null;
   }
 
+  /** Los nombres de esos ítems, activos o no. */
+  async names(
+    tx: Tx,
+    businessId: string,
+    itemIds: readonly string[],
+  ): Promise<{ id: string; name: string }[]> {
+    return tx.db
+      .select({ id: catalogItems.id, name: catalogItems.name })
+      .from(catalogItems)
+      .where(
+        and(
+          eq(catalogItems.businessId, businessId),
+          inArray(catalogItems.id, [...itemIds]),
+        ),
+      );
+  }
+
   /**
    * Una página en el orden de D10. `strpos` y no `LIKE`: `%`, `_` y `\` del
    * texto buscado no son comodines y no hay nada que escapar (R12).

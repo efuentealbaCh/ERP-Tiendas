@@ -1,4 +1,5 @@
 import {
+  AUDIT_AREAS,
   DEFAULT_TIMEZONE,
   type AuditAction,
   type AuditActorKind,
@@ -96,7 +97,10 @@ const LISTED = {
 const dayStart = (day: SQL) =>
   sql`${day}::timestamp AT TIME ZONE ${DEFAULT_TIMEZONE}`;
 
-function toEntry(row: ListedRow): AuditEntryDto {
+/** Una entrada sin el nombre de lo que cambió, que es de otros módulos. */
+export type ListedEntry = Omit<AuditEntryDto, 'subject'>;
+
+function toEntry(row: ListedRow): ListedEntry {
   return {
     id: row.id,
     at: row.at.toISOString(),
@@ -128,9 +132,10 @@ export class AuditRepository {
     tx: Tx,
     businessId: string,
     search: AuditSearch,
-  ): Promise<{ entry: AuditEntryDto; position: InstantPosition }[]> {
-    const { visible, storeId, entity, entityId, action, from, to, after } =
+  ): Promise<{ entry: ListedEntry; position: InstantPosition }[]> {
+    const { visible, storeId, actorUserId, area, entity, entityId, action } =
       search;
+    const { from, to, after } = search;
     const rows = await tx.db
       .select(LISTED)
       .from(auditLog)
@@ -143,6 +148,12 @@ export class AuditRepository {
               ? isNotNull(auditLog.storeId)
               : inArray(auditLog.storeId, visible),
           storeId === undefined ? undefined : eq(auditLog.storeId, storeId),
+          actorUserId === undefined
+            ? undefined
+            : eq(auditLog.actorUserId, actorUserId),
+          area === undefined
+            ? undefined
+            : inArray(auditLog.entity, AUDIT_AREAS[area]),
           entity === undefined ? undefined : eq(auditLog.entity, entity),
           entityId === undefined ? undefined : eq(auditLog.entityId, entityId),
           action === undefined ? undefined : eq(auditLog.action, action),
