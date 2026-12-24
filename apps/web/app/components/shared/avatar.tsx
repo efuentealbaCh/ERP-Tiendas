@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { initialsOf } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const SIZES = {
@@ -6,15 +7,6 @@ const SIZES = {
   md: 'size-10 text-sm',
   lg: 'size-12 text-base',
 };
-
-const initialsOf = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0])
-    .join('')
-    .toLocaleUpperCase('es-CL');
 
 /** Iniciales de una persona o un negocio, o su logo. Acompaña a un nombre visible. */
 export function Avatar({
