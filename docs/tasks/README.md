@@ -55,6 +55,6 @@ Las tareas marcadas **«Requiere decisión»** no se empiezan sin ella. Cada arc
 | Gateway Socket.IO, adaptador de Valkey y emisor de los workers | T3.3 | Propuesta |
 | Cola `notif` y avisos push (VAPID) | T3.5 | Propuesta |
 | Cola `pdf` y PDF en el bucket privado | T4.9 | Propuesta |
-| `pnpm seed:demo` | T4.11 | Propuesta: primer momento con catálogo, stock y caja |
+| Turnos, pagos y movimientos en `bun run dev:seed` | T4.11 | Propuesta: primer momento con catálogo, stock y caja |
 | `pnpm test:e2e` (`CLAUDE.md` lo pide antes de desplegar; hoy esas pruebas corren dentro de `test:int`) | [later.md](later.md) | Sin fase |
 | `infra/scripts/deploy.sh` | [later.md](later.md) | Antes del primer despliegue |

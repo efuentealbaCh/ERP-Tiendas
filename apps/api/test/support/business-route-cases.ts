@@ -19,6 +19,7 @@ export interface Ids {
   readonly categoryId: string;
   /** Un producto de esa categoría con `SHARED_BARCODE`. */
   readonly itemId: string;
+  readonly customerId: string;
 }
 
 /**
@@ -31,6 +32,7 @@ export const FOREIGN_PARAMS: Readonly<Record<keyof Ids, string>> = {
   invitationId: 'INVITATION_NOT_FOUND',
   categoryId: 'CATEGORY_NOT_FOUND',
   itemId: 'ITEM_NOT_FOUND',
+  customerId: 'CUSTOMER_NOT_FOUND',
 };
 
 /** Parámetros que no son ids de un negocio, con el valor que usan los casos. */
@@ -165,6 +167,17 @@ export const ISOLATION_CASES: Readonly<Record<string, IsolationCase>> = {
     body: () => ({ price: 1500 }),
   },
   [`DELETE ${STORE}/catalog/items/:itemId/price`]: {},
+  [`GET ${STORE}/dashboard`]: {},
+  [`GET ${STORE}/dashboard/trade`]: { query: () => ({ days: '7' }) },
+  [`GET ${STORE}/inventory`]: {},
+  [`GET ${STORE}/inventory/summary`]: {},
+  [`GET ${STORE}/sales`]: {},
+  [`GET ${STORE}/appointments`]: {
+    query: () => ({ from: '2026-06-09', days: '1' }),
+  },
+  [`GET ${BUSINESS}/customers`]: {},
+  [`GET ${BUSINESS}/customers/summary`]: {},
+  [`GET ${BUSINESS}/customers/:customerId`]: {},
   [`GET ${STORE}/catalog/lookup`]: {
     query: () => ({ code: SHARED_BARCODE }),
   },

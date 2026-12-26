@@ -33,11 +33,12 @@ El proyecto adopta el stack de Munch-Mate:
 
 ## Estado actual
 
-El proyecto partió desde cero sobre el stack objetivo. La [fase 0](docs/tasks/phase-0.md) está terminada y la [fase 1](docs/tasks/phase-1.md) (acceso, negocios, locales y miembros) está terminada. Inicio, caja, inventario, agenda y clientes siguen siendo una **plantilla con datos de ejemplo**. La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
+El proyecto partió desde cero sobre el stack objetivo. La [fase 0](docs/tasks/phase-0.md) está terminada y la [fase 1](docs/tasks/phase-1.md) (acceso, negocios, locales y miembros) está terminada. Todas las pantallas leen datos reales de la api; inventario, agenda y clientes son **de solo lectura** y la caja todavía no guarda ventas. La versión inicial (NestJS + React) queda en el historial de git (commit `51fcedb`).
 
 ```bash
 bun install
-bun run dev   # web en http://localhost:3100; el ingreso requiere la infraestructura (ver CONTRIBUTING.md)
+bun run dev:setup   # infraestructura, migraciones y cuentas de prueba (con el .env creado)
+bun run dev         # web en http://localhost:3100; entra sola, con un selector de rol (ver CONTRIBUTING.md)
 ```
 
 - Un `.env` creado antes de T1.7 necesita además `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM` (ver [Preparar el equipo](CONTRIBUTING.md#preparar-el-equipo)).
@@ -56,7 +57,7 @@ bun run dev   # web en http://localhost:3100; el ingreso requiere la infraestruc
 - [docs/PRODUCT.md](docs/PRODUCT.md): alcance y modelo de datos.
 - [ROADMAP.md](ROADMAP.md): fases y tareas.
 - [CONTRIBUTING.md](CONTRIBUTING.md): cómo colaborar y tomar tareas.
-- [apps/web/AGENTS.md](apps/web/AGENTS.md): plantilla de interfaz.
+- [apps/web/AGENTS.md](apps/web/AGENTS.md): guía de la interfaz: rutas, piezas compartidas y diseño.
 
 ## Licencia
 

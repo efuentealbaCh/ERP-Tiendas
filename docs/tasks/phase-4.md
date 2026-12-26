@@ -6,6 +6,8 @@
 
 **Depende de:** la fase 3. Es la fase más grande y la que mueve dinero. Reglas: «Cash register / POS», «Discounts» y «Customer credit (fiado)» en [CLAUDE.md](../../CLAUDE.md); **léelas completas antes de tomar una tarea**. Criterios comunes: [README.md](README.md).
 
+**Ya existe:** una versión mínima y de solo lectura de `customers`, `customer_account_movements`, `sales` y `sale_lines` para el inicio (ver «Modelo de datos» en [PRODUCT.md](../PRODUCT.md)). Esta fase la completa con una migración nueva, sin volver a crearla.
+
 ## Decisiones pendientes (se cierran en T4.0)
 
 | Tema | Pregunta |
@@ -76,8 +78,8 @@ La caja usa equipos compartidos: deberían estar resueltos los [hallazgos abiert
 - [ ] **T4.9 Documentos.** Comprobante interno de 58 y 80 mm (`lib/print.ts`) con «Comprobante interno, no válido como boleta». Cola `pdf` y procesador (`pdfkit` o `@react-pdf/renderer`, sin navegador), con copia inmutable en el trabajo, bucket privado y enlaces firmados. Es el primer uso del bucket privado.
   - Listo cuando: nadie de otro negocio obtiene un enlace, repetir el trabajo es seguro y el contenido no aparece en los logs.
 - [ ] **T4.10 Pantallas.** `/caja`: apertura, venta pensada para teclado y lector (el foco vuelve al buscador; atajos), táctil a 1024×768 y en teléfono, pagos, descuentos con PIN, **cambio de cajero** (la api existe desde T1.10), abonos, devoluciones y arqueo. `clientSaleId` generado en el navegador y reutilizado al reintentar. Fiado en la ficha del cliente.
-  - Listo cuando: `/caja` e `/inicio` no usan `lib/demo` y la venta se completa solo con teclado.
-- [ ] **T4.11 Demostración y lista de compras.** `pnpm seed:demo` idempotente: minimarket (inventario y caja) y salón de uñas (se completa con la agenda en T6.10); nunca corre en producción. La lista de compras de T3.4 pasa a usar la venta diaria promedio.
+  - Listo cuando: `/caja` guarda la venta (hoy solo la suma) y se completa solo con teclado.
+- [ ] **T4.11 Demostración y lista de compras.** Ampliar `dev:seed`, que ya crea ventas, compras, stock y fiado, con turnos, pagos y movimientos: almacén (inventario y caja) y salón de uñas (se completa con la agenda en T6.10); nunca corre en producción. La lista de compras de T3.4 pasa a usar la venta diaria promedio.
   - Listo cuando: ejecutarlo dos veces no duplica datos.
 - [ ] **T4.12 Cierre.** Playwright de punta a punta (abrir, vender, fiar, abonar, devolver, cerrar), humo, revisión de código y **auditoría de seguridad con foco en dinero, idempotencia y permisos**.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.

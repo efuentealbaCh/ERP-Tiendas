@@ -12,9 +12,16 @@ import {
   type StoreDto,
 } from '@app/types';
 import { changeNeedsAccount, type Action } from '@app/utils';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useResource, type Resource } from '@/hooks/use-resource';
 import { api } from './api';
+import { businessPath } from './business-path';
 import {
   browserStorage,
   pickById,
@@ -22,9 +29,6 @@ import {
   storeKey,
   writeSelection,
 } from './selection';
-
-export const businessPath = (businessId: string, suffix = '') =>
-  `/businesses/${encodeURIComponent(businessId)}${suffix}`;
 
 export interface BusinessData {
   business: BusinessDto;
@@ -88,24 +92,38 @@ export function BusinessProvider({
   const [chosenStore, setChosenStore] = useState(() =>
     readSelection(browserStorage(), key),
   );
-  const active = data.stores.filter((store) => store.active);
-
-  const value: CurrentBusiness = {
-    ...data,
-    membership,
-    memberships,
-    store: pickById(active, (store) => store.id, chosenStore),
-    enabledModules: MODULE_KEYS.filter((name) => data.business.modules[name]),
-    readOnly: data.business.status === 'suspended',
-    acting: cashier !== null,
-    cashier,
-    reload,
-    selectBusiness,
-    selectStore: (storeId) => {
-      writeSelection(browserStorage(), key, storeId);
-      setChosenStore(storeId);
-    },
-  };
+  const value = useMemo<CurrentBusiness>(
+    () => ({
+      ...data,
+      membership,
+      memberships,
+      store: pickById(
+        data.stores.filter((store) => store.active),
+        (store) => store.id,
+        chosenStore,
+      ),
+      enabledModules: MODULE_KEYS.filter((name) => data.business.modules[name]),
+      readOnly: data.business.status === 'suspended',
+      acting: cashier !== null,
+      cashier,
+      reload,
+      selectBusiness,
+      selectStore: (storeId) => {
+        writeSelection(browserStorage(), key, storeId);
+        setChosenStore(storeId);
+      },
+    }),
+    [
+      data,
+      membership,
+      memberships,
+      chosenStore,
+      cashier,
+      reload,
+      selectBusiness,
+      key,
+    ],
+  );
 
   return <BusinessContext value={value}>{children}</BusinessContext>;
 }

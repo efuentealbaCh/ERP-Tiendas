@@ -22,7 +22,10 @@ import { dbEffect } from '../../infra/database/errors';
 import type { Tx } from '../../infra/database/tenant-db';
 import type { ServiceError } from '../../infra/effect';
 import { cursorPosition } from '../../http/cursor';
-import { decodeAuditCursor, encodeAuditCursor } from '../audit/audit-cursor';
+import {
+  decodeInstantCursor,
+  encodeInstantCursor,
+} from '../../http/instant-cursor';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { BusinessRepository } from '../businesses/business.repository';
 import { businessNotFound } from '../businesses/errors';
@@ -129,7 +132,7 @@ export class PlatformService extends Context.Service<PlatformService>()(
         query: PlatformBusinessQuery,
       ): Effect.fn.Return<Page<PlatformBusinessDto>, ServiceError> {
         const { cursor, limit = PAGE_LIMIT_DEFAULT, status, q } = query;
-        const after = yield* cursorPosition(cursor, decodeAuditCursor);
+        const after = yield* cursorPosition(cursor, decodeInstantCursor);
         return yield* db.runEffect((tx) =>
           Effect.gen(function* () {
             const rows = yield* dbEffect(() =>
@@ -147,7 +150,7 @@ export class PlatformService extends Context.Service<PlatformService>()(
               items: yield* describe(tx, page),
               nextCursor:
                 rows.length > limit && last
-                  ? encodeAuditCursor({ at: last.cursorAt, id: last.id })
+                  ? encodeInstantCursor({ at: last.cursorAt, id: last.id })
                   : null,
             };
           }),

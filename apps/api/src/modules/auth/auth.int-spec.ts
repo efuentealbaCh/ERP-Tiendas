@@ -45,6 +45,7 @@ async function startApi(valkeyUrl = valkey.url()): Promise<Running> {
       DATABASE_URL_PLATFORM: postgres.url('erp_platform'),
       VALKEY_URL: valkeyUrl,
       APP_URL,
+      NODE_ENV: 'test',
       BETTER_AUTH_SECRET: AUTH_SECRET,
       ...UNREACHABLE_MEDIA_ENV,
     },

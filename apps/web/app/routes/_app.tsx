@@ -10,9 +10,10 @@ import { Store, UserRoundX } from 'lucide-react';
 import { useState } from 'react';
 import { RequireSession } from '@/components/auth/require-session';
 import { SignOutButton } from '@/components/auth/sign-out-button';
-import { AppShell, Shell } from '@/components/layout/app-shell';
+import { AppShell } from '@/components/layout/app-shell';
+import { Shell, ShellSkeleton } from '@/components/layout/shell';
 import { EmptyState } from '@/components/shared/empty-state';
-import { ErrorState, Loading } from '@/components/shared/feedback';
+import { ErrorState } from '@/components/shared/feedback';
 import { useAuth } from '@/lib/auth';
 import { BusinessProvider, useBusinessData } from '@/lib/business';
 import {
@@ -34,7 +35,7 @@ export const Route = createFileRoute('/_app')({
 /** Un cajero que dejó de ser válido no deja volver a la cuenta sin salir. */
 function BlockedCashier() {
   return (
-    <main className="mx-auto grid min-h-screen max-w-lg content-center gap-4 p-4">
+    <main className="mx-auto grid min-h-dvh max-w-lg content-center gap-4 p-4">
       <h1 className="sr-only">Sesión de cajero bloqueada</h1>
       <EmptyState
         icon={UserRoundX}
@@ -83,17 +84,19 @@ function SessionArea({ me }: { me: MeResponse }) {
     );
   }
 
+  const handleSelectBusiness = (businessId: string) => {
+    writeSelection(browserStorage(), BUSINESS_KEY, businessId);
+    setChosen(businessId);
+    void navigate({ to: '/inicio' });
+  };
+
   return (
     <BusinessArea
       // Al cambiar de persona o de negocio no sobrevive nada en memoria.
       key={`${me.user.id}:${membership.businessId}`}
       me={me}
       membership={membership}
-      selectBusiness={(businessId) => {
-        writeSelection(browserStorage(), BUSINESS_KEY, businessId);
-        setChosen(businessId);
-        void navigate({ to: '/inicio' });
-      }}
+      selectBusiness={handleSelectBusiness}
     />
   );
 }
@@ -111,25 +114,20 @@ function BusinessArea({
   const { data, error, reload } = useBusinessData(membership);
 
   if (!data) {
+    if (error === null) return <ShellSkeleton label="Cargando el negocio…" />;
     return (
       <Shell me={me} business={null}>
-        {error === null ? (
-          <Loading label="Cargando el negocio…" />
-        ) : (
-          <>
-            <h1 className="text-xl font-semibold">
-              No pudimos abrir {membership.businessName}
-            </h1>
-            <ErrorState
-              error={error}
-              onRetry={() => {
-                // La membresía pudo haber cambiado.
-                void refresh();
-                void reload();
-              }}
-            />
-          </>
-        )}
+        <h1 className="text-xl font-semibold">
+          No pudimos abrir {membership.businessName}
+        </h1>
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            // La membresía pudo haber cambiado.
+            void refresh();
+            void reload();
+          }}
+        />
       </Shell>
     );
   }

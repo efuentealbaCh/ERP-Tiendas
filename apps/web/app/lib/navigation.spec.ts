@@ -1,12 +1,15 @@
 import { ROLES } from '@app/types';
 import { describe, expect, it } from 'vitest';
-import { accessTo, NAV_ITEMS, sectionOf, visibleItems } from './navigation';
+import { accessTo, NAV_GROUPS, sectionOf, visibleGroups } from './navigation';
 
 const ALL_MODULES = ['inventory', 'pos', 'agenda'] as const;
-const paths = (...args: Parameters<typeof visibleItems>) =>
-  visibleItems(...args).map((item) => item.to);
+const NAV_ITEMS = NAV_GROUPS.flat();
+const paths = (...args: Parameters<typeof visibleGroups>) =>
+  visibleGroups(...args)
+    .flat()
+    .map((item) => item.to);
 
-describe('visibleItems', () => {
+describe('visibleGroups', () => {
   it('muestra todo al dueño con los tres módulos', () => {
     expect(paths(['owner'], ALL_MODULES)).toHaveLength(NAV_ITEMS.length);
   });
@@ -25,6 +28,11 @@ describe('visibleItems', () => {
       '/catalogo',
       '/clientes',
     ]);
+  });
+
+  it('no deja grupos vacíos', () => {
+    const groups = visibleGroups(['cashier'], ALL_MODULES);
+    expect(groups).toHaveLength(2);
   });
 
   it('muestra el catálogo a todos los roles, sin pedir un módulo', () => {

@@ -65,6 +65,8 @@ Ver «Open decisions» en `CLAUDE.md`. Entre ellas: boleta electrónica SII, caj
 
 Las columnas de las tablas de abajo son el punto de partida. Los tipos exactos se fijan en la migración de cada fase, que se revisa antes de aplicarla.
 
+El inicio necesitaba cifras reales antes de esas fases, así que las migraciones 0020 a 0023 adelantan una versión mínima de `customers`, `customer_account_movements`, `sales`, `sale_lines`, `suppliers`, `stock_receipts`, `stock_receipt_lines`, `stock_levels` y `appointments`. La api solo puede leerlas y solo `dev:seed` las llena: la fase dueña de cada tabla agrega las columnas, restricciones y permisos de escritura que faltan con una migración nueva.
+
 ### Fase 1: acceso y negocios
 
 | Tabla | Contenido principal |

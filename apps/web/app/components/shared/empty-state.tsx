@@ -10,15 +10,21 @@ export function EmptyState({
 }: {
   icon: LucideIcon;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
-    <section className="grid justify-items-center gap-3 rounded-lg border border-dashed bg-card p-10 text-center">
-      <Icon aria-hidden className="size-8 text-muted-foreground" />
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <p className="max-w-md text-sm text-muted-foreground">{description}</p>
-      {action}
+    <section className="grid justify-items-center gap-2 px-4 py-14 text-center">
+      <span className="mb-2 grid size-12 place-items-center rounded-full bg-accent text-accent-foreground">
+        <Icon aria-hidden className="size-5" />
+      </span>
+      <h2 className="font-semibold">{title}</h2>
+      {description && (
+        <p className="max-w-sm text-sm text-pretty text-muted-foreground">
+          {description}
+        </p>
+      )}
+      {action && <div className="mt-3">{action}</div>}
     </section>
   );
 }

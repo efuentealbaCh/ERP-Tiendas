@@ -11,16 +11,32 @@ import {
 } from '@app/types';
 import { cleanLine, formatRut } from '@app/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { ShieldAlert } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import {
+  Building2,
+  CirclePause,
+  CirclePlay,
+  MailPlus,
+  Plus,
+  SearchX,
+  ShieldAlert,
+} from 'lucide-react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { RequireSession } from '@/components/auth/require-session';
-import { SignOutButton } from '@/components/auth/sign-out-button';
+import { Shell } from '@/components/layout/shell';
+import { Avatar } from '@/components/shared/avatar';
 import { DataTable } from '@/components/shared/data-table';
 import { EmptyState } from '@/components/shared/empty-state';
-import { ErrorState, Loading } from '@/components/shared/feedback';
-import { SelectField, TextareaField } from '@/components/shared/form-controls';
+import { ListSkeleton, PagedView } from '@/components/shared/feedback';
+import {
+  ClearFilters,
+  FilterMenu,
+  SearchField,
+  Toolbar,
+} from '@/components/shared/filters';
+import { FormActions } from '@/components/shared/form-actions';
+import { TextareaField } from '@/components/shared/form-controls';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
@@ -28,13 +44,13 @@ import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { usePaged } from '@/hooks/use-paged';
 import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { formatDateTime } from '@/lib/format';
+import { copyAction } from '@/lib/item-actions';
 import { BUSINESS_STATUS_LABELS } from '@/lib/labels';
+import { toast } from '@/lib/toast';
 import {
   newBusinessSchema,
   ownerInviteSchema,
@@ -42,32 +58,28 @@ import {
   suspendSchema,
 } from '@/lib/validation';
 
-// Área del operador: sin menú de negocio y sin acceso a los datos de ninguno.
+// Área del operador, sin acceso a los datos de ningún negocio.
 export const Route = createFileRoute('/plataforma')({
+  validateSearch: (search: Record<string, unknown>): Search => ({
+    q: typeof search.q === 'string' && search.q !== '' ? search.q : undefined,
+    estado: BUSINESS_STATUSES.find((status) => status === search.estado),
+  }),
   ssr: false,
   component: () => (
     <RequireSession>{(me) => <PlatformArea me={me} />}</RequireSession>
   ),
 });
 
+interface Search {
+  q?: string;
+  estado?: BusinessStatus;
+}
+
 function PlatformArea({ me }: { me: MeResponse }) {
+  const allowed = me.user.isPlatformAdmin;
   return (
-    <main className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-6 p-4 lg:p-8">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <p className="mr-auto min-w-0 truncate text-sm text-muted-foreground">
-          {me.user.email}
-        </p>
-        {me.memberships.length > 0 && (
-          <Button asChild variant="ghost">
-            <Link to="/inicio">Ir a mi negocio</Link>
-          </Button>
-        )}
-        <Button asChild variant="ghost">
-          <Link to="/cuenta">Mi cuenta</Link>
-        </Button>
-        <SignOutButton />
-      </div>
-      {me.user.isPlatformAdmin ? (
+    <Shell me={me} business={null} platform={allowed}>
+      {allowed ? (
         <Businesses />
       ) : (
         <>
@@ -79,7 +91,7 @@ function PlatformArea({ me }: { me: MeResponse }) {
           />
         </>
       )}
-    </main>
+    </Shell>
   );
 }
 
@@ -93,211 +105,122 @@ const OWNER_STATES: Record<
   none: { label: 'Sin dueño', tone: 'danger' },
 };
 
-interface Message {
-  tone: 'success' | 'warning';
-  text: string;
+/** Avisa cómo salió algo que envía una invitación. */
+function announce(delivery: EmailDelivery, done: string, email: string) {
+  if (delivery === 'queued') {
+    toast(`${done} Enviamos la invitación a ${email}.`);
+  } else {
+    toast(
+      `${done} Pero no pudimos enviar el correo a ${email}: usa «Invitar dueño» para reenviarlo.`,
+      'warning',
+    );
+  }
 }
 
-function deliveryMessage(
-  delivery: EmailDelivery,
-  done: string,
-  email: string,
-): Message {
-  return delivery === 'queued'
-    ? { tone: 'success', text: `${done} Enviamos la invitación a ${email}.` }
-    : {
-        tone: 'warning',
-        text: `${done} Pero no pudimos enviar el correo a ${email}: usa «Invitar dueño» para reenviarlo.`,
-      };
-}
-
-type Dialog = {
-  kind: 'suspend' | 'reactivate' | 'invite';
-  business: PlatformBusinessDto;
-};
+type Dialog =
+  | { kind: 'create' }
+  | {
+      kind: 'suspend' | 'reactivate' | 'invite';
+      business: PlatformBusinessDto;
+    };
 
 function Businesses() {
-  const [filters, setFilters] = useState<{
-    q: string;
-    status: BusinessStatus | '';
-  }>({ q: '', status: '' });
-  const list = usePaged(`${filters.status}|${filters.q}`, (cursor) =>
-    api.request<Page<PlatformBusinessDto>>('/platform/businesses', {
-      query: {
-        q: filters.q,
-        status: filters.status || undefined,
-        cursor,
-      },
-    }),
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const query = { q: search.q, status: search.estado };
+  const list = usePaged(
+    '/platform/businesses',
+    JSON.stringify(query),
+    (cursor) =>
+      api.request<Page<PlatformBusinessDto>>('/platform/businesses', {
+        query: { ...query, cursor },
+      }),
   );
-  const [message, setMessage] = useState<Message | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const filtered = search.q !== undefined || search.estado !== undefined;
 
-  const done = (next: Message) => {
-    setDialog(null);
-    setMessage(next);
+  const setFilter = (name: keyof Search, value: string) =>
+    void navigate({
+      search: (current) => ({ ...current, [name]: value || undefined }),
+      replace: true,
+    });
+  const close = () => setDialog(null);
+  const done = () => {
+    close();
     void list.reload();
   };
-
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setFilters({
-      q: cleanLine(String(data.get('q') ?? '')),
-      status: String(data.get('status') ?? '') as BusinessStatus | '',
-    });
-  }
 
   return (
     <>
       <PageHeader
-        title="Plataforma"
-        description="El operador crea cada negocio e invita a su primer dueño."
-      />
-      <NewBusiness onCreated={done} />
-      {message && <Notice tone={message.tone}>{message.text}</Notice>}
-
-      <section aria-labelledby="businesses-title" className="grid gap-3">
-        <h2 id="businesses-title" className="text-lg font-semibold">
-          Negocios
-        </h2>
-        <form
-          role="search"
-          method="post"
-          onSubmit={search}
-          className="grid items-end gap-3 sm:grid-cols-[1fr_12rem_auto]"
-        >
-          <label className="grid gap-1.5 text-sm font-medium">
-            Buscar por nombre
-            <Input name="q" type="search" maxLength={100} />
-          </label>
-          <SelectField label="Estado" name="status" defaultValue="">
-            <option value="">Todos</option>
-            {BUSINESS_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {BUSINESS_STATUS_LABELS[status]}
-              </option>
-            ))}
-          </SelectField>
-          <Button type="submit" variant="outline">
-            Buscar
+        title="Negocios"
+        actions={
+          <Button type="button" onClick={() => setDialog({ kind: 'create' })}>
+            <Plus aria-hidden />
+            Crear negocio
           </Button>
-        </form>
-
-        {list.error !== null && (
-          <ErrorState error={list.error} onRetry={() => void list.retry()} />
-        )}
-        {list.items === null ? (
-          list.error === null && <Loading />
-        ) : (
-          <DataTable
-            caption="Negocios"
-            emptyMessage={
-              filters.q || filters.status
-                ? 'Ningún negocio coincide con la búsqueda.'
-                : 'Todavía no hay negocios. Crea el primero.'
-            }
-            rows={list.items}
-            columns={[
-              {
-                header: 'Negocio',
-                cell: (row) => (
-                  <div className="grid">
-                    <span className="font-medium">{row.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {row.rut ? `${formatRut(row.rut)} · ` : ''}
-                      creado el {formatDateTime(row.createdAt)}
-                    </span>
-                  </div>
-                ),
-              },
-              {
-                header: 'Dueño',
-                cell: (row) => (
-                  <div className="grid justify-items-start gap-1">
-                    <span>{row.owner.name ?? row.owner.email ?? '—'}</span>
-                    {row.owner.name && (
-                      <span className="text-xs text-muted-foreground">
-                        {row.owner.email}
-                      </span>
-                    )}
-                    <StatusBadge tone={OWNER_STATES[row.owner.state].tone}>
-                      {OWNER_STATES[row.owner.state].label}
-                    </StatusBadge>
-                  </div>
-                ),
-              },
-              {
-                header: 'Estado',
-                cell: (row) => (
-                  <StatusBadge
-                    tone={row.status === 'active' ? 'success' : 'danger'}
-                  >
-                    {BUSINESS_STATUS_LABELS[row.status]}
-                  </StatusBadge>
-                ),
-              },
-              {
-                header: 'Acciones',
-                cell: (row) => (
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Invitar dueño a ${row.name}`}
-                      onClick={() =>
-                        setDialog({ kind: 'invite', business: row })
-                      }
-                    >
-                      Invitar dueño
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${row.status === 'active' ? 'Suspender' : 'Reactivar'} ${row.name}`}
-                      onClick={() =>
-                        setDialog({
-                          kind:
-                            row.status === 'active' ? 'suspend' : 'reactivate',
-                          business: row,
-                        })
-                      }
-                    >
-                      {row.status === 'active' ? 'Suspender' : 'Reactivar'}
-                    </Button>
-                  </div>
-                ),
-              },
+        }
+      />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        <Toolbar>
+          <SearchField
+            label="Buscar un negocio por nombre"
+            placeholder="Buscar por nombre"
+            value={search.q ?? ''}
+            onSearch={(q) => setFilter('q', cleanLine(q))}
+          />
+          <FilterMenu
+            label="Estado"
+            value={search.estado ?? ''}
+            onChange={(value) => setFilter('estado', value)}
+            options={[
+              { value: '', label: 'Todos los estados' },
+              ...BUSINESS_STATUSES.map((status) => ({
+                value: status,
+                label: `${BUSINESS_STATUS_LABELS[status]}s`,
+              })),
             ]}
           />
-        )}
-        {list.nextCursor && (
-          <Button
-            type="button"
-            variant="outline"
-            className="justify-self-center"
-            disabled={list.loading}
-            onClick={() => void list.loadMore()}
-          >
-            {list.loading ? 'Cargando…' : 'Cargar más'}
-          </Button>
-        )}
-      </section>
+          <ClearFilters
+            visible={filtered}
+            onClear={() => void navigate({ search: {}, replace: true })}
+          />
+        </Toolbar>
+        <PagedView
+          list={list}
+          loading={<ListSkeleton label="Cargando los negocios…" media />}
+        >
+          {(rows) =>
+            rows.length > 0 ? (
+              <BusinessTable rows={rows} onAction={setDialog} />
+            ) : filtered ? (
+              <EmptyState
+                icon={SearchX}
+                title="Ningún negocio coincide con la búsqueda"
+                description="Prueba con otra parte del nombre o quita el filtro."
+              />
+            ) : (
+              <EmptyState
+                icon={Building2}
+                title="Todavía no hay negocios"
+                description="Crea el primero con el correo de su dueño: recibe una invitación para entrar."
+              />
+            )
+          }
+        </PagedView>
+      </div>
 
+      {dialog?.kind === 'create' && (
+        <NewBusiness onClose={close} onDone={done} />
+      )}
       {dialog?.kind === 'invite' && (
-        <InviteOwner
-          business={dialog.business}
-          onClose={() => setDialog(null)}
-          onDone={done}
-        />
+        <InviteOwner business={dialog.business} onClose={close} onDone={done} />
       )}
       {(dialog?.kind === 'suspend' || dialog?.kind === 'reactivate') && (
         <ChangeStatus
           action={dialog.kind}
           business={dialog.business}
-          onClose={() => setDialog(null)}
+          onClose={close}
           onDone={done}
         />
       )}
@@ -305,12 +228,102 @@ function Businesses() {
   );
 }
 
-function NewBusiness({ onCreated }: { onCreated: (message: Message) => void }) {
+function BusinessTable({
+  rows,
+  onAction,
+}: {
+  rows: PlatformBusinessDto[];
+  onAction: (dialog: Dialog) => void;
+}) {
+  return (
+    <DataTable
+      caption="Negocios"
+      rows={rows}
+      rowKey={(row) => row.id}
+      menu={{
+        label: (row) => `Acciones de ${row.name}`,
+        actions: (row) => [
+          {
+            label: 'Invitar dueño',
+            icon: MailPlus,
+            onSelect: () => onAction({ kind: 'invite', business: row }),
+          },
+          copyAction('el correo del dueño', row.owner.email),
+          copyAction('el RUT', row.rut && formatRut(row.rut)),
+          row.status === 'active'
+            ? {
+                label: 'Suspender',
+                icon: CirclePause,
+                destructive: true,
+                onSelect: () => onAction({ kind: 'suspend', business: row }),
+              }
+            : {
+                label: 'Reactivar',
+                icon: CirclePlay,
+                onSelect: () => onAction({ kind: 'reactivate', business: row }),
+              },
+        ],
+      }}
+      columns={[
+        {
+          header: 'Negocio',
+          cell: (row) => (
+            <div className="flex items-center gap-3">
+              <Avatar name={row.name} square />
+              <div className="grid min-w-0 justify-items-start gap-0.5">
+                <span className="font-medium wrap-anywhere">{row.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {row.rut ? formatRut(row.rut) : 'Sin RUT'}
+                </span>
+                {row.status !== 'active' && (
+                  <StatusBadge tone="danger">
+                    {BUSINESS_STATUS_LABELS[row.status]}
+                  </StatusBadge>
+                )}
+              </div>
+            </div>
+          ),
+        },
+        {
+          header: 'Dueño',
+          from: 'md',
+          cell: ({ owner }) => (
+            <div className="grid min-w-0 justify-items-start gap-0.5">
+              <span className="wrap-anywhere">
+                {owner.name ?? owner.email ?? 'Sin dueño'}
+              </span>
+              {owner.name && (
+                <span className="text-xs break-all text-muted-foreground">
+                  {owner.email}
+                </span>
+              )}
+              {owner.state !== 'active' && owner.state !== 'none' && (
+                <StatusBadge tone={OWNER_STATES[owner.state].tone}>
+                  {OWNER_STATES[owner.state].label}
+                </StatusBadge>
+              )}
+            </div>
+          ),
+        },
+        {
+          header: 'Creado',
+          from: 'lg',
+          cell: (row) => (
+            <time dateTime={row.createdAt} className="text-muted-foreground">
+              {formatDateTime(row.createdAt)}
+            </time>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+function NewBusiness({ onClose, onDone }: Omit<DialogProps, 'business'>) {
   const [failure, setFailure] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
-    reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
@@ -328,14 +341,12 @@ function NewBusiness({ onCreated }: { onCreated: (message: Message) => void }) {
           body: { name, rut: rut || null, ownerEmail },
         },
       );
-      reset();
-      onCreated(
-        deliveryMessage(
-          created.delivery,
-          `Creamos «${created.business.name}».`,
-          ownerEmail,
-        ),
+      announce(
+        created.delivery,
+        `Creamos «${created.business.name}».`,
+        ownerEmail,
       );
+      onDone();
     } catch (error) {
       setFailure(
         applyFormErrors(setError, error, ['name', 'rut', 'ownerEmail']),
@@ -344,57 +355,48 @@ function NewBusiness({ onCreated }: { onCreated: (message: Message) => void }) {
   });
 
   return (
-    <Card>
-      <CardContent className="grid gap-4">
-        <h2 className="text-lg font-semibold">Crear un negocio</h2>
-        <form
-          noValidate
-          method="post"
-          className="grid items-start gap-4 sm:grid-cols-3"
-          onSubmit={submit}
-        >
-          <FormField
-            label="Nombre del negocio"
-            autoComplete="off"
-            error={errors.name?.message}
-            {...register('name')}
-          />
-          <FormField
-            label="RUT (opcional)"
-            autoComplete="off"
-            placeholder="12.345.678-5"
-            error={errors.rut?.message}
-            {...register('rut')}
-          />
-          <FormField
-            label="Correo del dueño"
-            type="email"
-            autoComplete="off"
-            error={errors.ownerEmail?.message}
-            {...register('ownerEmail')}
-          />
-          {failure && (
-            <Notice tone="error" className="sm:col-span-3">
-              {failure}
-            </Notice>
-          )}
-          <SubmitButton
-            pending={isSubmitting}
-            pendingLabel="Creando…"
-            className="sm:col-start-3 sm:justify-self-end"
-          >
+    <Modal
+      title="Crear negocio"
+      description="El dueño recibe una invitación por correo; con ella crea sus locales y elige los módulos."
+      onClose={onClose}
+    >
+      <form noValidate method="post" className="grid gap-4" onSubmit={submit}>
+        <FormField
+          label="Nombre del negocio"
+          autoComplete="off"
+          data-autofocus
+          error={errors.name?.message}
+          {...register('name')}
+        />
+        <FormField
+          label="RUT (opcional)"
+          autoComplete="off"
+          placeholder="12.345.678-5"
+          error={errors.rut?.message}
+          {...register('rut')}
+        />
+        <FormField
+          label="Correo del dueño"
+          type="email"
+          autoComplete="off"
+          error={errors.ownerEmail?.message}
+          {...register('ownerEmail')}
+        />
+        {failure && <Notice tone="error">{failure}</Notice>}
+        <FormActions onClose={onClose}>
+          <SubmitButton pending={isSubmitting} pendingLabel="Creando…">
             Crear e invitar
           </SubmitButton>
-        </form>
-      </CardContent>
-    </Card>
+        </FormActions>
+      </form>
+    </Modal>
   );
 }
 
 interface DialogProps {
   business: PlatformBusinessDto;
   onClose: () => void;
-  onDone: (message: Message) => void;
+  onDone: () => void;
 }
 
 function InviteOwner({ business, onClose, onDone }: DialogProps) {
@@ -420,9 +422,8 @@ function InviteOwner({ business, onClose, onDone }: DialogProps) {
         `/platform/businesses/${business.id}/owner-invitations`,
         { method: 'POST', body: { email } },
       );
-      onDone(
-        deliveryMessage(sent.delivery, 'Invitación de dueño lista.', email),
-      );
+      announce(sent.delivery, 'Invitación de dueño lista.', email);
+      onDone();
     } catch (error) {
       setFailure(applyFormErrors(setError, error, ['email']));
     }
@@ -443,7 +444,9 @@ function InviteOwner({ business, onClose, onDone }: DialogProps) {
           {...register('email')}
         />
         {failure && <Notice tone="error">{failure}</Notice>}
-        <SubmitButton pending={isSubmitting}>Enviar invitación</SubmitButton>
+        <FormActions onClose={onClose}>
+          <SubmitButton pending={isSubmitting}>Enviar invitación</SubmitButton>
+        </FormActions>
       </form>
     </Modal>
   );
@@ -474,10 +477,8 @@ function ChangeStatus({
         method: 'POST',
         body: reason ? { reason } : {},
       });
-      onDone({
-        tone: 'success',
-        text: `«${business.name}» quedó ${suspend ? 'suspendido' : 'activo'}.`,
-      });
+      toast(`«${business.name}» quedó ${suspend ? 'suspendido' : 'activo'}.`);
+      onDone();
     } catch (error) {
       setFailure(applyFormErrors(setError, error, ['reason']));
     }
@@ -500,12 +501,15 @@ function ChangeStatus({
           {...register('reason')}
         />
         {failure && <Notice tone="error">{failure}</Notice>}
-        <SubmitButton
-          pending={isSubmitting}
-          variant={suspend ? 'destructive' : 'default'}
-        >
-          {suspend ? 'Suspender' : 'Reactivar'}
-        </SubmitButton>
+        <FormActions onClose={onClose}>
+          <SubmitButton
+            pending={isSubmitting}
+            pendingLabel="Guardando…"
+            variant={suspend ? 'destructive' : 'default'}
+          >
+            {suspend ? 'Suspender' : 'Reactivar'}
+          </SubmitButton>
+        </FormActions>
       </form>
     </Modal>
   );

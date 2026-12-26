@@ -27,13 +27,19 @@ bun run env:init   # crea .env con secretos aleatorios; no sobrescribe uno exist
 bun run infra:up   # PostgreSQL, Valkey, Garage y Mailpit; espera a que estén sanos
 bun run infra:init # Garage: layout, clave y buckets (se puede repetir)
 bun run db:migrate # aplica las migraciones como erp_owner (se puede repetir)
+bun run dev:seed   # negocio de prueba y una cuenta por rol (se puede repetir)
+# `bun run dev:setup` hace infra:up, infra:init, db:migrate y dev:seed de una vez
 bun run dev        # web (:3100), api (:3000) y workers (salud en :3001/health)
 bun run infra:down # detiene los contenedores y conserva los datos
 ```
 
+Tras `dev:seed`, la web en desarrollo entra sola como dueño y un selector abajo a la derecha cambia de rol. Con `NODE_ENV=development` la api no limita los ingresos, para que cambiar de rol nunca termine en el login. Nada de esto va en el build de producción. Para ver el login, cierra sesión.
+
+El negocio de prueba trae dos locales, catálogo, proveedores, clientes con fiado, citas y unos seis meses de ventas y compras. Los datos salen de [dev-data.ts](apps/api/scripts/dev-data.ts), son iguales para todo el equipo y terminan en el momento en que corres `dev:seed`; vuelve a correrlo para traer la actividad hasta hoy. Solo reemplaza las filas que creó el propio seed y devuelve sus productos a los valores originales.
+
 > **Si tu `.env` es anterior a T1.7** (correos), le faltan `SMTP_HOST`, `SMTP_PORT` y `MAIL_FROM`: sin ellas los workers no arrancan y Compose se detiene con `set SMTP_HOST in .env` (o la variable que falte), también en `infra:up`. `env:init` no sobrescribe un `.env`: copia esas líneas de [.env.example](.env.example) (con `SMTP_SECURE`, `SMTP_USER` y `SMTP_PASS`). Los valores de ejemplo apuntan a Mailpit; en el VPS van los de tu proveedor SMTP.
 
-Las pantallas de acceso, plataforma, equipo, cuenta, ajustes y auditoría usan la api, así que necesitan la infraestructura. Inicio, caja, inventario, agenda y clientes todavía muestran datos de ejemplo, también tras el ingreso. Sin `.env`, la api y los workers registran qué les falta.
+Todas las pantallas usan la api, así que necesitan la infraestructura. Sin `.env`, la api y los workers registran qué les falta.
 
 - `GET /api/health` responde 200 si PostgreSQL y Valkey contestan y 503 si no; el motivo queda en el log. En desarrollo la web reenvía `/api` a la api, así que también sirve http://localhost:3100/api/health. Para otra dirección, define `API_INTERNAL_URL` en la terminal (la web no la lee desde `.env`).
 - La api y el paso de migraciones leen del `.env` **solo sus variables**: la api nunca recibe `DATABASE_URL_MIGRATIONS` ni las claves de otros roles. Una variable ya definida en la terminal tiene prioridad. Si cambias `.env`, reinicia `pnpm dev`.

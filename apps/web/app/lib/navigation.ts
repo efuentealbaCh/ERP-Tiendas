@@ -17,39 +17,37 @@ export interface NavItem {
   action: Action;
   /** Módulo que el negocio debe tener activado. */
   module?: ModuleKey;
-  /** Todavía sin conectar: la pantalla avisa que sus datos son de ejemplo. */
-  demo?: true;
 }
 
-/** Para agregar una sección: una entrada aquí y su ruta en `routes/_app/`. */
-export const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/inicio', label: 'Inicio', action: 'dashboard.view', demo: true },
-  { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos', demo: true },
-  { to: '/catalogo', label: 'Catálogo', action: 'catalog.view' },
-  {
-    to: '/inventario',
-    label: 'Inventario',
-    action: 'inventory.view',
-    module: 'inventory',
-    demo: true,
-  },
-  {
-    to: '/agenda',
-    label: 'Agenda',
-    action: 'agenda.view',
-    module: 'agenda',
-    demo: true,
-  },
-  {
-    to: '/clientes',
-    label: 'Clientes',
-    action: 'customers.view',
-    demo: true,
-  },
-  { to: '/equipo', label: 'Equipo', action: 'members.manage' },
-  { to: '/auditoria', label: 'Auditoría', action: 'audit.view' },
-  { to: '/ajustes', label: 'Ajustes', action: 'settings.manage' },
+/**
+ * En grupos, que el menú separa con espacio: el día a día, lo que se vende y la
+ * administración. Para agregar una sección: una entrada aquí, su ícono en
+ * `layout/nav-icons.ts` y su ruta en `routes/_app/`.
+ */
+export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
+  [
+    { to: '/inicio', label: 'Inicio', action: 'dashboard.view' },
+    { to: '/caja', label: 'Caja', action: 'pos.sell', module: 'pos' },
+    { to: '/agenda', label: 'Agenda', action: 'agenda.view', module: 'agenda' },
+  ],
+  [
+    { to: '/catalogo', label: 'Catálogo', action: 'catalog.view' },
+    {
+      to: '/inventario',
+      label: 'Inventario',
+      action: 'inventory.view',
+      module: 'inventory',
+    },
+    { to: '/clientes', label: 'Clientes', action: 'customers.view' },
+  ],
+  [
+    { to: '/equipo', label: 'Equipo', action: 'members.manage' },
+    { to: '/auditoria', label: 'Auditoría', action: 'audit.view' },
+    { to: '/ajustes', label: 'Ajustes', action: 'settings.manage' },
+  ],
 ];
+
+const NAV_ITEMS = NAV_GROUPS.flat();
 
 /**
  * La sección a la que pertenece una ruta: `/catalogo/nuevo` y
@@ -72,11 +70,12 @@ export function accessTo(
   return can(roles, item.action) ? 'allowed' : 'forbidden';
 }
 
-export function visibleItems(
+/** Los grupos con lo que la persona puede abrir; sin los que quedan vacíos. */
+export function visibleGroups(
   roles: readonly Role[],
   modules: readonly ModuleKey[],
-): NavItem[] {
-  return NAV_ITEMS.filter(
-    (item) => accessTo(item, roles, modules) === 'allowed',
-  );
+): NavItem[][] {
+  return NAV_GROUPS.map((group) =>
+    group.filter((item) => accessTo(item, roles, modules) === 'allowed'),
+  ).filter((group) => group.length > 0);
 }

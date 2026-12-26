@@ -28,7 +28,11 @@ export function Notice({
   return (
     <div
       role={isStatic ? undefined : role}
-      className={cn('rounded-md px-4 py-3 text-sm', TONES[tone], className)}
+      className={cn(
+        'rounded-xl px-4 py-3 text-sm text-pretty',
+        TONES[tone],
+        className,
+      )}
     >
       {children}
     </div>

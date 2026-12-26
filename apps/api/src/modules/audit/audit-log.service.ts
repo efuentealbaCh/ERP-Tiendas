@@ -6,6 +6,7 @@
  */
 import {
   PAGE_LIMIT_DEFAULT,
+  type AuditEntity,
   type AuditEntryDto,
   type AuditQuery,
   type Page,
@@ -16,8 +17,20 @@ import { TenantDbService } from '../../infra/context';
 import { dbEffect } from '../../infra/database/errors';
 import type { ServiceError } from '../../infra/effect';
 import { cursorPosition } from '../../http/cursor';
-import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
-import { AuditRepository, type AuditVisibility } from './audit.repository';
+import {
+  decodeInstantCursor,
+  encodeInstantCursor,
+} from '../../http/instant-cursor';
+import type { Tx } from '../../infra/database/tenant-db';
+import { CategoryRepository } from '../catalog/category.repository';
+import { ItemRepository } from '../catalog/item.repository';
+import { MembershipRepository } from '../members/membership.repository';
+import { StoreRepository } from '../stores/store.repository';
+import {
+  AuditRepository,
+  type AuditVisibility,
+  type ListedEntry,
+} from './audit.repository';
 
 function visibleTo(actor: BusinessContext): AuditVisibility {
   if (actor.roles.includes('owner') && !actor.acting) return 'business';
@@ -30,6 +43,48 @@ export class AuditLogService extends Context.Service<AuditLogService>()(
     make: Effect.gen(function* () {
       const db = yield* TenantDbService;
       const repository = new AuditRepository();
+      const items = new ItemRepository();
+      const categories = new CategoryRepository();
+      const stores = new StoreRepository();
+      const members = new MembershipRepository();
+
+      /**
+       * Los nombres de lo que cambió, por id. El registro guarda solo los campos
+       * que cambiaron: sin esto, un precio nuevo no dice de qué producto es.
+       */
+      const subjects = async (
+        tx: Tx,
+        businessId: string,
+        entries: readonly ListedEntry[],
+      ): Promise<ReadonlyMap<string, string>> => {
+        const names = new Map<string, string>();
+        const idsOf = (...entities: readonly AuditEntity[]) =>
+          entries.flatMap(({ entity, entityId }) =>
+            entityId !== null && entities.includes(entity) ? [entityId] : [],
+          );
+        const itemIds = idsOf('catalog_item', 'store_price');
+        if (itemIds.length > 0) {
+          for (const item of await items.names(tx, businessId, itemIds)) {
+            names.set(item.id, item.name);
+          }
+        }
+        if (idsOf('category').length > 0) {
+          for (const category of await categories.list(tx, businessId)) {
+            names.set(category.id, category.name);
+          }
+        }
+        if (idsOf('store').length > 0) {
+          for (const store of await stores.list(tx, businessId)) {
+            names.set(store.id, store.name);
+          }
+        }
+        if (idsOf('membership', 'member_pin').length > 0) {
+          for (const member of await members.listRecords(tx, businessId)) {
+            names.set(member.membershipId, member.name);
+          }
+        }
+        return names;
+      };
 
       /**
        * Una página, de la entrada más nueva a la más antigua. Falla con 400
@@ -40,26 +95,37 @@ export class AuditLogService extends Context.Service<AuditLogService>()(
         query: AuditQuery,
       ): Effect.fn.Return<Page<AuditEntryDto>, ServiceError> {
         const { cursor, limit = PAGE_LIMIT_DEFAULT, ...filters } = query;
-        const after = yield* cursorPosition(cursor, decodeAuditCursor);
-        const rows = yield* db.runEffect(actor.businessId, (tx) =>
-          dbEffect(() =>
-            repository.list(tx, actor.businessId, {
-              ...filters,
-              visible: visibleTo(actor),
-              after,
-              // Una de más dice si hay otra página.
-              limit: limit + 1,
+        const after = yield* cursorPosition(cursor, decodeInstantCursor);
+        const { rows, page, names } = yield* db.runEffect(
+          actor.businessId,
+          (tx) =>
+            dbEffect(async () => {
+              const rows = await repository.list(tx, actor.businessId, {
+                ...filters,
+                visible: visibleTo(actor),
+                after,
+                // Una de más dice si hay otra página.
+                limit: limit + 1,
+              });
+              const page = rows.slice(0, limit);
+              const names = await subjects(
+                tx,
+                actor.businessId,
+                page.map(({ entry }) => entry),
+              );
+              return { rows, page, names };
             }),
-          ),
         );
 
-        const page = rows.slice(0, limit);
         const last = page.at(-1);
         return {
-          items: page.map(({ entry }) => entry),
+          items: page.map(({ entry }) => ({
+            ...entry,
+            subject: (entry.entityId && names.get(entry.entityId)) ?? null,
+          })),
           nextCursor:
             rows.length > limit && last
-              ? encodeAuditCursor(last.position)
+              ? encodeInstantCursor(last.position)
               : null,
         };
       });

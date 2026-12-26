@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { effectivePrice } from './price.js';
+import { effectivePrice, lineAmount } from './price.js';
 
 describe('effectivePrice', () => {
   it('usa el precio del local si existe', () => {
@@ -15,5 +15,16 @@ describe('effectivePrice', () => {
   it('un servicio a cotizar sigue sin precio, salvo en un local con precio', () => {
     expect(effectivePrice(null, undefined)).toBeNull();
     expect(effectivePrice(null, 15000)).toBe(15000);
+  });
+});
+
+describe('lineAmount', () => {
+  it('multiplica las unidades', () => {
+    expect(lineAmount(1190, 3, 'unit')).toBe(3570);
+  });
+
+  it('lo que se pesa cobra la fracción del kilo, redondeada al peso', () => {
+    expect(lineAmount(2490, 1500, 'kg')).toBe(3735);
+    expect(lineAmount(1999, 333, 'l')).toBe(666);
   });
 });

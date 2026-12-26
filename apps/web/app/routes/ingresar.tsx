@@ -1,7 +1,7 @@
 import type { MeResponse } from '@app/types';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { AuthLayout } from '@/components/layout/auth-layout';
@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
 import { authClient, toBetterAuthApiError } from '@/lib/auth-client';
+import { ensureDevSession } from '@/lib/dev-session';
 import { DEFAULT_NEXT, safeNext } from '@/lib/safe-next';
 import { loginSchema } from '@/lib/validation';
 
@@ -39,6 +40,27 @@ function LoginPage() {
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   });
+
+  const enter = useEffectEvent((me: MeResponse) => {
+    signIn(me);
+    router.history.replace(safeNext(next, DEFAULT_NEXT));
+  });
+  // En desarrollo, quien llega redirigido entra solo. Al cerrar sesión no hay
+  // `next`, y ahí sí se ve el formulario.
+  useEffect(() => {
+    if (!import.meta.env.DEV || next === undefined) return;
+    let left = false;
+    void ensureDevSession()
+      .then(() => api.request<MeResponse>('/auth/me'))
+      .then((me) => {
+        if (!left) enter(me);
+      })
+      // Sin el seed no hay cuenta con la que entrar: queda el formulario.
+      .catch(() => undefined);
+    return () => {
+      left = true;
+    };
+  }, [next]);
 
   const submit = handleSubmit(async (values) => {
     setFailure(null);

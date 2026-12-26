@@ -44,8 +44,11 @@ No se diseñan ni se crean tablas hasta que se decidan. El número es el de «Op
 | Pasarela de pago en línea (6) | Fuera de alcance por ahora |
 | App de caja de escritorio (7) | Sin decidir |
 | Segundo factor de autenticación (8) | Aplazado; no se implementa hasta que se pida |
-| Promociones | Fase posterior |
-| Alertas de vencimiento, stock por lote y consumo por vencimiento | Fase posterior; la fecha se guarda desde la fase 5 |
+| Promociones | Fase posterior; incluir descuentos con fecha de término |
+| Alertas de vencimiento, stock por lote y consumo por vencimiento | Fase posterior; la fecha se guarda desde la fase 5. El aviso podría sugerir una promoción para lo que está por vencer |
 | Órdenes de compra a proveedores | Fase posterior |
+| Puntos de fidelidad | Fuera de alcance por ahora. Requiere clientes y ventas (fase 4) y decidir cuánto se gana según el monto, si los puntos vencen y qué pasa al anular o devolver una venta |
+| Caja de autoservicio | Fuera de alcance por ahora. Requiere la caja en uso (fase 4), pago con tarjeta integrado y control de robos |
+| Gastos generales (arriendo, sueldos, cuentas) | Fuera de alcance por ahora. Mientras no existan, comparar ventas con compras no muestra la ganancia del negocio |
 | WhatsApp y SMS | Sin proveedor |
 | Observabilidad (Grafana, Loki, Prometheus) y escalado | Cuando haga falta («Future scaling reference») |

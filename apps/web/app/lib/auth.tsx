@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { api, ApiError } from './api';
 import { authClient, toBetterAuthApiError } from './auth-client';
+import { clearCache } from './cache';
+import { ensureDevSession } from './dev-session';
 
 export type AuthState =
   /** Nadie ha preguntado todavía: las páginas públicas no consultan la sesión. */
@@ -47,6 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const replace = useCallback((next: AuthState) => {
     generation.current += 1;
+    // Lo guardado es de la cuenta anterior.
+    clearCache();
     setState(next);
   }, []);
 
@@ -54,6 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     replace({ status: 'loading' });
     const mine = generation.current;
     try {
+      // En desarrollo se entra solo, sin pasar por `/ingresar`.
+      if (import.meta.env.DEV) await ensureDevSession();
       const me = await api.request<MeResponse>('/auth/me');
       if (mine === generation.current) setState({ status: 'ready', me });
     } catch (error) {
@@ -70,7 +76,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const mine = generation.current;
     try {
       const me = await api.request<MeResponse>('/auth/me');
-      if (mine === generation.current) setState({ status: 'ready', me });
+      if (mine !== generation.current) return;
+      setState((current) => {
+        // Sin cambios se conserva el objeto: nada se vuelve a dibujar.
+        if (
+          current.status === 'ready' &&
+          JSON.stringify(current.me) === JSON.stringify(me)
+        ) {
+          return current;
+        }
+        return { status: 'ready', me };
+      });
     } catch {
       // Es una actualización de fondo: si la sesión terminó lo avisa
       // `onSessionLost`; con otro fallo se conserva lo que ya se mostraba.
@@ -80,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const stopLost = api.onSessionLost(() => {
       generation.current += 1;
+      clearCache();
       setState((current) =>
         current.status === 'idle' || current.status === 'signed_out'
           ? current

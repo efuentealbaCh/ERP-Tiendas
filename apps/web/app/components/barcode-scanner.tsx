@@ -140,12 +140,12 @@ export function BarcodeScanner({
         problem ? undefined : 'Pon el código de barras dentro de la franja.'
       }
       onClose={onClose}
-      className="w-full max-w-full rounded-none border-x-0 sm:max-w-xl sm:rounded-xl sm:border-x"
+      className="sm:max-w-xl"
     >
       {problem && <Notice tone="error">{PROBLEMS[problem]}</Notice>}
       <div
         hidden={problem !== null}
-        className="relative -mx-5 overflow-hidden bg-black sm:mx-0 sm:rounded-lg"
+        className="relative overflow-hidden rounded-xl bg-black"
       >
         <video
           ref={video}
@@ -174,7 +174,7 @@ export function BarcodeScanner({
             {torch ? 'Apagar linterna' : 'Encender linterna'}
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onClose}>
           {problem ? 'Escribir el código' : 'Cancelar'}
         </Button>
       </div>

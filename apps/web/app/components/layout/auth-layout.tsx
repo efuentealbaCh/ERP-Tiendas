@@ -1,10 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-} from '@/components/ui/card';
+import { BrandMark } from './brand';
 
 /** Marco de las pantallas sin sesión. */
 export function AuthLayout({
@@ -13,22 +8,25 @@ export function AuthLayout({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
-    <main className="grid min-h-screen place-items-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <h1 className="text-xl font-semibold">{title}</h1>
-          {description && (
-            <CardDescription className="break-words">
-              {description}
-            </CardDescription>
-          )}
-        </CardHeader>
-        <CardContent className="grid gap-4">{children}</CardContent>
-      </Card>
+    <main className="grid min-h-dvh content-center justify-items-center bg-card px-5 py-10 sm:bg-background">
+      <div className="grid w-full max-w-md gap-7 bg-card sm:rounded-2xl sm:p-10 sm:shadow-panel">
+        <div className="grid gap-5">
+          <BrandMark className="size-10" />
+          <div className="grid gap-1.5">
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            {description && (
+              <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">{children}</div>
+      </div>
     </main>
   );
 }

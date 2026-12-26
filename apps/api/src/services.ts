@@ -30,6 +30,8 @@ import {
 } from './infra/queue/schedule';
 import { valkeyRateLimitStore } from './infra/valkey/fixed-window';
 import { pingValkey, type ValkeyClient } from './infra/valkey/valkey';
+import { agendaRoutes } from './modules/agenda/agenda.controller';
+import { AgendaService } from './modules/agenda/agenda.service';
 import { AuditLogService } from './modules/audit/audit-log.service';
 import { auditRoutes } from './modules/audit/audit.controller';
 import { AuditService } from './modules/audit/audit.service';
@@ -47,11 +49,17 @@ import { catalogRoutes } from './modules/catalog/catalog.controller';
 import { CategoriesService } from './modules/catalog/categories.service';
 import { ItemsService } from './modules/catalog/items.service';
 import { StorePricesService } from './modules/catalog/store-prices.service';
+import { customerRoutes } from './modules/customers/customers.controller';
+import { CustomersService } from './modules/customers/customers.service';
+import { dashboardRoutes } from './modules/dashboard/dashboard.controller';
+import { DashboardService } from './modules/dashboard/dashboard.service';
 import { healthRoutes } from './modules/health/health.controller';
 import {
   HealthService,
   makeHealthService,
 } from './modules/health/health.service';
+import { inventoryRoutes } from './modules/inventory/inventory.controller';
+import { StockService } from './modules/inventory/stock.service';
 import { InvitationAcceptanceService } from './modules/members/invitation-acceptance.service';
 import { InvitationIssuer } from './modules/members/invitation-issuer';
 import { invitationRoutes } from './modules/members/invitations.controller';
@@ -63,11 +71,13 @@ import { PinsService } from './modules/members/pins.service';
 import { platformRoutes } from './modules/platform/platform.controller';
 import { platformLayer } from './modules/platform/platform.factory';
 import { PlatformService } from './modules/platform/platform.service';
+import { posRoutes } from './modules/pos/pos.controller';
+import { SalesService } from './modules/pos/sales.service';
 import { storeRoutes } from './modules/stores/stores.controller';
 import { StoresService } from './modules/stores/stores.service';
 
 export interface ServiceDependencies {
-  readonly env: Pick<ApiEnv, 'APP_URL' | 'BETTER_AUTH_SECRET'>;
+  readonly env: Pick<ApiEnv, 'NODE_ENV' | 'APP_URL' | 'BETTER_AUTH_SECRET'>;
   /** La cola de correos. */
   readonly emails: EmailSender;
   /** Las fotos en Garage. */
@@ -143,6 +153,11 @@ const domainLayer = Layer.mergeAll(
   CategoriesService.layer,
   ItemsService.layer,
   StorePricesService.layer,
+  DashboardService.layer,
+  StockService.layer,
+  SalesService.layer,
+  AgendaService.layer,
+  CustomersService.layer,
   MembersService.layer,
   PinsService.layer,
   InvitationsService.layer,
@@ -190,12 +205,19 @@ export function apiWiringLayer(dependencies: ServiceDependencies) {
             items: yield* ItemsService,
             storePrices: yield* StorePricesService,
           }),
+          ...dashboardRoutes(yield* DashboardService),
+          ...inventoryRoutes(yield* StockService),
+          ...posRoutes(yield* SalesService),
+          ...agendaRoutes(yield* AgendaService),
+          ...customerRoutes(yield* CustomersService),
           ...auditRoutes(yield* AuditLogService),
         ],
         access: {
           appOrigin: env.APP_URL,
           limiter: new RateLimiter(valkeyRateLimitStore(valkey), logger, {
             timeoutMs: rateLimitTimeoutMs,
+            // La web en desarrollo entra sola y cambia de rol sin parar.
+            unlimited: env.NODE_ENV === 'development' ? ['login'] : [],
           }),
           authenticate: async (request, response) => {
             const authenticated = await runDomain(

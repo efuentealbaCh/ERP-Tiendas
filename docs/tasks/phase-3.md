@@ -6,6 +6,8 @@
 
 **Depende de:** la fase 2. Reglas: «Inventory» y «Real-time — Socket.IO» en [CLAUDE.md](../../CLAUDE.md). Criterios comunes: [README.md](README.md).
 
+**Ya existe:** una versión mínima y de solo lectura de `stock_levels` para el inicio (ver «Modelo de datos» en [PRODUCT.md](../PRODUCT.md)). Esta fase la completa con una migración nueva, sin volver a crearla.
+
 ## Decisiones pendientes (se cierran en T3.0)
 
 | Tema | Pregunta |
@@ -54,7 +56,7 @@
 - [ ] **T3.5 Notificaciones.** Cola `notif` y su procesador en los workers; push con VAPID (**requiere decisión**).
   - Listo cuando: repetir el trabajo no duplica efectos y una suscripción caducada se elimina.
 - [ ] **T3.6 Pantallas.** `/inventario`: stock por local, historial de movimientos, conteo, ajuste, merma, alertas y lista de compras, actualizadas en vivo.
-  - Listo cuando: `/inventario` no usa `lib/demo`.
+  - Listo cuando: todo lo anterior se hace desde `/inventario` (hoy solo consulta existencias).
 - [ ] **T3.7 Cierre.** Playwright, humo (incluye la conexión por `/socket.io` con Caddy), revisión y auditoría, con foco en el gateway.
   - Listo cuando: todo en verde y sin hallazgos graves abiertos.
 

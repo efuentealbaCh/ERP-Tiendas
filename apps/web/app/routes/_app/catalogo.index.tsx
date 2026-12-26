@@ -9,22 +9,35 @@ import {
 } from '@app/types';
 import { formatClp } from '@app/utils';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Tags } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CalendarClock, Package, Plus, SearchX, Tags } from 'lucide-react';
 import { ItemImage } from '@/components/catalog/item-image';
+import { DataTable, ROW_ACTION } from '@/components/shared/data-table';
 import { EmptyState } from '@/components/shared/empty-state';
-import { ErrorState, ListSkeleton } from '@/components/shared/feedback';
-import { SelectField } from '@/components/shared/form-controls';
+import { ListSkeleton, PagedView } from '@/components/shared/feedback';
+import {
+  ClearFilters,
+  FilterMenu,
+  SearchField,
+  Toolbar,
+} from '@/components/shared/filters';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useCatalogAccess } from '@/hooks/use-catalog-access';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { usePaged } from '@/hooks/use-paged';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
-import { businessPath, useBusiness } from '@/lib/business';
+import { useBusiness } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
 import { PER_UNIT_LABELS } from '@/lib/catalog';
+import { cn } from '@/lib/utils';
 
 /** En la dirección: `?q=pan&tipo=producto&categoria=sin&estado=todos`. */
 interface CatalogSearch {
@@ -85,42 +98,21 @@ function CatalogPage() {
   const { businessId } = membership;
   const path = (suffix: string) => businessPath(businessId, suffix);
 
-  const categories = useResource(`categories|${businessId}`, () =>
-    api.request<CategoryDto[]>(path('/catalog/categories')),
+  const categories = useResource(
+    `categories|${businessId}`,
+    () => api.request<CategoryDto[]>(path('/catalog/categories')),
+    { cache: true },
   );
   // Con un local activo, el listado trae el precio que rige en él.
   const listPath = store
     ? path(`/stores/${store.id}/catalog/items`)
     : path('/catalog/items');
   const query = itemQuery(search);
-  const entries = usePaged(`${listPath}|${JSON.stringify(query)}`, (cursor) =>
+  const entries = usePaged(listPath, JSON.stringify(query), (cursor) =>
     api.request<Page<CatalogItemRowDto>>(listPath, {
       query: { ...query, cursor },
     }),
   );
-
-  // Lo escrito llega a la dirección con una pausa; si la dirección cambia por
-  // otro lado (el menú, «Quitar filtros»), manda ella.
-  const q = search.q ?? '';
-  const [typed, setTyped] = useState(q);
-  const [applied, setApplied] = useState(q);
-  if (q !== applied) {
-    setApplied(q);
-    if (q !== typed.trim()) setTyped(q);
-  }
-  useEffect(() => {
-    const wanted = typed.trim();
-    if (wanted === applied) return;
-    const timer = setTimeout(
-      () =>
-        void navigate({
-          search: (current) => ({ ...current, q: wanted || undefined }),
-          replace: true,
-        }),
-      300,
-    );
-    return () => clearTimeout(timer);
-  }, [typed, applied, navigate]);
 
   const filtered = Object.values(search).some((value) => value !== undefined);
   const categoryNames = new Map(
@@ -136,11 +128,6 @@ function CatalogPage() {
     <>
       <PageHeader
         title="Catálogo"
-        description={
-          store
-            ? `Productos y servicios, con los precios del local ${store.name}.`
-            : 'Productos y servicios del negocio.'
-        }
         actions={
           <>
             <Button asChild variant="outline">
@@ -149,249 +136,234 @@ function CatalogPage() {
                 Categorías
               </Link>
             </Button>
-            {canManage && (
-              <>
-                <NewItemButton tipo="producto" locked={locked}>
-                  Nuevo producto
-                </NewItemButton>
-                <NewItemButton
-                  tipo="servicio"
-                  locked={locked}
-                  variant="outline"
-                >
-                  Nuevo servicio
-                </NewItemButton>
-              </>
-            )}
+            {canManage && <NewItemMenu locked={locked} />}
           </>
         }
       />
-
-      <form
-        method="post"
-        role="search"
-        aria-label="Buscar en el catálogo"
-        className="grid gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void navigate({
-            search: (current) => ({ ...current, q: typed.trim() || undefined }),
-            replace: true,
-          });
-        }}
-      >
-        <label className="grid gap-1.5 text-sm font-medium">
-          Buscar
-          <Input
-            type="search"
-            name="q"
-            value={typed}
-            maxLength={CATALOG_QUERY_MAX}
-            autoComplete="off"
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        <Toolbar>
+          <SearchField
+            label="Buscar en el catálogo"
             placeholder="Nombre, SKU o código de barras"
-            onChange={(event) => setTyped(event.target.value)}
+            value={search.q ?? ''}
+            onSearch={(q) => setFilter('q', q.trim())}
           />
-        </label>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <SelectField
+          <FilterMenu
             label="Tipo"
             value={search.tipo ?? ''}
-            onChange={(event) => setFilter('tipo', event.target.value)}
-          >
-            <option value="">Todos</option>
-            <option value="producto">Productos</option>
-            <option value="servicio">Servicios</option>
-          </SelectField>
-          <SelectField
+            onChange={(value) => setFilter('tipo', value)}
+            options={[
+              { value: '', label: 'Productos y servicios' },
+              { value: 'producto', label: 'Productos' },
+              { value: 'servicio', label: 'Servicios' },
+            ]}
+          />
+          <FilterMenu
+            label="Categoría"
+            value={search.categoria ?? ''}
+            onChange={(value) => setFilter('categoria', value)}
+            options={[
+              { value: '', label: 'Todas las categorías' },
+              ...(categories.data ?? []).map((category) => ({
+                value: category.id,
+                label: category.active
+                  ? category.name
+                  : `${category.name} (inactiva)`,
+              })),
+              { value: 'sin', label: 'Sin categoría' },
+            ]}
+          />
+          <FilterMenu
             label="Estado"
             value={search.estado ?? ''}
-            onChange={(event) => setFilter('estado', event.target.value)}
-          >
-            <option value="">Activos</option>
-            <option value="inactivos">Inactivos</option>
-            <option value="todos">Todos</option>
-          </SelectField>
-          <div className="col-span-2 sm:col-span-1">
-            <SelectField
-              label="Categoría"
-              value={search.categoria ?? ''}
-              onChange={(event) => setFilter('categoria', event.target.value)}
-            >
-              <option value="">Todas</option>
-              <option value="sin">Sin categoría</option>
-              {(categories.data ?? []).map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                  {category.active ? '' : ' (inactiva)'}
-                </option>
-              ))}
-            </SelectField>
-          </div>
-        </div>
-      </form>
-
-      <CatalogResults
-        entries={entries}
-        filtered={filtered}
-        canManage={canManage}
-        categoryNames={categoryNames}
-      />
+            onChange={(value) => setFilter('estado', value)}
+            options={[
+              { value: '', label: 'Activos' },
+              { value: 'inactivos', label: 'Inactivos' },
+              { value: 'todos', label: 'Activos e inactivos' },
+            ]}
+          />
+          <ClearFilters
+            visible={filtered}
+            onClear={() => void navigate({ search: {}, replace: true })}
+          />
+        </Toolbar>
+        <PagedView
+          list={entries}
+          loading={<ListSkeleton media label="Cargando el catálogo…" />}
+        >
+          {(rows) =>
+            rows.length > 0 ? (
+              <ItemTable rows={rows} categoryNames={categoryNames} />
+            ) : filtered ? (
+              <EmptyState
+                icon={SearchX}
+                title="Nada coincide con la búsqueda"
+                description="Prueba con otro nombre o quita algún filtro."
+              />
+            ) : (
+              <EmptyState
+                icon={Tags}
+                title="Todavía no hay productos ni servicios"
+                description={
+                  canManage
+                    ? 'Crea el primero para empezar a armar el catálogo.'
+                    : 'Quien administra el negocio puede crearlos.'
+                }
+              />
+            )
+          }
+        </PagedView>
+      </div>
     </>
   );
 }
 
-function CatalogResults({
-  entries,
-  filtered,
-  canManage,
+function NewItemMenu({ locked }: { locked: boolean }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button disabled={locked}>
+          <Plus aria-hidden />
+          Nuevo
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuItem asChild>
+          <Link to="/catalogo/nuevo" search={{ tipo: 'producto' }}>
+            <Package aria-hidden />
+            <span className="grid">
+              Producto
+              <span className="text-xs text-muted-foreground">
+                Se vende por unidad, kilo o litro
+              </span>
+            </span>
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/catalogo/nuevo" search={{ tipo: 'servicio' }}>
+            <CalendarClock aria-hidden />
+            <span className="grid">
+              Servicio
+              <span className="text-xs text-muted-foreground">
+                Toma tiempo y se reserva en la agenda
+              </span>
+            </span>
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ItemTable({
+  rows,
   categoryNames,
 }: {
-  entries: ReturnType<typeof usePaged<CatalogItemRowDto>>;
-  filtered: boolean;
-  canManage: boolean;
+  rows: CatalogItemRowDto[];
   categoryNames: ReadonlyMap<string, string>;
 }) {
+  const categoryOf = (row: CatalogItemRowDto) =>
+    row.categoryId ? categoryNames.get(row.categoryId) : undefined;
+  const { catalogItem } = useItemActions();
   return (
-    <>
-      {entries.error !== null && (
-        <ErrorState
-          error={entries.error}
-          onRetry={() => void entries.retry()}
-        />
-      )}
-      {entries.items === null ? (
-        entries.error === null && <ListSkeleton label="Cargando el catálogo…" />
-      ) : entries.items.length === 0 ? (
-        filtered ? (
-          <EmptyState
-            icon={Tags}
-            title="Nada coincide con la búsqueda"
-            description="Prueba con otro nombre o quita algún filtro."
-            action={
-              <Button asChild variant="outline">
-                <Link to="/catalogo">Quitar filtros</Link>
-              </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            icon={Tags}
-            title="Todavía no hay productos ni servicios"
-            description={
-              canManage
-                ? 'Crea el primero para empezar a armar el catálogo.'
-                : 'Quien administra el negocio puede crearlos.'
-            }
-          />
-        )
-      ) : (
-        <ul
-          aria-label="Productos y servicios, en orden alfabético"
-          className="grid gap-0.5 rounded-lg border bg-card p-1"
-        >
-          {entries.items.map((row) => (
-            <li key={row.id}>
-              <ItemRow row={row} categoryName={categoryNames} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {entries.nextCursor && (
-        <Button
-          type="button"
-          variant="outline"
-          className="justify-self-center"
-          disabled={entries.loading}
-          onClick={() => void entries.loadMore()}
-        >
-          {entries.loading ? 'Cargando…' : 'Cargar más'}
-        </Button>
-      )}
-    </>
+    <DataTable
+      caption="Productos y servicios, en orden alfabético"
+      rows={rows}
+      rowKey={(row) => row.id}
+      menu={{
+        label: (row) => `Acciones de ${row.name}`,
+        from: 'md',
+        actions: (row) =>
+          catalogItem(
+            {
+              id: row.id,
+              ...(row.kind === 'product' && {
+                sku: row.sku,
+                barcodes: row.barcodes,
+              }),
+            },
+            'Abrir',
+          ),
+      }}
+      columns={[
+        {
+          header: 'Nombre',
+          className: 'w-full @3xl:w-1/2',
+          cell: (row) => (
+            <div className="flex min-w-0 items-center gap-3">
+              <ItemImage
+                photo={row.photo}
+                kind={row.kind}
+                name={row.name}
+                categoryId={row.categoryId}
+              />
+              <div className="grid min-w-0 gap-0.5">
+                <Link
+                  to="/catalogo/$itemId"
+                  params={{ itemId: row.id }}
+                  data-row-action
+                  className={cn(ROW_ACTION, 'line-clamp-2 wrap-anywhere')}
+                >
+                  {row.name}
+                </Link>
+                {categoryOf(row) && (
+                  <span className="line-clamp-1 text-xs wrap-anywhere text-muted-foreground @xl:hidden">
+                    {categoryOf(row)}
+                  </span>
+                )}
+                {!row.active && <StatusBadge>Inactivo</StatusBadge>}
+              </div>
+            </div>
+          ),
+        },
+        {
+          header: 'Categoría',
+          from: 'md',
+          className: 'whitespace-nowrap text-muted-foreground',
+          cell: (row) => (
+            <span className="block max-w-48 truncate">
+              {categoryOf(row) ?? 'Sin categoría'}
+            </span>
+          ),
+        },
+        {
+          header: 'Código',
+          from: 'lg',
+          className: 'whitespace-nowrap tabular-nums text-muted-foreground',
+          cell: (row) =>
+            row.kind === 'product'
+              ? (row.sku ?? row.barcodes[0] ?? '')
+              : `${row.durationMinutes} min`,
+        },
+        {
+          header: 'Precio',
+          numeric: true,
+          className: 'whitespace-nowrap',
+          cell: (row) => <RowPrice row={row} />,
+        },
+      ]}
+    />
   );
 }
 
-/** Con el negocio suspendido el botón se ve, pero no lleva a ningún lado. */
-function NewItemButton({
-  tipo,
-  locked,
-  variant,
-  children,
-}: {
-  tipo: 'producto' | 'servicio';
-  locked: boolean;
-  variant?: 'outline';
-  children: string;
-}) {
-  if (locked) {
-    return (
-      <Button variant={variant} disabled>
-        {children}
-      </Button>
-    );
+function RowPrice({ row }: { row: CatalogItemRowDto }) {
+  if (row.effectivePrice === null) {
+    return <span className="text-muted-foreground">A cotizar</span>;
   }
   return (
-    <Button asChild variant={variant}>
-      <Link to="/catalogo/nuevo" search={{ tipo }}>
-        {children}
-      </Link>
-    </Button>
-  );
-}
-
-function ItemRow({
-  row,
-  categoryName,
-}: {
-  row: CatalogItemRowDto;
-  categoryName: ReadonlyMap<string, string>;
-}) {
-  const details =
-    row.kind === 'product'
-      ? [
-          row.categoryId && categoryName.get(row.categoryId),
-          row.sku && `SKU ${row.sku}`,
-        ]
-      : [
-          'Servicio',
-          `${row.durationMinutes} min`,
-          row.categoryId && categoryName.get(row.categoryId),
-        ];
-  const unitNote =
-    row.kind === 'product' && row.unit !== 'unit'
-      ? PER_UNIT_LABELS[row.unit].trim()
-      : null;
-
-  return (
-    <Link
-      to="/catalogo/$itemId"
-      params={{ itemId: row.id }}
-      className="flex min-h-16 items-center gap-3 rounded-md px-2.5 py-2 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-    >
-      <ItemImage photo={row.photo} kind={row.kind} name={row.name} />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="line-clamp-2 font-medium break-words">{row.name}</span>
-        <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate">
-            {details.filter(Boolean).join(' · ') || 'Producto'}
-          </span>
-          {!row.active && <StatusBadge>Inactivo</StatusBadge>}
-        </span>
-      </span>
-      <span className="grid shrink-0 justify-items-end gap-0.5 text-right">
-        <span className="font-medium tabular-nums">
-          {row.effectivePrice === null
-            ? 'A cotizar'
-            : formatClp(row.effectivePrice)}
-        </span>
-        {(unitNote || row.priceSource === 'store') && (
-          <span className="text-xs text-muted-foreground">
-            {[unitNote, row.priceSource === 'store' && 'Precio del local']
-              .filter(Boolean)
-              .join(' · ')}
+    <span className="grid justify-items-end">
+      <span className="font-medium">
+        {formatClp(row.effectivePrice)}
+        {row.kind === 'product' && row.unit !== 'unit' && (
+          <span className="font-normal text-muted-foreground">
+            {PER_UNIT_LABELS[row.unit]}
           </span>
         )}
       </span>
-    </Link>
+      {row.priceSource === 'store' && (
+        <span className="text-xs text-muted-foreground">precio del local</span>
+      )}
+    </span>
   );
 }

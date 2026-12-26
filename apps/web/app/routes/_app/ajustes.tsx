@@ -1,26 +1,35 @@
-import type { BusinessDto, StoreDto } from '@app/types';
+import { DEFAULT_TIMEZONE, type BusinessDto, type StoreDto } from '@app/types';
 import { formatRut } from '@app/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { CircleCheck, Pencil, Plus, Power } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { LogoSection } from '@/components/settings/logo-section';
 import { ModulesForm } from '@/components/settings/modules-form';
-import { StoreForm, timezoneLabel } from '@/components/settings/store-form';
-import { DataTable } from '@/components/shared/data-table';
+import { StoreForm } from '@/components/settings/store-form';
+import { timezoneLabel } from '@/lib/labels';
+import { ConfirmDialog } from '@/components/shared/confirm-dialog';
+import { ROW_ACTION } from '@/components/shared/data-table';
+import { ItemMenu } from '@/components/shared/item-menu';
 import { FormField } from '@/components/shared/form-field';
 import { Modal } from '@/components/shared/modal';
 import { Notice } from '@/components/shared/notice';
 import { PageHeader } from '@/components/shared/page-header';
+import { RowMenu } from '@/components/shared/row-menu';
 import { Section } from '@/components/shared/section';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Button } from '@/components/ui/button';
-import { useAction } from '@/hooks/use-action';
+import { useItemActions } from '@/hooks/use-item-actions';
 import { api, ApiError } from '@/lib/api';
 import { applyFormErrors } from '@/lib/apply-form-errors';
 import { useAuth } from '@/lib/auth';
-import { businessPath, useBusiness, useChangeLock } from '@/lib/business';
+import { useBusiness, useChangeLock } from '@/lib/business';
+import { businessPath } from '@/lib/business-path';
+import { copyAction, type ItemActions } from '@/lib/item-actions';
+import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { businessSchema } from '@/lib/validation';
 
 export const Route = createFileRoute('/_app/ajustes')({
@@ -50,11 +59,15 @@ function Welcome({ onFinish }: { onFinish: () => void }) {
         title={`Bienvenido a ${business.name}`}
         description="Dos pasos para empezar. Después puedes cambiar todo en Ajustes."
       />
-      <Section title="1. Crea tu primer local">
+      <Section
+        title="1. Crea tu primer local"
+        description="Cada local lleva sus propias cajas, su stock y su agenda."
+      >
         {hasStore ? (
-          <Notice tone="success">
+          <p role="status" className="flex items-center gap-2 text-sm">
+            <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
             Listo: «{stores[0]?.name}» quedó creado.
-          </Notice>
+          </p>
         ) : readOnly ? (
           <p className="text-sm text-muted-foreground">
             No se pueden crear locales mientras el negocio esté suspendido.
@@ -90,15 +103,9 @@ function Welcome({ onFinish }: { onFinish: () => void }) {
   );
 }
 
-interface Message {
-  tone: 'success' | 'error';
-  text: string;
-}
-
 function Settings() {
   const { business } = useBusiness();
   const { accountRequired } = useChangeLock('settings.manage');
-  const [businessMessage, setBusinessMessage] = useState<Message | null>(null);
 
   return (
     <>
@@ -113,12 +120,12 @@ function Settings() {
           cierra sesión e ingresa con tu cuenta.
         </Notice>
       )}
-      <Section title="Datos del negocio">
-        {businessMessage && (
-          <Notice tone={businessMessage.tone}>{businessMessage.text}</Notice>
-        )}
+      <Section
+        title="Datos del negocio"
+        description="El nombre que ve tu equipo y el RUT de la empresa."
+      >
         {/* Con cada revisión nueva el formulario parte de lo guardado. */}
-        <BusinessForm key={business.revision} onMessage={setBusinessMessage} />
+        <BusinessForm key={business.revision} />
       </Section>
       <LogoSection />
       <Stores />
@@ -132,11 +139,7 @@ function Settings() {
   );
 }
 
-function BusinessForm({
-  onMessage,
-}: {
-  onMessage: (message: Message | null) => void;
-}) {
+function BusinessForm() {
   const { business, reload } = useBusiness();
   const { locked } = useChangeLock('settings.manage');
   const { refresh } = useAuth();
@@ -156,18 +159,17 @@ function BusinessForm({
 
   const submit = handleSubmit(async ({ name, rut }) => {
     setFailure(null);
-    onMessage(null);
     try {
       await api.request<BusinessDto>(businessPath(business.id), {
         method: 'PATCH',
         body: { name, rut: rut || null, revision: business.revision },
       });
-      onMessage({ tone: 'success', text: 'Guardamos los datos del negocio.' });
+      toast('Guardamos los datos del negocio.');
       // El nombre también aparece en el selector de negocio.
       await Promise.all([reload(), refresh()]);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'BUSINESS_CHANGED') {
-        onMessage({ tone: 'error', text: error.message });
+        toast(error.message, 'error');
         await reload();
         return;
       }
@@ -220,175 +222,140 @@ type StoreDialog =
 function Stores() {
   const { membership, stores, reload } = useBusiness();
   const { locked } = useChangeLock('settings.manage');
+  const { history } = useItemActions();
   const path = businessPath(membership.businessId, '/stores');
   const [dialog, setDialog] = useState<StoreDialog | null>(null);
-  const [message, setMessage] = useState<Message | null>(null);
+  const close = () => setDialog(null);
 
-  const done = async (next: Message) => {
+  const saved = async (store: StoreDto) => {
     await reload();
-    setDialog(null);
-    setMessage(next);
+    close();
+    toast(`Guardamos «${store.name}».`);
   };
-  const saved = (store: StoreDto) =>
-    done({ tone: 'success', text: `Guardamos «${store.name}».` });
+  /** Otra persona cambió el local: se vuelve a cargar y se explica. */
+  const stale = async (text: string) => {
+    await reload();
+    close();
+    toast(text, 'error');
+  };
+  const setActive = async (store: StoreDto) => {
+    try {
+      await api.request(`${path}/${store.id}`, {
+        method: 'PATCH',
+        body: { active: !store.active, revision: store.revision },
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'STORE_CHANGED') {
+        throw error;
+      }
+      return stale(error.message);
+    }
+    await reload();
+    close();
+    toast(`«${store.name}» quedó ${store.active ? 'desactivado' : 'activo'}.`);
+  };
+
+  const actionsOf = (store: StoreDto): ItemActions => [
+    {
+      label: 'Editar',
+      icon: Pencil,
+      disabled: locked,
+      onSelect: () => setDialog({ kind: 'edit', store }),
+    },
+    copyAction('la dirección', store.address),
+    history(store.id),
+    {
+      label: store.active ? 'Desactivar' : 'Reactivar',
+      icon: Power,
+      destructive: store.active,
+      disabled: locked,
+      onSelect: () => setDialog({ kind: 'status', store }),
+    },
+  ];
 
   return (
-    <Section title="Locales">
-      <Button
-        type="button"
-        className="justify-self-start"
-        disabled={locked}
-        onClick={() => setDialog({ kind: 'create' })}
-      >
-        Agregar local
-      </Button>
-      {message && <Notice tone={message.tone}>{message.text}</Notice>}
-      <DataTable
-        caption="Locales del negocio"
-        emptyMessage="Todavía no hay locales."
-        rows={stores}
-        columns={[
-          {
-            header: 'Local',
-            cell: (row) => (
-              <div className="grid">
-                <span className="font-medium">{row.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {row.address ?? 'Sin dirección'}
+    <Section
+      title="Locales"
+      description="Cada local lleva sus propias cajas, su stock y su agenda."
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          disabled={locked}
+          onClick={() => setDialog({ kind: 'create' })}
+        >
+          <Plus aria-hidden />
+          Agregar local
+        </Button>
+      }
+    >
+      <ul aria-label="Locales del negocio" className="-mx-3 grid">
+        {stores.map((store) => (
+          <ItemMenu key={store.id} actions={actionsOf(store)}>
+            <li className="relative flex min-h-14 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm has-[[data-row-action]]:hover:bg-muted data-[state=open]:bg-muted">
+              <div className="grid min-w-0 justify-items-start gap-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  {locked ? (
+                    <span className="font-medium wrap-anywhere">
+                      {store.name}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      data-row-action
+                      aria-label={`Editar el local ${store.name}`}
+                      className={cn(ROW_ACTION, 'min-w-0 wrap-anywhere')}
+                      onClick={() => setDialog({ kind: 'edit', store })}
+                    >
+                      {store.name}
+                    </button>
+                  )}
+                  {!store.active && <StatusBadge>Desactivado</StatusBadge>}
+                </span>
+                <span className="text-xs wrap-anywhere text-muted-foreground">
+                  {store.address ?? 'Sin dirección'}
+                  {store.timezone !== DEFAULT_TIMEZONE &&
+                    `. Hora de ${timezoneLabel(store.timezone)}`}
                 </span>
               </div>
-            ),
-          },
-          {
-            header: 'Zona horaria',
-            cell: (row) => timezoneLabel(row.timezone),
-          },
-          {
-            header: 'Estado',
-            cell: (row) =>
-              row.active ? (
-                <StatusBadge tone="success">Activo</StatusBadge>
-              ) : (
-                <StatusBadge>Desactivado</StatusBadge>
-              ),
-          },
-          {
-            header: 'Acciones',
-            cell: (row) => (
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={locked}
-                  aria-label={`Editar el local ${row.name}`}
-                  onClick={() => setDialog({ kind: 'edit', store: row })}
-                >
-                  Editar
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={locked}
-                  aria-label={`${row.active ? 'Desactivar' : 'Reactivar'} el local ${row.name}`}
-                  onClick={() => setDialog({ kind: 'status', store: row })}
-                >
-                  {row.active ? 'Desactivar' : 'Reactivar'}
-                </Button>
-              </div>
-            ),
-          },
-        ]}
-      />
+              <RowMenu
+                label={`Acciones de ${store.name}`}
+                actions={actionsOf(store)}
+              />
+            </li>
+          </ItemMenu>
+        ))}
+      </ul>
       {dialog?.kind === 'create' && (
-        <Modal title="Agregar local" onClose={() => setDialog(null)}>
+        <Modal title="Agregar local" onClose={close}>
           <StoreForm path={path} submitLabel="Crear local" onSaved={saved} />
         </Modal>
       )}
       {dialog?.kind === 'edit' && (
-        <Modal title="Editar local" onClose={() => setDialog(null)}>
+        <Modal title="Editar local" onClose={close}>
           <StoreForm
             path={path}
             store={dialog.store}
             submitLabel="Guardar cambios"
             onSaved={saved}
-            onStale={(text) => void done({ tone: 'error', text })}
+            onStale={(text) => void stale(text)}
           />
         </Modal>
       )}
       {dialog?.kind === 'status' && (
-        <StoreStatus
-          path={`${path}/${dialog.store.id}`}
-          store={dialog.store}
-          onClose={() => setDialog(null)}
-          onDone={done}
+        <ConfirmDialog
+          title={`${dialog.store.active ? 'Desactivar' : 'Reactivar'} «${dialog.store.name}»`}
+          description={
+            dialog.store.active
+              ? 'No se podrá operar en este local. Su información se conserva.'
+              : 'El local volverá a estar disponible.'
+          }
+          confirmLabel={dialog.store.active ? 'Desactivar' : 'Reactivar'}
+          destructive={dialog.store.active}
+          onClose={close}
+          onConfirm={() => setActive(dialog.store)}
         />
       )}
     </Section>
-  );
-}
-
-function StoreStatus({
-  path,
-  store,
-  onClose,
-  onDone,
-}: {
-  path: string;
-  store: StoreDto;
-  onClose: () => void;
-  onDone: (message: Message) => Promise<void>;
-}) {
-  const { pending, error, run } = useAction();
-  const label = store.active ? 'Desactivar' : 'Reactivar';
-
-  return (
-    <Modal
-      title={`${label} «${store.name}»`}
-      description={
-        store.active
-          ? 'No se podrá operar en este local. Su información se conserva.'
-          : 'El local volverá a estar disponible.'
-      }
-      onClose={onClose}
-    >
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button
-          type="button"
-          variant={store.active ? 'destructive' : 'default'}
-          disabled={pending}
-          onClick={() =>
-            void run(async () => {
-              try {
-                await api.request(path, {
-                  method: 'PATCH',
-                  body: { active: !store.active, revision: store.revision },
-                });
-              } catch (caught) {
-                if (
-                  caught instanceof ApiError &&
-                  caught.code === 'STORE_CHANGED'
-                ) {
-                  await onDone({ tone: 'error', text: caught.message });
-                  return;
-                }
-                throw caught;
-              }
-              await onDone({
-                tone: 'success',
-                text: `«${store.name}» quedó ${store.active ? 'desactivado' : 'activo'}.`,
-              });
-            })
-          }
-        >
-          {pending ? 'Guardando…' : label}
-        </Button>
-      </div>
-    </Modal>
   );
 }

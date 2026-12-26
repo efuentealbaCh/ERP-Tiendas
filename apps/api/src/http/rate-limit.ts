@@ -99,13 +99,20 @@ const WARN_INTERVAL_MS = MINUTE;
 export class RateLimiter {
   private readonly timeoutMs: number;
   private readonly shouldWarn: (key: string) => boolean;
+  private readonly unlimited: ReadonlySet<LimitName>;
 
   constructor(
     private readonly store: RateLimitStore,
     private readonly logger: Logger,
-    options: { timeoutMs: number; now?: () => number },
+    options: {
+      timeoutMs: number;
+      now?: () => number;
+      /** Límites que no se aplican. Solo para desarrollo. */
+      unlimited?: readonly LimitName[];
+    },
   ) {
     this.timeoutMs = options.timeoutMs;
+    this.unlimited = new Set(options.unlimited);
     this.shouldWarn = createLogThrottle(WARN_INTERVAL_MS, options.now);
   }
 
@@ -116,6 +123,7 @@ export class RateLimiter {
    * @throws {ApiError} 503 si el contador no responde y la ruta falla cerrada.
    */
   async check(attempt: LimitAttempt): Promise<LimitExceeded | null> {
+    if (this.unlimited.has(attempt.limit)) return null;
     const rules: readonly LimitRule[] = LIMITS[attempt.limit];
     const rule = rules.find((candidate) => candidate.by === attempt.by);
     if (!rule) return null;

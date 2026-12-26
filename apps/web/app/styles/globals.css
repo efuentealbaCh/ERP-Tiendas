@@ -7,44 +7,79 @@
 :root {
   --radius: 0.625rem;
 
-  --background: #f7f8fa;
-  --foreground: #111827;
+  /* Fondo del marco y hoja blanca donde se trabaja. */
+  --background: #f0f4f2;
+  --foreground: #16211d;
   --card: #ffffff;
-  --card-foreground: #111827;
+  --card-foreground: #16211d;
   --popover: #ffffff;
-  --popover-foreground: #111827;
+  --popover-foreground: #16211d;
 
-  --primary: #0f766e;
+  --primary: #0b5d49;
   --primary-foreground: #ffffff;
-  --ring: #0f766e;
+  --ring: #0b5d49;
 
-  --secondary: #eef1f4;
-  --secondary-foreground: #1f2937;
-  --muted: #eef1f4;
-  --muted-foreground: #4b5563;
-  --accent: #e6f2f1;
-  --accent-foreground: #0b4f4a;
+  --secondary: #e9eeeb;
+  --secondary-foreground: #16211d;
+  /* Relleno de bloques y de la fila bajo el puntero. */
+  --muted: #f3f6f4;
+  --muted-foreground: #55625c;
+  --accent: #e1efe8;
+  --accent-foreground: #0b4a3b;
 
-  --destructive: #b91c1c;
-  --success: #166534;
-  --success-surface: #dcfce7;
-  --warning: #854d0e;
-  --warning-surface: #fef3c7;
-  --danger-surface: #fee2e2;
+  --destructive: #ad231b;
+  --success: #14623a;
+  --success-surface: #def2e4;
+  --warning: #7a4a00;
+  --warning-surface: #ffefc9;
+  --danger-surface: #fde8e5;
 
-  --border: #dde1e7;
-  --input: #c3c9d2;
+  /* El fleje: la etiqueta de precio de la góndola. Solo para el precio. */
+  --tag: #ffd84a;
+  --tag-foreground: #1f1c05;
 
-  --sidebar: #0f1f2e;
-  --sidebar-foreground: #cbd5e1;
-  --sidebar-active: #1d3448;
-  --sidebar-active-foreground: #ffffff;
+  /* Fondos de un ítem sin foto, uno por categoría. Solo adornan. */
+  --swatch-1: #e3ecfb;
+  --swatch-1-foreground: #274c8f;
+  --swatch-2: #fbe6dc;
+  --swatch-2-foreground: #8f3d17;
+  --swatch-3: #e9e4fa;
+  --swatch-3-foreground: #5236a0;
+  --swatch-4: #ddf0e6;
+  --swatch-4-foreground: #17593b;
+  --swatch-5: #fbe3ec;
+  --swatch-5-foreground: #8f2551;
+  --swatch-6: #f6eccb;
+  --swatch-6-foreground: #6a4b06;
+  --swatch-7: #dceff2;
+  --swatch-7-foreground: #14535f;
+
+  /* Series de gráficos: se distinguen también con daltonismo. */
+  --chart-sales: #0d9488;
+  --chart-purchases: #eb6834;
+
+  --border: #dfe6e2;
+  --input: #b9c4be;
+
+  --panel-shadow:
+    0 0 0 1px rgb(22 33 29 / 0.05), 0 1px 2px rgb(22 33 29 / 0.05);
+  --popover-shadow:
+    0 0 0 1px rgb(22 33 29 / 0.08), 0 8px 24px -6px rgb(22 33 29 / 0.18);
 }
 
 @theme inline {
   --font-sans:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
+
+  /* Nada se lee por debajo de 13 px. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+
+  --shadow-panel: var(--panel-shadow);
+  --shadow-popover: var(--popover-shadow);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -71,13 +106,27 @@
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-danger-surface: var(--danger-surface);
+  --color-chart-sales: var(--chart-sales);
+  --color-chart-purchases: var(--chart-purchases);
+  --color-tag: var(--tag);
+  --color-tag-foreground: var(--tag-foreground);
+  --color-swatch-1: var(--swatch-1);
+  --color-swatch-1-foreground: var(--swatch-1-foreground);
+  --color-swatch-2: var(--swatch-2);
+  --color-swatch-2-foreground: var(--swatch-2-foreground);
+  --color-swatch-3: var(--swatch-3);
+  --color-swatch-3-foreground: var(--swatch-3-foreground);
+  --color-swatch-4: var(--swatch-4);
+  --color-swatch-4-foreground: var(--swatch-4-foreground);
+  --color-swatch-5: var(--swatch-5);
+  --color-swatch-5-foreground: var(--swatch-5-foreground);
+  --color-swatch-6: var(--swatch-6);
+  --color-swatch-6-foreground: var(--swatch-6-foreground);
+  --color-swatch-7: var(--swatch-7);
+  --color-swatch-7-foreground: var(--swatch-7-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-active: var(--sidebar-active);
-  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
 }
 
 @layer base {
@@ -85,7 +134,62 @@
     @apply border-border outline-ring/50;
   }
 
+  html {
+    @apply bg-background;
+    /* La barra de desplazamiento no corre la página al aparecer. */
+    scrollbar-gutter: stable;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Con una ventana abierta, lo de atrás no se desplaza. */
+  /* El fondo de la ventana no cubre el espacio reservado para la barra. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+    background-color: color-mix(
+      in srgb,
+      var(--foreground) 40%,
+      var(--background)
+    );
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    appearance: none;
+  }
+}
+
+@layer components {
+  /* Cambio de estado sin adornos: color al instante, forma en 150 ms. */
+  .focus-ring {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

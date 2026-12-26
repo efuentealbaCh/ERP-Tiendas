@@ -1,10 +1,11 @@
-import { decodeCursor, encodeCursor } from '../../http/cursor';
+import { decodeCursor, encodeCursor } from './cursor';
 
 /**
- * Cursor del registro: el instante y el id de la última entrada entregada. El
- * instante va como texto con microsegundos, que una fecha de JavaScript perdería.
+ * Cursor de las listas por fecha: el instante y el id de la última fila
+ * entregada. El instante va como texto con microsegundos, que una fecha de
+ * JavaScript perdería.
  */
-export interface AuditPosition {
+export interface InstantPosition {
   /** `AAAA-MM-DDTHH:MM:SS.ffffffZ`. */
   readonly at: string;
   readonly id: string;
@@ -13,7 +14,7 @@ export interface AuditPosition {
 const AT = /^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function encodeAuditCursor({ at, id }: AuditPosition): string {
+export function encodeInstantCursor({ at, id }: InstantPosition): string {
   return encodeCursor([at, id]);
 }
 
@@ -28,7 +29,7 @@ function isInstant(at: string): boolean {
 }
 
 /** @returns `null` si el texto no es un cursor entregado por la api. */
-export function decodeAuditCursor(cursor: string): AuditPosition | null {
+export function decodeInstantCursor(cursor: string): InstantPosition | null {
   const pair = decodeCursor(cursor);
   if (!pair) return null;
   const [at, id] = pair;

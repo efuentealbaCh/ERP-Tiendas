@@ -96,7 +96,8 @@ test('the owner builds the catalog: product with code and photo, store price and
     await expect(
       page.getByText('Todavía no hay productos ni servicios'),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'Nuevo producto' }).click();
+    await button(page, 'Nuevo').first().click();
+    await page.getByRole('menuitem', { name: /^Producto/ }).click();
     await field(page, 'Nombre').fill(product);
     await field(page, 'Precio con IVA').fill('1290');
     // Un lector teclea la ráfaga y la cierra con Enter: agrega el código sin enviar.
@@ -126,24 +127,28 @@ test('the owner builds the catalog: product with code and photo, store price and
     await price.fill('1190');
     await button(dialog, 'Guardar precio').click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByText('$1.190 · precio del local')).toBeVisible();
+    await expect(page.getByText('$1.190, precio del local')).toBeVisible();
   });
 
   await test.step('the product is found by its code, with the store price and photo', async () => {
     await page.goto('/catalogo');
-    await field(page, 'Buscar').fill(code);
-    await field(page, 'Buscar').press('Enter');
+    const search = field(page, 'Buscar en el catálogo');
+    await search.fill(code);
+    await search.press('Enter');
     const rows = page
-      .getByRole('list', { name: 'Productos y servicios, en orden alfabético' })
-      .getByRole('link');
+      .getByRole('table', {
+        name: 'Productos y servicios, en orden alfabético',
+      })
+      .getByRole('row')
+      .filter({ has: page.getByRole('link') });
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(product);
     await expect(rows).toContainText('$1.190');
-    await expect(rows).toContainText('Precio del local');
+    await expect(rows).toContainText('precio del local');
     await expectLoaded(rows.getByRole('img', { name: product }));
     // Otro código válido no lo encuentra: la búsqueda filtra por el código.
-    await field(page, 'Buscar').fill('96385074');
-    await field(page, 'Buscar').press('Enter');
+    await search.fill('96385074');
+    await search.press('Enter');
     await expect(page.getByText('Nada coincide con la búsqueda')).toBeVisible();
   });
 });

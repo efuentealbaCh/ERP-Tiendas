@@ -5,6 +5,7 @@
  */
 import type { InvitationDto, MemberDto, Role, StoreDto } from '@app/types';
 import { assignableRoles, can, changeNeedsAccount } from '@app/utils';
+import { ApiError } from './api';
 
 export interface TeamActor {
   roles: readonly Role[];
@@ -20,10 +21,8 @@ const canChangeTeam = (actor: TeamActor) =>
   !(actor.acting && changeNeedsAccount('members.manage'));
 
 const canAssignAll = (actor: TeamActor, roles: readonly Role[]) => {
-  const assignable = assignableRoles(actor.roles);
-  return (
-    canChangeTeam(actor) && roles.every((role) => assignable.includes(role))
-  );
+  const assignable = new Set(assignableRoles(actor.roles));
+  return canChangeTeam(actor) && roles.every((role) => assignable.has(role));
 };
 
 /**
@@ -33,9 +32,9 @@ const canAssignAll = (actor: TeamActor, roles: readonly Role[]) => {
 export function canEditMember(actor: TeamActor, member: MemberDto): boolean {
   if (member.isSelf || !canAssignAll(actor, member.roles)) return false;
   if (actor.storeIds.length === 0) return true;
+  const reach = new Set(actor.storeIds);
   return (
-    member.storeIds.length > 0 &&
-    member.storeIds.every((id) => actor.storeIds.includes(id))
+    member.storeIds.length > 0 && member.storeIds.every((id) => reach.has(id))
   );
 }
 
@@ -72,3 +71,35 @@ export function describeStores(
     ? names.join(', ')
     : `${names.join(', ')} y ${unknown} más`;
 }
+
+/** Los locales de la persona que gestiona; activos o ya asignados. */
+export function assignableStores(
+  actor: TeamActor,
+  stores: StoreDto[],
+  assigned: readonly string[] = [],
+): StoreDto[] {
+  const reach = new Set(actor.storeIds);
+  const kept = new Set(assigned);
+  return stores.filter(
+    ({ id, active }) =>
+      (reach.size === 0 || reach.has(id)) && (active || kept.has(id)),
+  );
+}
+
+/** Códigos que significan «lo que ves ya cambió». */
+const STALE_CODES = new Set([
+  'MEMBER_CHANGED',
+  'MEMBER_NOT_FOUND',
+  'INVITATION_NOT_FOUND',
+  'INVITATION_UNAVAILABLE',
+]);
+export const isStale = (error: unknown): error is ApiError =>
+  error instanceof ApiError && STALE_CODES.has(error.code);
+
+/** Qué ventana de la pantalla de equipo está abierta, y sobre quién. */
+export type TeamDialog =
+  | { kind: 'invite' }
+  | { kind: 'edit'; member: MemberDto }
+  | { kind: 'status'; member: MemberDto }
+  | { kind: 'pin'; member: MemberDto; storeId: string }
+  | { kind: 'revoke'; invitation: InvitationDto };
