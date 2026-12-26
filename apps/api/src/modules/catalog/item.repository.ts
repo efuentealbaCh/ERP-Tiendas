@@ -195,7 +195,7 @@ export class ItemRepository {
       .where(
         and(
           eq(catalogItems.businessId, businessId),
-          inArray(catalogItems.id, [...itemIds]),
+          inArray(catalogItems.id, [...new Set(itemIds)]),
         ),
       );
   }

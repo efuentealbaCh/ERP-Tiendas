@@ -24,14 +24,16 @@
     "db:migrate": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api db:migrate",
     "platform:create": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api platform:create",
     "business:create": "bun run build:packages && bun run --filter @app/api build && bun run --filter @app/api business:create",
-    "build": "bun run build:packages && bun run --filter \"./apps/*\" build",
+    "build": "bun run build:packages && bun run build:apps",
+    "build:apps": "bun run --filter \"./apps/*\" build",
     "build:packages": "bun run --sequential --filter \"./packages/*\" build",
     "typecheck": "bun run build:packages && bun run --sequential --filter \"*\" typecheck",
     "lint": "eslint .",
     "audit:prod": "bun infra/scripts/audit-prod.mjs",
     "format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,css,json}\"",
-    "test": "bun run build:packages && bun run --sequential --filter \"*\" test",
+    "test": "bun run build:packages && bun run test:workspaces",
+    "test:workspaces": "bun run --sequential --filter \"*\" test",
     "test:int": "bun run build:packages && bun run --sequential --filter @app/api --filter @app/workers test:int"
   },
   "devDependencies": {

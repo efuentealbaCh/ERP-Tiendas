@@ -3,10 +3,18 @@ import type { IsoDate, IsoDateTime } from '@app/types';
 
 const DAY_MS = 86_400_000;
 
+const calendars = new Map<string, Intl.DateTimeFormat>();
+
 /** El día de hoy en la zona del local. */
-export const todayIn = (timeZone: string, now = new Date()): IsoDate =>
-  // `en-CA` escribe las fechas como `2026-12-23`.
-  new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
+export function todayIn(timeZone: string, now = new Date()): IsoDate {
+  let calendar = calendars.get(timeZone);
+  if (!calendar) {
+    // `en-CA` escribe las fechas como `2026-12-23`.
+    calendar = new Intl.DateTimeFormat('en-CA', { timeZone });
+    calendars.set(timeZone, calendar);
+  }
+  return calendar.format(now);
+}
 
 /** El día del local en que ocurre un instante. */
 export const dayOf = (at: IsoDateTime, timeZone: string): IsoDate =>
