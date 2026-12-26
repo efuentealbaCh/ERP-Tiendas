@@ -36,9 +36,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run format:check
+      # typecheck ya compiló los paquetes que usan las pruebas y las aplicaciones.
       - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
+      - run: bun run test:workspaces
+      - run: bun run build:apps
 
   # Falla si una dependencia de producción tiene un aviso moderado o peor. Envía
   # la lista de paquetes y versiones al registro de npm. No instala nada (basta
